@@ -1,0 +1,196 @@
+import datetime as dt
+import difflib
+import os
+import stat
+
+import pytest
+
+from forest.vault import ConflictError, Library, ReadOnlyError
+from forest.vault.library import atomic_create, sha256
+
+
+def snapshot(root):
+    out = {}
+    for p in sorted(root.rglob("*")):
+        if p.is_file():
+            st = p.stat()
+            out[str(p.relative_to(root))] = (p.read_bytes(), st.st_mtime_ns, stat.S_IMODE(st.st_mode))
+    return out
+
+
+def test_scan_reads_everything_and_writes_nothing(lib_dir):
+    before = snapshot(lib_dir)
+    lib = Library(lib_dir)
+    result = lib.scan()
+    assert sorted(p.stem for p in result.people) == ["alex-morgan", "chen-yu", "lena-fischer", "wang-xiao"]
+    assert result.errors == []
+    for p in result.people:
+        p.doc.render()
+        lib.changed_on_disk(p)
+    assert snapshot(lib_dir) == before
+
+
+def test_save_without_edits_changes_nothing(lib_dir):
+    lib = Library(lib_dir)
+    before = snapshot(lib_dir)
+    for p in lib.scan().people:
+        assert lib.save(p) is False
+    assert snapshot(lib_dir) == before
+
+
+def test_edit_changes_only_edited_lines(lib_dir):
+    lib = Library(lib_dir)
+    path = lib_dir / "people" / "alex-morgan.md"
+    original = path.read_text(encoding="utf-8")
+    p = lib.load(path)
+    p.set("org", "Oregon State University")
+    p.record_contact(dt.date(2027, 3, 10), "office hour", "期中后讨论间伐数据")
+    tasks = p.tasks()
+    p.set_task(tasks[0], True)
+    assert lib.save(p) is True
+    new = path.read_text(encoding="utf-8")
+    diff = [l for l in difflib.ndiff(original.splitlines(), new.splitlines()) if l[:1] in "+-"]
+    assert diff == [
+        "- org:",
+        "+ org: Oregon State University",
+        "- last_contact: 2027-02-06",
+        "+ last_contact: 2027-03-10",
+        "+ - 2027-03-10 office hour 期中后讨论间伐数据",
+        "- - [ ] 把样地照片按编号整理好发给他",
+        "+ - [x] 把样地照片按编号整理好发给他",
+    ]
+
+
+def test_conflict_when_file_changed_elsewhere(lib_dir):
+    lib = Library(lib_dir)
+    path = lib_dir / "people" / "wang-xiao.md"
+    p = lib.load(path)
+    p.set("role", "博士生")
+    outside = path.read_text(encoding="utf-8").replace("说话直接", "说话直接，很靠谱")
+    path.write_text(outside, encoding="utf-8")
+    assert lib.changed_on_disk(p)
+    with pytest.raises(ConflictError) as e:
+        lib.save(p)
+    assert e.value.reason == "modified"
+    assert path.read_text(encoding="utf-8") == outside     # not overwritten
+
+
+def test_conflict_when_file_deleted(lib_dir):
+    lib = Library(lib_dir)
+    path = lib_dir / "people" / "wang-xiao.md"
+    p = lib.load(path)
+    p.set("role", "博士生")
+    path.unlink()
+    with pytest.raises(ConflictError) as e:
+        lib.save(p)
+    assert e.value.reason == "deleted"
+    assert not path.exists()
+
+
+def test_editor_style_replace_is_detected(lib_dir):
+    """Editors that save by writing a new file and renaming it over the old one."""
+    lib = Library(lib_dir)
+    path = lib_dir / "people" / "chen-yu.md"
+    p = lib.load(path)
+    tmp = path.with_name("chen-yu.md~new")
+    tmp.write_bytes(path.read_bytes() + b"\n")
+    os.replace(tmp, path)
+    assert lib.changed_on_disk(p)
+    with pytest.raises(ConflictError):
+        p.set("role", "总经理")
+        lib.save(p)
+
+
+def test_save_keeps_permissions_and_leaves_no_temp_files(lib_dir):
+    lib = Library(lib_dir)
+    path = lib_dir / "people" / "lena-fischer.md"
+    os.chmod(path, 0o640)
+    p = lib.load(path)
+    p.set("field", "LiDAR")
+    lib.save(p)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    assert sorted(x.name for x in path.parent.iterdir()) == [
+        "alex-morgan.md", "chen-yu.md", "lena-fischer.md", "wang-xiao.md"]
+    # A second save after the first must not report a conflict.
+    p.set("field", "LiDAR, GIS")
+    assert lib.save(p) is True
+    assert sha256(path.read_bytes()) == p.disk_hash
+
+
+def test_verbatim_field_survives_other_edits(lib_dir):
+    lib = Library(lib_dir)
+    path = lib_dir / "people" / "chen-yu.md"
+    p = lib.load(path)
+    assert not p.doc.is_editable("aliases")
+    assert p.aliases == ["雨哥", "Yu Chen"]   # readable, but not editable
+    p.set("org", "某林业公司")
+    lib.save(p)
+    assert "aliases:\n  - 雨哥\n  - Yu Chen\n" in path.read_text(encoding="utf-8")
+
+
+def test_create_person_from_template(lib_dir):
+    lib = Library(lib_dir)
+    p = lib.create_person("zhao-lin", "赵林")
+    path = lib_dir / "people" / "zhao-lin.md"
+    text = path.read_text(encoding="utf-8")
+    template = (lib_dir / "_template.md").read_text(encoding="utf-8")
+    assert text == template.replace("name:\n", "name: 赵林\n", 1)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert p.name == "赵林"
+    with pytest.raises(FileExistsError):
+        lib.create_person("zhao-lin", "别人")
+    with pytest.raises(ValueError):
+        lib.create_person("赵林", "赵林")
+    with pytest.raises(ValueError):
+        lib.create_person("../escape", "x")
+
+
+def test_atomic_create_never_overwrites(tmp_path):
+    target = tmp_path / "a.md"
+    target.write_bytes(b"keep")
+    with pytest.raises(FileExistsError):
+        atomic_create(target, b"new")
+    assert target.read_bytes() == b"keep"
+    assert [p.name for p in tmp_path.iterdir()] == ["a.md"]
+
+
+def test_bad_files_are_reported_not_fatal(lib_dir):
+    people = lib_dir / "people"
+    (people / "broken.md").write_bytes(b"---\nname: \xff\xfe\n---\n")
+    (people / ".hidden.md").write_text("---\nname: x\n---\n")
+    (people / "notes.txt").write_text("not a person")
+    (people / "unclosed.md").write_text("---\nname: x\n")
+    lib = Library(lib_dir)
+    res = lib.scan()
+    assert [(p.name, kind) for p, kind in res.errors] == [("broken.md", "not-utf8")]
+    stems = {p.stem for p in res.people}
+    assert "unclosed" in stems and "hidden" not in stems and ".hidden" not in stems
+    unclosed = next(p for p in res.people if p.stem == "unclosed")
+    with pytest.raises(ReadOnlyError):
+        lib.save(unclosed)
+
+
+def test_symlinked_person_is_read_only(lib_dir, tmp_path):
+    outside = tmp_path / "outside.md"
+    outside.write_text("---\nname: x\n---\n")
+    (lib_dir / "people" / "linked.md").symlink_to(outside)
+    lib = Library(lib_dir)
+    p = next(p for p in lib.scan().people if p.stem == "linked")
+    p.set("name", "y")
+    with pytest.raises(ReadOnlyError):
+        lib.save(p)
+    assert outside.read_text() == "---\nname: x\n---\n"
+
+
+def test_person_accessors(lib_dir):
+    lib = Library(lib_dir)
+    people = {p.stem: p for p in lib.scan().people}
+    a = people["alex-morgan"]
+    assert a.name == "Alex Morgan"
+    assert a.aliases == ["Prof. Morgan", "摩根教授"]
+    assert a.tags == ["osu", "forestry", "faculty", "warm"]
+    assert a.date("met") == dt.date(2027, 1, 14)
+    assert a.date("org") is None
+    assert people["lena-fischer"].field("pronouns") == "she/her"
+    assert people["lena-fischer"].field("role") == "GIS analyst"
+    assert people["lena-fischer"].field("met_via") == "career fair: forestry booth"
