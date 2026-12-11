@@ -1,0 +1,75 @@
+"""The "time to get in touch" view.  Pure functions, no model involved."""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+
+from .vault.body import Task
+from .vault.person import DATE_FIELDS, BadDate, Person
+
+DEFAULT_DUE_DAYS = 7
+DEFAULT_STALE_DAYS = 60
+
+
+@dataclass(frozen=True)
+class Due:
+    person: Person
+    date: dt.date
+    reason: str
+    days: int          # negative means overdue
+
+    @property
+    def overdue(self) -> bool:
+        return self.days < 0
+
+
+@dataclass(frozen=True)
+class Stale:
+    person: Person
+    last: dt.date
+    days: int
+
+
+@dataclass(frozen=True)
+class Reminders:
+    due: list[Due]
+    stale: list[Stale]
+    never: list[Person]
+    open_tasks: list[tuple[Person, Task]]
+    bad_dates: list[tuple[Person, str]]
+
+
+def _safe_date(p: Person, key: str, bad: list[tuple[Person, str]]) -> dt.date | None:
+    try:
+        return p.date(key)
+    except BadDate:
+        bad.append((p, key))
+        return None
+
+
+def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS,
+          stale_days: int = DEFAULT_STALE_DAYS) -> Reminders:
+    due: list[Due] = []
+    stale: list[Stale] = []
+    never: list[Person] = []
+    tasks: list[tuple[Person, Task]] = []
+    bad: list[tuple[Person, str]] = []
+    for p in people:
+        dates = {k: _safe_date(p, k, bad) for k in DATE_FIELDS}
+        nxt = dates["next_contact"]
+        if nxt is not None and (nxt - today).days <= due_days:
+            due.append(Due(p, nxt, p.field("next_reason"), (nxt - today).days))
+        last = dates["last_contact"]
+        if last is None:
+            if ("last_contact", p) not in [(k, q) for q, k in bad]:
+                never.append(p)
+        elif (today - last).days > stale_days:
+            stale.append(Stale(p, last, (today - last).days))
+        for t in p.tasks():
+            if not t.done:
+                tasks.append((p, t))
+    due.sort(key=lambda d: (d.date, d.person.name.casefold()))
+    stale.sort(key=lambda s: (-s.days, s.person.name.casefold()))
+    never.sort(key=lambda p: p.name.casefold())
+    return Reminders(due, stale, never, tasks, bad)

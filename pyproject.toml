@@ -1,0 +1,14 @@
+[project]
+name = "forest"
+version = "0.1.0"
+description = "Offline desktop app for personal networking notes"
+requires-python = ">=3.13"
+# 依赖全部用 zypper 安装的系统包：python313-PyYAML（数据层），之后的阶段再加
+# python313-pyside6 和 python313-cryptography。
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+# 不在仓库里留下 .pytest_cache
+addopts = "-p no:cacheprovider"
