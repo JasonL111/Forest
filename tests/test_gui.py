@@ -569,3 +569,21 @@ def test_contact_dialog_values(app):
     d.date.setText("2027-03-01")
     assert d.values()[0] == dt.date(2027, 3, 1)
     d.deleteLater()
+
+
+def test_font_prefers_harmonyos_with_system_fallback():
+    from forest.gui.theme import font_families
+    installed = ["Noto Sans", "HarmonyOS Sans", "HarmonyOS Sans SC", "Inter"]
+    assert font_families("Noto Sans", installed) == ["HarmonyOS Sans SC", "HarmonyOS Sans", "Noto Sans"]
+    assert font_families("Noto Sans", ["harmonyos sans sc"]) == ["harmonyos sans sc", "Noto Sans"]
+    assert font_families("Noto Sans", ["Noto Sans", "Inter"]) == ["Noto Sans"]
+
+
+def test_ui_font_keeps_size_and_weight(app):
+    from PySide6.QtGui import QFont
+    from forest.gui.theme import ui_font
+    base = QFont("Sans Serif", 11)
+    base.setWeight(QFont.Weight.Medium)
+    f = ui_font(base)
+    assert f.pointSizeF() == 11 and f.weight() == QFont.Weight.Medium
+    assert f.families()[-1] == base.family() or f.family() == base.family()

@@ -4,7 +4,9 @@ The design language is calm and spacious: a tinted sidebar, white (or dark
 grey) rounded cards on a soft background, a clear type scale and hairline
 separators.  Light and dark follow the desktop's colour scheme, and the
 accent colour is the desktop's own highlight colour.  No third-party
-artwork or fonts are bundled: text uses the system font, avatars are drawn.
+artwork or fonts are bundled.  Text uses HarmonyOS Sans when it is
+installed on the system (SC for Chinese, the Latin family next), and the
+system font otherwise; avatars are drawn.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import (
-    QColor, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath,
+    QColor, QFont, QFontDatabase, QGuiApplication, QLinearGradient, QPainter, QPainterPath,
     QPalette, QPixmap,
 )
 from PySide6.QtWidgets import QApplication, QStyleFactory, QWidget
@@ -94,6 +96,32 @@ def system_accent(app: QGuiApplication | None = None) -> str:
     return c.name()
 
 
+# ------------------------------------------------------------------ font
+PREFERRED_FAMILIES = ("HarmonyOS Sans SC", "HarmonyOS Sans")
+
+
+def font_families(system_family: str, installed) -> list[str]:
+    """HarmonyOS Sans families that are installed, then the system font as
+    the fallback for anything they lack."""
+    have = {f.casefold(): f for f in installed}
+    chosen = [have[f.casefold()] for f in PREFERRED_FAMILIES if f.casefold() in have]
+    return chosen + [f for f in [system_family] if f and f not in chosen]
+
+
+def ui_font(base: QFont) -> QFont:
+    """``base`` (the system UI font) with HarmonyOS Sans in front when it
+    is installed.  Size and weight stay as the system set them."""
+    families = font_families(base.family(), QFontDatabase.families())
+    f = QFont(base)
+    if len(families) > 1 or (families and families[0] != base.family()):
+        f.setFamilies(families)
+    return f
+
+
+def using_harmonyos(font: QFont) -> bool:
+    return bool(font.families()) and font.families()[0] in PREFERRED_FAMILIES
+
+
 # ----------------------------------------------------------------- apply
 class Theme:
     """Applies tokens to the application and keeps following the system scheme."""
@@ -103,7 +131,7 @@ class Theme:
         self.accent = system_accent(app)
         if "Fusion" in QStyleFactory.keys():
             app.setStyle("Fusion")
-        base = app.font()
+        base = ui_font(app.font())
         if base.pointSizeF() < 10.5:
             base.setPointSizeF(10.5)
         app.setFont(base)

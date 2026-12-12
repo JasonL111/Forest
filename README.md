@@ -34,7 +34,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `155 passed`（第一阶段 112 个，之后的 43 个）；没装 PySide6 时是 `120 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `157 passed`（第一阶段 112 个，之后的 45 个）；没装 PySide6 时是 `120 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -92,6 +92,20 @@ FOREST_TODAY=2027-03-05 bin/forest /tmp/forest-demo
 6. 「提醒设置…」改提前天数和久未联系的天数，列表立刻按新数字刷新；这两个数字存在 `~/.config/forest/settings.json` 里。
 
 提醒页只读，不会自己改任何文件；它在打开库、保存、重新加载和窗口重新激活（日期变了）时刷新。
+
+### 字体
+
+界面优先用 HarmonyOS Sans：中文用 HarmonyOS Sans SC，然后是 HarmonyOS Sans，这两个字体缺的字和没装字体时都用系统字体，字号和粗细不变。仓库里不带字体文件，需要你自己装一次：
+
+1. 从华为开发者网站的设计资源页下载 HarmonyOS Sans 字体包并解压。
+2. 把解压出来的 `HarmonyOS_Sans_SC` 和 `HarmonyOS_Sans` 两个文件夹里的 `.ttf` 复制到 `~/.local/share/fonts/harmonyos-sans/`（文件夹名以压缩包里实际的为准），然后：
+
+```
+fc-cache -f ~/.local/share/fonts
+fc-list : family | grep -i harmonyos
+```
+
+最后一条能看到 `HarmonyOS Sans SC` 和 `HarmonyOS Sans` 就装好了，重新打开 forest 生效。不装也能正常用，只是显示系统字体。卸载就删掉那个文件夹再跑一次 `fc-cache -f ~/.local/share/fonts`。
 
 ### 安装到菜单
 
