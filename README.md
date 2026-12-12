@@ -34,7 +34,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `151 passed`（第一阶段 112 个，第二、三阶段 39 个）；没装 PySide6 时是 `117 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `155 passed`（第一阶段 112 个，之后的 43 个）；没装 PySide6 时是 `120 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -88,7 +88,7 @@ FOREST_TODAY=2027-03-05 bin/forest /tmp/forest-demo
 2. 「该联系了 3」：陈雨「过期 4 天」排第一，然后 Lena Fischer「3 天后」、Alex Morgan「5 天后」，每行下面是 `next_reason`。
 3. 「答应过的事 5」：每条下面写着是谁的。「很久没联系 2」：王晓 105 天、陈雨 67 天。「还没有联系记录 1」：Lena Fischer。
 4. 点任意一行，跳到那个人的资料页；点左上角「提醒」或按 Ctrl+R 回来。有没保存的修改时会先问你。
-5. 点陈雨 →「记一次联系」：对话框只有日期（默认今天）、场合、内容三格。记下并保存，用 `diff` 看文件，只有 `last_contact` 和往来记录多的一行变了，`next_contact`、`next_reason` 原样不动，所以陈雨仍在「该联系了」里。要改下次联系的日期，在文本编辑器里改文件。
+5. 点陈雨 →「记一次联系」：对话框只有日期（默认今天）、场合、内容三格。记下并保存，回到提醒页，陈雨从「该联系了」里消失，数字变成 2：她的下次联系（2027-03-01）已经到期，记联系时会自动清空 `next_contact` 和 `next_reason`。用 `diff` 看文件，只有这两行、`last_contact` 和往来记录多的一行变了。再给 Lena Fischer 记一次联系，她的下次联系在 3 天后，不会被清掉。
 6. 「提醒设置…」改提前天数和久未联系的天数，列表立刻按新数字刷新；这两个数字存在 `~/.config/forest/settings.json` 里。
 
 提醒页只读，不会自己改任何文件；它在打开库、保存、重新加载和窗口重新激活（日期变了）时刷新。

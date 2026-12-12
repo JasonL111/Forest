@@ -104,6 +104,25 @@ class Person:
         self.set_body(bodyops.add_contact(self.doc.body, iso, occasion, content, self.doc.newline))
         self.set("last_contact", iso)
 
+    def clear_due_next_contact(self, day: dt.date) -> bool | None:
+        """After a contact on ``day``: empty next_contact and next_reason when
+        next_contact is on or before ``day``.  A later date is left alone.
+        Returns True if cleared, False if nothing to do, None if the fields
+        are written in a form the line editor won't touch (or the date is
+        malformed)."""
+        try:
+            nxt = self.date("next_contact")
+        except BadDate:
+            return None
+        if nxt is None or nxt > day:
+            return False
+        keys = [k for k in ("next_contact", "next_reason") if self.doc.has(k) and self.field(k)]
+        if any(not self.doc.is_editable(k) for k in keys):
+            return None
+        for k in keys:
+            self.set(k, "")
+        return True
+
     def record_gift(self, day: dt.date, item: str, occasion: str = "", reaction: str = "") -> None:
         self.set_body(bodyops.add_gift(self.doc.body, day.isoformat(), item, occasion,
                                        reaction, self.doc.newline))

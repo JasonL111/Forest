@@ -545,6 +545,9 @@ class PersonEditor(QWidget):
     def record_contact(self, day: dt.date, occasion: str, content: str) -> None:
         self.flush()
         self.person.record_contact(day, occasion, content)
+        # A due (or overdue) next contact is done once you've been in touch.
+        if self.person.clear_due_next_contact(day) is None:
+            self.message.emit("下次联系的写法特殊，没有自动清掉，请在文本编辑器里改。")
         self.refresh()
         self.edited.emit()
 
