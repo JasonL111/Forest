@@ -58,3 +58,25 @@ def stand_in_bwrap(tmp_path, monkeypatch):
         chosen = {"broken": lambda: str(broken), "missing": lambda: None, "fake": working}[kind]
         monkeypatch.setattr(sandbox, "bwrap_path", chosen)
     return use
+
+
+# PySide6 can crash while the interpreter shuts down, after every test has
+# passed and the results are written (Qt freeing widgets after Python's own
+# objects are gone).  Once pytest is completely done, leave without that
+# teardown, keeping pytest's exit status, so a clean run never ends in a
+# segfault.
+_exit_status = None
+
+
+def pytest_sessionfinish(session, exitstatus):
+    global _exit_status
+    _exit_status = int(exitstatus)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    if _exit_status is not None and "PySide6.QtWidgets" in sys.modules:
+        import os
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(_exit_status)
