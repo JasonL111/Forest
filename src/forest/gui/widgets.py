@@ -5,8 +5,10 @@ from __future__ import annotations
 import datetime as dt
 import re
 
-from PySide6.QtCore import QDate, Qt, Signal
+from PySide6.QtCore import QDate, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QCalendarWidget, QDialog, QHBoxLayout, QLineEdit, QToolButton, QVBoxLayout,
     QWidget, QDialogButtonBox, QSizePolicy, QLayout,
 )
@@ -187,3 +189,33 @@ class DateEdit(QWidget):
         self.line.style().unpolish(self.line)
         self.line.style().polish(self.line)
         self.line.setToolTip("" if self.is_valid() else "日期要写成 YYYY-MM-DD，或者留空")
+
+
+class Switch(QAbstractButton):
+    """An on/off switch: a rounded track with a sliding knob."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(38, 22)
+
+    def sizeHint(self):
+        return QSize(38, 22)
+
+    def paintEvent(self, _event) -> None:
+        from . import theme
+        t = theme.current()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        on = self.isChecked()
+        track = QColor(t.accent if on else (t.border if not t.dark else t.hairline))
+        if not self.isEnabled():
+            track.setAlphaF(0.45)
+        p.setBrush(track)
+        p.drawRoundedRect(QRectF(0, 0, 38, 22), 11, 11)
+        p.setBrush(QColor("#ffffff"))
+        x = 18 if on else 2
+        p.drawEllipse(QRectF(x, 2, 18, 18))
+        p.end()

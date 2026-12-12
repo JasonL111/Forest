@@ -1,0 +1,318 @@
+"""Starting, watching and stopping llama-server.
+
+* The model file is hashed in full right before every start.
+* The API key is fresh for each start and reaches llama-server through a
+  pipe: inside bwrap it becomes a read-only file at /run/secrets/api-key,
+  without bwrap it is read from /dev/fd/N.  It never touches the disk.
+* llama-server's output is kept in memory only (the last 200 lines), for the
+  "已退出" message.  It is never written to a file or the log.
+* The socket lives in $XDG_RUNTIME_DIR/forest/run, a 0700 directory that
+  only this user owns.
+"""
+
+from __future__ import annotations
+
+import collections
+import enum
+import os
+import secrets
+import signal
+import stat
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .. import safelog
+from . import argv as argvmod
+from . import client, sandbox
+from .models import ModelFile, ModelStore
+
+TAIL_LINES = 200
+STOP_GRACE = 5.0
+OOM_WORDS = ("out of memory", "failed to allocate", "ErrorOutOfDeviceMemory",
+             "hipErrorOutOfMemory", "cudaMalloc failed", "unable to allocate")
+
+
+class State(enum.Enum):
+    STOPPED = "stopped"
+    LOADING = "loading"
+    READY = "ready"
+    EXITED = "exited"        # stopped by itself (crash, bad options, OOM)
+
+
+class ServerError(RuntimeError):
+    pass
+
+
+@dataclass
+class LaunchOptions:
+    server: str                       # absolute path to llama-server
+    backend: str = "ROCm0"
+    ctx: int = 8192
+    kv_q8: bool = False
+    sandbox: bool = True
+    gpu: bool = True                  # bind GPU devices into the sandbox
+    extra_ro: tuple[Path, ...] = ()   # tests only
+    check_argv: bool = True           # tests with a CPU-only build turn this off
+
+
+@dataclass
+class SelfTest:
+    ok: bool
+    reason: str = ""                  # shown to the user when not ok
+    devices: list[str] = field(default_factory=list)
+
+
+def runtime_dir() -> Path:
+    base = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not base or not os.path.isabs(base):
+        raise ServerError("没有 XDG_RUNTIME_DIR，无法建立私有的 socket 目录")
+    return Path(base) / "forest"
+
+
+def prepare_socket_dir(root: Path) -> Path:
+    """Create root/run with mode 0700, refuse it if someone else owns it or it
+    is a symlink, and remove a stale socket."""
+    run = root / "run"
+    for d in (root, run):
+        try:
+            os.mkdir(d, 0o700)
+        except FileExistsError:
+            pass
+        st = os.lstat(d)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+            raise ServerError(f"{d} 不是本用户的目录，拒绝使用")
+        if stat.S_IMODE(st.st_mode) != 0o700:
+            os.chmod(d, 0o700)
+    sock = run / "llama.sock"
+    try:
+        if stat.S_ISSOCK(os.lstat(sock).st_mode):
+            sock.unlink()
+        else:
+            raise ServerError(f"{sock} 不是 socket，拒绝覆盖")
+    except FileNotFoundError:
+        pass
+    return run
+
+
+def parse_devices(text: str) -> list[str]:
+    """Device names from ``llama-server --list-devices`` ("  ROCm0: ...")."""
+    out = []
+    for line in text.splitlines():
+        name = line.strip().split(":", 1)[0]
+        if line.startswith((" ", "\t")) and name and " " not in name:
+            out.append(name)
+    return out
+
+
+class LlamaServer:
+    def __init__(self, store: ModelStore, root: Path | None = None, log: Path | None = None):
+        self.store = store
+        self.root = root
+        self.log = log
+        self.proc: subprocess.Popen | None = None
+        self.key: str | None = None
+        self.socket_path: str | None = None
+        self.sandboxed = False
+        self.backend = ""
+        self.model_name = ""
+        self._tail: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
+        self._stopping = False
+        self._ready = False
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------- self-test
+    def self_test(self, opts: LaunchOptions, model: ModelFile) -> SelfTest:
+        """Run ``llama-server --list-devices`` inside the sandbox and check
+        that the chosen backend is visible there."""
+        bw = sandbox.bwrap_path()
+        if bw is None:
+            return SelfTest(False, "没有找到 bwrap（bubblewrap）")
+        run = prepare_socket_dir(self.root or runtime_dir())
+        try:
+            argv = sandbox.bwrap_argv(bw, opts.server, model.path, run, None, argvmod.LIST_DEVICES,
+                                      gpu=opts.gpu, extra_ro=opts.extra_ro)
+        except sandbox.SandboxError as e:
+            return SelfTest(False, str(e))
+        try:
+            r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, env={}, timeout=60, close_fds=True)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return SelfTest(False, f"沙箱没能启动（{type(e).__name__}）")
+        text = r.stdout.decode("utf-8", "replace")
+        if text.startswith("bwrap:") or "\nbwrap:" in text:
+            return SelfTest(False, "沙箱没能启动：bwrap 报错")
+        devices = parse_devices(text)
+        if r.returncode != 0:
+            return SelfTest(False, f"沙箱里的 llama-server 没能列出设备（退出码 {r.returncode}）", devices)
+        if opts.backend not in devices:
+            return SelfTest(False, f"沙箱里没找到 {opts.backend}。可能是沙箱挡住了显卡，"
+                                   f"也可能这台机器本来就没有这个后端。", devices)
+        return SelfTest(True, devices=devices)
+
+    # ----------------------------------------------------------------- start
+    def verify(self, model: ModelFile, progress=None, cancelled=None) -> None:
+        try:
+            self.store.verify(model, progress, cancelled)
+        except InterruptedError:
+            raise
+        except Exception:
+            safelog.event("model_verify_failed", self.log)
+            raise
+        safelog.event("model_verify_ok", self.log)
+
+    def start(self, model: ModelFile, opts: LaunchOptions, progress=None, cancelled=None,
+              verify: bool = True) -> None:
+        """Verify the model (unless the caller just did), then start
+        llama-server.  Returns once the process is running; poll() reports
+        LOADING until /health answers 200.
+
+        Call this from a thread that outlives the process (the GUI thread):
+        bwrap's --die-with-parent kills the sandbox when the thread that
+        started it ends."""
+        if self.proc is not None and self.proc.poll() is None:
+            raise ServerError("推理进程已经在运行")
+        if verify:
+            self.verify(model, progress, cancelled)
+        run = prepare_socket_dir(self.root or runtime_dir())
+        key = secrets.token_urlsafe(32)
+        rfd, wfd = os.pipe()
+        try:
+            os.write(wfd, key.encode())
+        finally:
+            os.close(wfd)
+        try:
+            if opts.sandbox:
+                bw = sandbox.bwrap_path()
+                if bw is None:
+                    raise ServerError("没有找到 bwrap（bubblewrap）")
+                cfg = argvmod.ServerConfig(sandbox.MODEL_IN, opts.ctx, sandbox.SOCKET_IN,
+                                           sandbox.KEY_IN, opts.backend, opts.kv_q8)
+                inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
+                full = sandbox.bwrap_argv(bw, opts.server, model.path, run, rfd, inner,
+                                          gpu=opts.gpu, extra_ro=opts.extra_ro)
+                env: dict[str, str] = {}
+            else:
+                cfg = argvmod.ServerConfig(str(model.path), opts.ctx, str(run / "llama.sock"),
+                                           f"/dev/fd/{rfd}", opts.backend, opts.kv_q8)
+                inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
+                full = [opts.server, *inner]
+                env = sandbox.clean_env()
+            self._tail.clear()
+            self._stopping = False
+            self._ready = False
+            self.proc = subprocess.Popen(full, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, env=env, pass_fds=(rfd,),
+                                         start_new_session=True, close_fds=True)
+        finally:
+            os.close(rfd)
+        self.key = key
+        self.socket_path = str(run / "llama.sock")
+        self.sandboxed = opts.sandbox
+        self.backend = opts.backend
+        self.model_name = model.name
+        threading.Thread(target=self._drain, args=(self.proc,), daemon=True).start()
+        safelog.event("server_start", self.log, sandbox="yes" if opts.sandbox else "no",
+                      backend=opts.backend, ctx=opts.ctx, kv_q8="yes" if opts.kv_q8 else "no")
+
+    def _drain(self, proc: subprocess.Popen) -> None:
+        assert proc.stdout is not None
+        for raw in proc.stdout:
+            line = raw.decode("utf-8", "replace").rstrip("\n")
+            with self._lock:
+                self._tail.append(line)
+        proc.stdout.close()
+
+    # ------------------------------------------------------------------ state
+    def poll(self) -> State:
+        if self.proc is None:
+            return State.STOPPED
+        code = self.proc.poll()
+        if code is not None:
+            if not self._stopping and self.key is not None:
+                safelog.event("server_exit", self.log, code=code)
+                self.key = None
+            return State.STOPPED if self._stopping else State.EXITED
+        if self._ready:
+            return State.READY
+        if self.socket_path and client.health(self.socket_path, timeout=1) == 200:
+            self._ready = True
+            safelog.event("server_ready", self.log)
+            return State.READY
+        return State.LOADING
+
+    def wait_ready(self, timeout: float = 120, interval: float = 0.2) -> State:
+        end = time.monotonic() + timeout
+        while True:
+            s = self.poll()
+            if s is not State.LOADING or time.monotonic() > end:
+                return s
+            time.sleep(interval)
+
+    @property
+    def returncode(self) -> int | None:
+        return None if self.proc is None else self.proc.poll()
+
+    def tail(self) -> list[str]:
+        with self._lock:
+            return list(self._tail)
+
+    def exit_hint(self) -> str:
+        """One plain sentence about why it stopped, from memory only."""
+        code = self.returncode
+        text = "\n".join(self.tail())
+        if any(w.lower() in text.lower() for w in OOM_WORDS):
+            return "显存或内存不够。可以把上下文长度调小，或者打开「省显存」再试。"
+        if code is not None and code < 0:
+            try:
+                name = signal.Signals(-code).name
+            except ValueError:
+                name = str(-code)
+            return f"推理进程崩溃了（信号 {name}）。"
+        if code:
+            return f"推理进程退出了（退出码 {code}）。"
+        return ""
+
+    # ------------------------------------------------------------------- stop
+    def stop(self) -> None:
+        p = self.proc
+        if p is None:
+            return
+        self._stopping = True
+        self.key = None
+        if p.poll() is None:
+            try:
+                p.send_signal(signal.SIGTERM)
+                p.wait(STOP_GRACE)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+            except ProcessLookupError:
+                pass
+            safelog.event("server_stop", self.log)
+        if self.socket_path:
+            try:
+                os.unlink(self.socket_path)
+            except OSError:
+                pass
+
+    def clear(self) -> None:
+        """Forget an exited process (and its in-memory output)."""
+        if self.proc is not None and self.proc.poll() is None:
+            raise ServerError("推理进程还在运行")
+        self.proc = None
+        self.key = None
+        with self._lock:
+            self._tail.clear()
+
+
+def _build_unchecked(cfg: argvmod.ServerConfig) -> list[str]:
+    """Same as argv.build but without the backend whitelist, for tests that
+    run a CPU-only build.  Forbidden flags still cannot appear."""
+    args = argvmod.build(argvmod.ServerConfig(cfg.model, cfg.ctx, cfg.socket, cfg.key_file,
+                                              "ROCm0", cfg.kv_q8))
+    i = args.index("--device")
+    del args[i:i + 2]
+    return args

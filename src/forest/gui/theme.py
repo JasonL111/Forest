@@ -97,6 +97,11 @@ def system_accent(app: QGuiApplication | None = None) -> str:
     return c.name()
 
 
+GREEN = "#34a853"
+GREEN_TEXT = "#1e7e34"
+GREEN_TEXT_DARK = "#7ad48f"
+
+
 # ------------------------------------------------------------------ font
 # Alibaba PuHuiTi is installed under different family names depending on the
 # release: "Alibaba PuHuiTi 3.0", "Alibaba PuHuiTi 2.0", "Alibaba PuHuiTi",
@@ -303,6 +308,17 @@ QPushButton#NavRow:checked {{ background: {t.accent}; }}
 #Pill[tone="overdue"] {{ background: {_mix(t.card, t.danger, 0.16)}; color: {t.danger}; }}
 #Pill[tone="today"] {{ background: {t.accent}; color: {t.accent_text}; }}
 #Pill[tone="soon"] {{ background: {t.accent_soft}; color: {t.accent if not t.dark else t.text}; }}
+#Pill[tone="ready"] {{ background: {_mix(t.card, GREEN, 0.18)}; color: {GREEN_TEXT_DARK if t.dark else GREEN_TEXT}; }}
+#Pill[tone="neutral"] {{ background: {t.chip}; color: {t.secondary}; }}
+#StatusTitle {{ color: {t.text}; font-size: 17px; font-weight: 600; }}
+#ThinProgress {{ background: {t.hairline}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }}
+#ThinProgress::chunk {{ background: {t.accent}; border-radius: 2px; }}
+#Card QRadioButton, #Card QCheckBox {{ color: {t.text}; background: transparent; spacing: 9px; }}
+QRadioButton::indicator {{ width: 16px; height: 16px; border-radius: 9px;
+                           border: 1px solid {t.border}; background: {t.card}; }}
+QRadioButton::indicator:checked {{ border: 5px solid {t.accent}; background: #ffffff; width: 8px; height: 8px; }}
+QRadioButton::indicator:disabled {{ background: {t.hairline}; }}
+QRadioButton::indicator:checked:disabled {{ border-color: {_mix(t.card, t.accent, 0.55)}; background: #ffffff; }}
 #Card QSpinBox {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
                   padding: 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
 #Card QSpinBox:hover {{ background: {t.field}; }}

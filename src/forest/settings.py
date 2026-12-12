@@ -24,6 +24,12 @@ class Settings:
     recent_libraries: list[str] = field(default_factory=list)
     stale_days: int = 60
     due_days: int = 7
+    # local model (stage 4): file name in the models folder and how to run it
+    model: str = ""
+    backend: str = "ROCm0"
+    ctx: int = 0                      # 0 = the preset's default
+    kv_q8: bool = False
+    server_path: str = "/usr/bin/llama-server"
 
     def remember_library(self, path: str | os.PathLike) -> None:
         p = str(Path(path).expanduser().resolve())
@@ -59,6 +65,20 @@ def load(path: Path | None = None) -> Settings:
         v = raw.get(key)
         if isinstance(v, int) and 0 < v < 10000:
             setattr(s, key, v)
+    from .llm.presets import BACKENDS
+    m = raw.get("model")
+    if isinstance(m, str) and m.endswith(".gguf") and "/" not in m and not m.startswith("."):
+        s.model = m
+    if raw.get("backend") in BACKENDS:
+        s.backend = raw["backend"]
+    ctx = raw.get("ctx")
+    if isinstance(ctx, int) and not isinstance(ctx, bool) and (ctx == 0 or 512 <= ctx <= 262144):
+        s.ctx = ctx
+    if isinstance(raw.get("kv_q8"), bool):
+        s.kv_q8 = raw["kv_q8"]
+    sp = raw.get("server_path")
+    if isinstance(sp, str) and sp.startswith("/") and sp.endswith("llama-server"):
+        s.server_path = sp
     return s
 
 

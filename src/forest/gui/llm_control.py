@@ -1,0 +1,310 @@
+"""Qt side of the local model: runs the slow steps (sandbox check, hashing,
+download, stopping) on worker threads and reports back with signals.
+
+The window (model_window.py) only shows what this object says; stage 5's
+assistant will use the same object to reach llama-server.
+"""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from .. import safelog
+from .. import settings as settings_mod
+from ..llm import client, download
+from ..llm.models import HashMismatch, ModelFile, ModelStore, UnknownModel, sha256_file
+from ..llm.presets import PRESETS, by_filename
+from ..llm.server import LaunchOptions, LlamaServer, ServerError, State
+
+TEST_PROMPT = "用一句话介绍你自己。"
+
+
+@dataclass
+class Status:
+    phase: str          # idle, checking, verifying, loading, ready, stopping, exited, failed
+    text: str           # one line for the user
+    progress: int = -1  # 0..100 while verifying, else -1
+    hint: str = ""      # second line (why it stopped, what to try)
+    sandboxed: bool = True
+
+
+class ModelController(QObject):
+    status_changed = Signal(object)            # Status
+    models_changed = Signal()
+    download_progress = Signal(str, int, int)  # filename, done, total
+    download_finished = Signal(str, str)       # filename, error ("" = ok)
+    trust_finished = Signal(str, str)          # filename, error
+    test_piece = Signal(str)
+    test_finished = Signal(str)                # error ("" = ok)
+    # internal, emitted from worker threads
+    _sandbox_result = Signal(object, object)   # SelfTest, ModelFile
+    _started = Signal(str)                     # error
+    _verify_progress = Signal(int)
+
+    def __init__(self, settings: settings_mod.Settings, prompter, parent_widget: Callable,
+                 store: ModelStore | None = None, server: LlamaServer | None = None,
+                 save_settings: Callable[[], None] = lambda: None):
+        super().__init__()
+        self.settings = settings
+        self.prompter = prompter
+        self.parent_widget = parent_widget
+        self.store = store or ModelStore()
+        self.server = server or LlamaServer(self.store)
+        self.save_settings = save_settings
+        self.extra_ro: tuple[Path, ...] = ()   # tests only
+        self.status = Status("idle", "未启动")
+        self._downloads: dict[str, threading.Event] = {}
+        self._cancel_verify = threading.Event()
+        self._test_stop = threading.Event()
+        self._timer = QTimer(self)
+        self._timer.setInterval(300)
+        self._timer.timeout.connect(self._poll)
+        self._sandbox_result.connect(self._on_sandbox_result)
+        self._started.connect(self._on_started)
+        self._verify_progress.connect(self._on_verify_progress)
+        self.download_finished.connect(self._download_done)
+        self.trust_finished.connect(lambda *_: self.models_changed.emit())
+
+    # ------------------------------------------------------------- settings
+    def current_model(self) -> ModelFile:
+        name = self.settings.model or PRESETS[0].filename
+        try:
+            return self.store.get(name)
+        except UnknownModel:
+            return self.store.get(PRESETS[0].filename)
+
+    def ctx_for(self, m: ModelFile) -> int:
+        if self.settings.ctx:
+            return self.settings.ctx
+        return m.preset.ctx if m.preset else 8192
+
+    def choose(self, name: str) -> None:
+        self.settings.model = name
+        self.save_settings()
+        self.models_changed.emit()
+
+    def set_option(self, **kw) -> None:
+        for k, v in kw.items():
+            setattr(self.settings, k, v)
+        self.save_settings()
+
+    def busy(self) -> bool:
+        return self.status.phase in ("checking", "verifying", "loading", "stopping")
+
+    def running(self) -> bool:
+        return self.status.phase in ("loading", "ready")
+
+    def _set(self, status: Status) -> None:
+        self.status = status
+        self.status_changed.emit(status)
+
+    def _options(self, sandboxed: bool) -> LaunchOptions:
+        return LaunchOptions(server=self.settings.server_path, backend=self.settings.backend,
+                             ctx=self.ctx_for(self.current_model()), kv_q8=self.settings.kv_q8,
+                             sandbox=sandboxed, extra_ro=self.extra_ro)
+
+    # ---------------------------------------------------------------- start
+    def start(self) -> None:
+        if self.busy() or self.running():
+            return
+        m = self.current_model()
+        if not m.present:
+            self._set(Status("failed", "还没有模型文件", hint="先在下面下载一个模型，或者把 .gguf 文件放进模型文件夹。"))
+            return
+        if m.expected is None:
+            self._set(Status("failed", "这个模型文件还没有记录哈希", hint="先点它旁边的「信任…」。"))
+            return
+        if self.server.proc is not None and self.server.returncode is not None:
+            self.server.clear()
+        self._set(Status("checking", "正在检查沙箱…"))
+        opts = self._options(True)
+        threading.Thread(target=lambda: self._sandbox_result.emit(self.server.self_test(opts, m), m),
+                         daemon=True).start()
+
+    def _on_sandbox_result(self, result, m: ModelFile) -> None:
+        if result.ok:
+            self._launch(m, sandboxed=True)
+            return
+        safelog.event("sandbox_check_failed", self.server.log)
+        # Asked every time; there is no way to remember the answer (spec 4.2).
+        if self.prompter.sandbox_failed(self.parent_widget(), result.reason):
+            safelog.event("sandbox_off_accepted", self.server.log)
+            self._launch(m, sandboxed=False)
+        else:
+            safelog.event("sandbox_declined", self.server.log)
+            self._set(Status("failed", "没有启动", hint=result.reason))
+
+    def _launch(self, m: ModelFile, sandboxed: bool) -> None:
+        self._cancel_verify.clear()
+        self._set(Status("verifying", "正在核对模型文件…", progress=0, sandboxed=sandboxed))
+        opts = self._options(sandboxed)
+
+        self._pending = (m, opts)
+
+        def work():
+            # Hashing runs here; the process itself is started on the GUI
+            # thread (see LlamaServer.start).
+            try:
+                self.server.verify(m, progress=lambda d, t: self._verify_progress.emit(int(d * 100 / max(t, 1))),
+                                   cancelled=self._cancel_verify.is_set)
+                self._started.emit("")
+            except HashMismatch:
+                self._started.emit("hash")
+            except InterruptedError:
+                self._started.emit("cancel")
+            except (UnknownModel, OSError, ValueError) as e:
+                self._started.emit(str(e) or type(e).__name__)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_verify_progress(self, pct: int) -> None:
+        if self.status.phase == "verifying" and pct != self.status.progress:
+            self._set(Status("verifying", "正在核对模型文件…", progress=pct, sandboxed=self.status.sandboxed))
+
+    def _on_started(self, err: str) -> None:
+        sandboxed = self.status.sandboxed
+        if err == "hash":
+            self._set(Status("failed", "模型文件和记录的不一致，没有加载",
+                             hint="文件可能下载不完整或被改过。删掉它重新下载，或者重新信任。"))
+        elif err == "cancel":
+            self._set(Status("idle", "未启动"))
+        elif err:
+            self._set(Status("failed", "没能启动", hint=err))
+        else:
+            m, opts = self._pending
+            try:
+                self.server.start(m, opts, verify=False)
+            except (ServerError, OSError, ValueError) as e:
+                self._set(Status("failed", "没能启动", hint=str(e) or type(e).__name__))
+                return
+            self._set(Status("loading", "正在加载模型…", sandboxed=sandboxed))
+            self._timer.start()
+
+    def _poll(self) -> None:
+        s = self.server.poll()
+        sandboxed = self.server.sandboxed
+        if s is State.READY and self.status.phase != "ready":
+            self._set(Status("ready", "就绪", sandboxed=sandboxed))
+        elif s is State.EXITED:
+            self._timer.stop()
+            self._set(Status("exited", "推理进程已退出", hint=self.server.exit_hint(), sandboxed=sandboxed))
+        elif s is State.STOPPED:
+            self._timer.stop()
+
+    # ----------------------------------------------------------------- stop
+    def stop(self, wait: bool = False) -> None:
+        if self.status.phase == "verifying":
+            self._cancel_verify.set()
+            return
+        self._test_stop.set()
+        if self.server.proc is None or self.server.returncode is not None:
+            self._timer.stop()
+            self._set(Status("idle", "未启动"))
+            return
+        self._timer.stop()
+        self._set(Status("stopping", "正在停止…", sandboxed=self.server.sandboxed))
+        if wait:
+            self.server.stop()
+            self._set(Status("idle", "未启动"))
+            return
+
+        def work():
+            self.server.stop()
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        QTimer.singleShot(0, lambda: self._wait_stopped(t))
+
+    def _wait_stopped(self, t: threading.Thread) -> None:
+        if t.is_alive():
+            QTimer.singleShot(100, lambda: self._wait_stopped(t))
+        else:
+            self._set(Status("idle", "未启动"))
+
+    def restart(self) -> None:
+        if self.server.proc is not None and self.server.returncode is not None:
+            self.server.clear()
+        self.start()
+
+    # ---------------------------------------------------------- one test line
+    def test_line(self) -> None:
+        """A fixed question that contains nothing from the notes."""
+        if self.status.phase != "ready":
+            return
+        self._test_stop.clear()
+        sock, key = self.server.socket_path, self.server.key
+
+        def work():
+            try:
+                for piece in client.stream_chat(sock, key, [{"role": "user", "content": TEST_PROMPT}],
+                                                should_stop=self._test_stop.is_set, max_tokens=80):
+                    self.test_piece.emit(piece)
+                self.test_finished.emit("")
+            except client.ClientError as e:
+                self.test_finished.emit(str(e))
+        threading.Thread(target=work, daemon=True).start()
+
+    # ------------------------------------------------------------- download
+    def downloading(self, filename: str) -> bool:
+        return filename in self._downloads
+
+    def download(self, filename: str) -> None:
+        preset = by_filename(filename)
+        if preset is None or filename in self._downloads:
+            return
+        if not self.prompter.confirm_download(self.parent_widget(), preset):
+            return
+        cancel = threading.Event()
+        self._downloads[filename] = cancel
+        safelog.event("model_download_start", self.server.log, model=preset.key)
+
+        def work():
+            try:
+                download.download(preset, self.store.dir,
+                                  progress=lambda d, t: self.download_progress.emit(filename, d, t),
+                                  cancelled=cancel.is_set)
+                self.download_finished.emit(filename, "")
+            except download.DownloadError as e:
+                self.download_finished.emit(filename, str(e))
+        threading.Thread(target=work, daemon=True).start()
+        self.models_changed.emit()
+
+    def _download_done(self, filename: str, err: str) -> None:
+        self._downloads.pop(filename, None)
+        p = by_filename(filename)
+        safelog.event("model_download_failed" if err else "model_download_done", self.server.log,
+                      model=p.key if p else "custom")
+        self.models_changed.emit()
+
+    def cancel_download(self, filename: str) -> None:
+        ev = self._downloads.get(filename)
+        if ev:
+            ev.set()
+
+    # ---------------------------------------------------------------- trust
+    def trust(self, filename: str) -> None:
+        """Record the hash of a model file you put in the folder yourself,
+        optionally checked against an official value you paste."""
+        m = self.store.get(filename)
+        if m.preset or not m.present:
+            return
+        official = self.prompter.trust_model(self.parent_widget(), m.name, m.size or 0)
+        if official is None:
+            return
+
+        def work():
+            try:
+                digest = sha256_file(m.path)
+            except OSError as e:
+                self.trust_finished.emit(filename, f"读不了这个文件（{type(e).__name__}）")
+                return
+            if official and digest != official.strip().lower():
+                self.trust_finished.emit(filename, "算出来的 SHA-256 和你贴的不一致，没有记录")
+                return
+            self.store.record(m.name, digest)
+            safelog.event("model_trusted", self.server.log)
+            self.trust_finished.emit(filename, "")
+        threading.Thread(target=work, daemon=True).start()

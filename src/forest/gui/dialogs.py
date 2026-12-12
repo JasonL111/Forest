@@ -200,6 +200,36 @@ class NewPersonDialog(_FormDialog):
         return self.name.text().strip(), self.stem.text().strip()
 
 
+def human_size(n: int) -> str:
+    if n >= 1000**3:
+        return f"{n / 1000**3:.1f} GB"
+    if n >= 1000**2:
+        return f"{n / 1000**2:.0f} MB"
+    return f"{n} 字节"
+
+
+class TrustDialog(_FormDialog):
+    """Trust a model file you put in the folder yourself."""
+
+    def __init__(self, parent, name: str, size: int):
+        super().__init__(parent, f"信任「{name}」？",
+                         f"这个文件（{human_size(size)}）不是预设模型。forest 会算出它的 SHA-256 记下来，"
+                         "以后每次启动都核对，文件变了就拒绝加载。下载页面上有官方的 SHA-256 的话，"
+                         "贴在下面比对。", "信任")
+        self.official = QLineEdit(self)
+        self.official.setPlaceholderText("可以留空")
+        self.add_row("SHA-256", self.official)
+
+    def validate(self) -> str:
+        v = self.official.text().strip()
+        if v and not (len(v) == 64 and all(c in "0123456789abcdefABCDEF" for c in v)):
+            return "SHA-256 是 64 位十六进制，或者留空"
+        return ""
+
+    def values(self) -> str:
+        return self.official.text().strip().lower()
+
+
 class ChoiceDialog(_Shell):
     """A question with named answers.  ``exec_choice`` returns the chosen key."""
 
@@ -277,3 +307,21 @@ class Prompter:
 
     def info(self, parent, title: str, text: str) -> None:
         ChoiceDialog(parent, title, text, [("ok", "好", "primary")]).exec_choice()
+
+    def sandbox_failed(self, parent, reason: str) -> bool:
+        """Asked every time the sandbox can't be used; never remembered."""
+        text = (f"{reason}\n\n不加沙箱的话，llama-server 可以联网，也能读你主目录里的文件，包括笔记。"
+                "这次不加沙箱启动吗？下次启动还会再问。")
+        return ChoiceDialog(parent, "沙箱没能用上", text,
+                            [("unsafe", "这次不加沙箱启动", "danger"),
+                             ("cancel", "不启动", "primary")]).exec_choice() == "unsafe"
+
+    def confirm_download(self, parent, preset) -> bool:
+        text = (f"约 {human_size(preset.size)}，从 Hugging Face 的 {preset.repo} 下载到本机的模型文件夹。"
+                "下载完会核对 SHA-256，不对就删掉。")
+        return ChoiceDialog(parent, f"下载 {preset.label}？", text,
+                            [("cancel", "取消", ""), ("ok", "下载", "primary")]).exec_choice() == "ok"
+
+    def trust_model(self, parent, name: str, size: int) -> str | None:
+        dlg = TrustDialog(parent, name, size)
+        return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
