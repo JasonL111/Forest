@@ -1,0 +1,91 @@
+"""Check the model's sub-sandbox inside the Flatpak package, without a model.
+
+    flatpak run --command=forest-check-sandbox io.github.jasonl111.Forest
+
+1. The real sub-sandbox: the guard must pass, and llama-server --list-devices
+   runs inside it (it lists the Vulkan devices it can see).
+2. Two deliberately weakened sub-sandboxes, one with network and one that
+   can also see the settings folder: the guard must refuse both, so that a
+   Flatpak that ignores one of forest's options can never run the model.
+
+A small placeholder file stands in for the model; it is deleted afterwards.
+Exit status 0 when all three come out as expected.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+from .. import flatpak, paths
+from . import argv as argvmod
+from . import flatpak_sandbox as fs
+
+
+def _run(argv: list[str]) -> tuple[int, str]:
+    r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, env=fs.env(), timeout=90, close_fds=True)
+    return r.returncode, r.stdout.decode("utf-8", "replace")
+
+
+def main() -> int:
+    if not flatpak.inside():
+        print("不在 Flatpak 里，这个检查只给 Flatpak 版用。")
+        return 2
+    spawn = fs.spawn_path()
+    if spawn is None:
+        print("✗ 没有 flatpak-spawn")
+        return 1
+    from .server import prepare_socket_dir, runtime_dir
+    run = prepare_socket_dir(runtime_dir())
+    probe_dir = paths.data_dir() / "sandbox-check"
+    probe_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    probe = probe_dir / "probe.gguf"
+    probe.write_bytes(b"not a model\n")
+    paths.config_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
+    ok = True
+    try:
+        base = fs.spawn_argv(spawn, flatpak.SERVER, probe, run, None, argvmod.LIST_DEVICES)
+
+        code, out = _run(base)
+        why = fs.guard_failure(out)
+        if why or code != 0:
+            ok = False
+            print(f"✗ 正常的隔离环境没通过：{why or f'退出码 {code}'}")
+            print("\n".join("    " + ln for ln in out.splitlines()[-15:]))
+        else:
+            from .server import parse_devices
+            devs = parse_devices(out)
+            print(f"✓ 正常的隔离环境通过检查，里面的 llama-server 看到的设备：{', '.join(devs) or '无'}")
+
+        with_net = [a for a in base if a != "--no-network"]
+        code, out = _run(with_net)
+        why = fs.guard_failure(out)
+        if why and code == fs.FAIL_EXIT:
+            print(f"✓ 故意给网络的隔离环境被拒绝：{why}")
+        else:
+            ok = False
+            print(f"✗ 故意给网络的隔离环境没有被拒绝（退出码 {code}）")
+
+        i = base.index(flatpak.PYTHON)
+        extra = base[:i] + [f"--sandbox-expose-path={paths.config_dir()}"] + base[i:]
+        code, out = _run(extra)
+        why = fs.guard_failure(out)
+        if why and code == fs.FAIL_EXIT:
+            print(f"✓ 故意多给设置文件夹的隔离环境被拒绝：{why}")
+        else:
+            ok = False
+            print(f"✗ 故意多给设置文件夹的隔离环境没有被拒绝（退出码 {code}）")
+    finally:
+        try:
+            probe.unlink()
+            os.rmdir(probe_dir)
+        except OSError:
+            pass
+    print("结果：通过" if ok else "结果：没通过")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

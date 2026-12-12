@@ -11,9 +11,17 @@ What it removes, and nothing else:
 
 (The XDG variables move these the same way the rest of forest does.)
 
+Inside the Flatpak package the XDG variables point into
+``~/.var/app/<app id>/``, so the first three are ``data/forest``,
+``config/forest`` and ``.local/state/forest`` there.  The socket directory is
+``$XDG_RUNTIME_DIR/app/<app id>/forest``, and the package's ``cache`` folder
+(fonts and shaders cached by Qt) is removed too.  The menu entry and icon
+belong to Flatpak and are left to ``flatpak uninstall``.
+
 What it never touches: the notes library, a git checkout forest runs from,
 the AppImage file itself (the user is told where it is, to delete it after
-quitting), and packages installed with zypper.  Each target is computed here, never taken
+quitting), the installed Flatpak app, and packages installed with zypper.
+Each target is computed here, never taken
 from a file or a setting; a target that is a symlink is removed as a link
 without following it; a directory is removed with ``shutil.rmtree``, which
 unlinks symlinks inside it instead of following them; a target that holds,
@@ -28,7 +36,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import bundle, paths
+from . import bundle, flatpak, paths
 
 APP = paths.APP
 REPO = Path(__file__).resolve().parents[2]       # src/forest/uninstall.py -> checkout
@@ -130,16 +138,24 @@ def plan(libraries: list[str] = ()) -> list[Item]:
         ("日志", paths.state_dir(), "dir"),
     ]
     run = os.environ.get("XDG_RUNTIME_DIR", "")
-    if run and os.path.isabs(run):
-        targets.append(("运行时", Path(run) / APP, "dir"))
-    targets.append(("菜单项", _data_home() / "applications" / f"{APP}.desktop", "file"))
-    targets.append(("图标", _data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{APP}.svg", "file"))
+    in_flatpak = flatpak.inside()
+    if in_flatpak:
+        root = flatpak.runtime_root()
+        if root is not None:
+            targets.append(("运行时", root, "dir"))
+        targets.append(("缓存", flatpak.app_dir() / "cache", "dir"))
+    else:
+        if run and os.path.isabs(run):
+            targets.append(("运行时", Path(run) / APP, "dir"))
+        targets.append(("菜单项", _data_home() / "applications" / f"{APP}.desktop", "file"))
+        targets.append(("图标", _data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{APP}.svg", "file"))
+    cache = flatpak.app_dir() / "cache" if in_flatpak else None
 
     keep = protected(list(libraries))
     home = _real(Path.home())
     items = []
     for label, p, want in targets:
-        if not p.is_absolute() or p.name not in (APP, f"{APP}.desktop", f"{APP}.svg"):
+        if not p.is_absolute() or (p.name not in (APP, f"{APP}.desktop", f"{APP}.svg") and p != cache):
             continue
         try:
             st = os.lstat(p)
@@ -198,3 +214,23 @@ def remove(items: list[Item]) -> list[tuple[Item, str]]:
 
 def human_size(n: int) -> str:
     return _human(n)
+
+
+def program_notes() -> list[tuple[str, str]]:
+    """What the dialog lists as kept, besides the notes library: the program
+    itself and how to remove it."""
+    if flatpak.inside():
+        app = flatpak.app_id()
+        return [("程序", f"Flatpak 应用 {app}。退出后在软件中心里卸载，"
+                         f"或在终端运行 flatpak uninstall --delete-data {app}"),
+                ("访问授权", "你给过的笔记库访问授权由 Flatpak 保存，"
+                             f"要清掉的话运行 flatpak permission-reset {app}")]
+    return [("程序", f"{REPO}\n不需要的话，退出后自己删掉这个文件夹"),
+            ("软件包", "用 zypper 装的 PySide6、llama.cpp 等，要卸的话用 zypper 自己卸")]
+
+
+def done_message() -> str:
+    if flatpak.inside():
+        return ("forest 放的东西都删掉了。笔记库没有动。"
+                f"应用本身还在，可以在软件中心里卸载，或运行 flatpak uninstall --delete-data {flatpak.app_id()}。")
+    return f"forest 放的东西都删掉了。笔记库没有动。程序文件夹 {REPO} 还在，不需要的话自己删掉。"

@@ -24,9 +24,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import safelog
+from .. import flatpak, safelog
 from . import argv as argvmod
-from . import client, sandbox
+from . import client, flatpak_sandbox, sandbox
 from .models import ModelFile, ModelStore
 
 TAIL_LINES = 200
@@ -66,6 +66,11 @@ class SelfTest:
 
 
 def runtime_dir() -> Path:
+    if flatpak.inside():
+        root = flatpak.runtime_root()
+        if root is None:
+            raise ServerError("没有 XDG_RUNTIME_DIR，无法建立私有的 socket 目录")
+        return root
     base = os.environ.get("XDG_RUNTIME_DIR", "")
     if not base or not os.path.isabs(base):
         raise ServerError("没有 XDG_RUNTIME_DIR，无法建立私有的 socket 目录")
@@ -139,6 +144,11 @@ class LlamaServer:
     def self_test(self, opts: LaunchOptions, model: ModelFile) -> SelfTest:
         """Run ``llama-server --list-devices`` inside the sandbox and check
         that the chosen backend is visible there."""
+        if flatpak.inside():
+            run = prepare_socket_dir(self.root or runtime_dir())
+            ok, reason, devices = flatpak_sandbox.self_test(opts.server, model.path, run,
+                                                            opts.backend, gpu=opts.gpu)
+            return SelfTest(ok, reason, devices)
         bw = sandbox.bwrap_path()
         if bw is None:
             return SelfTest(False, "没有找到 bwrap（bubblewrap），建不了沙箱。")
@@ -197,24 +207,39 @@ class LlamaServer:
         finally:
             os.close(wfd)
         try:
-            # Always in the sandbox; there is no way to run it outside.
-            bw = sandbox.bwrap_path()
-            if bw is None:
-                raise ServerError("没有找到 bwrap（bubblewrap），建不了沙箱，所以没有启动")
-            cfg = argvmod.ServerConfig(sandbox.MODEL_IN, opts.ctx, sandbox.SOCKET_IN,
-                                       sandbox.KEY_IN, opts.backend, opts.kv_q8)
-            inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
-            try:
-                full = sandbox.bwrap_argv(bw, opts.server, model.path, run, rfd, inner,
-                                          gpu=opts.gpu, extra_ro=opts.extra_ro,
-                                          server_root=opts.server_root)
-            except sandbox.SandboxError as e:
-                raise ServerError(str(e)) from None
+            # Always in a sandbox; there is no way to run it outside.
+            env: dict[str, str] = {}
+            if flatpak.inside():
+                spawn = flatpak_sandbox.spawn_path()
+                if spawn is None:
+                    raise ServerError("没有找到 flatpak-spawn，建不起模型的隔离环境，所以没有启动")
+                cfg = flatpak_sandbox.server_config(model.path, run, rfd, opts.ctx, opts.backend,
+                                                    opts.kv_q8)
+                inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
+                try:
+                    full = flatpak_sandbox.spawn_argv(spawn, opts.server, model.path, run, rfd,
+                                                      inner, gpu=opts.gpu)
+                except flatpak_sandbox.SubSandboxError as e:
+                    raise ServerError(str(e)) from None
+                env = flatpak_sandbox.env()
+            else:
+                bw = sandbox.bwrap_path()
+                if bw is None:
+                    raise ServerError("没有找到 bwrap（bubblewrap），建不了沙箱，所以没有启动")
+                cfg = argvmod.ServerConfig(sandbox.MODEL_IN, opts.ctx, sandbox.SOCKET_IN,
+                                           sandbox.KEY_IN, opts.backend, opts.kv_q8)
+                inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
+                try:
+                    full = sandbox.bwrap_argv(bw, opts.server, model.path, run, rfd, inner,
+                                              gpu=opts.gpu, extra_ro=opts.extra_ro,
+                                              server_root=opts.server_root)
+                except sandbox.SandboxError as e:
+                    raise ServerError(str(e)) from None
             self._tail.clear()
             self._stopping = False
             self._ready = False
             self.proc = subprocess.Popen(full, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                         stderr=subprocess.STDOUT, env={}, pass_fds=(rfd,),
+                                         stderr=subprocess.STDOUT, env=env, pass_fds=(rfd,),
                                          start_new_session=True, close_fds=True)
         finally:
             os.close(rfd)
@@ -273,6 +298,9 @@ class LlamaServer:
         text = "\n".join(self.tail())
         if text.startswith("bwrap:") or "\nbwrap:" in text:
             return bwrap_failure(text)
+        why = flatpak_sandbox.guard_failure(text)
+        if why:
+            return f"模型的隔离环境不合格，没有启动：{why}"
         if any(w.lower() in text.lower() for w in OOM_WORDS):
             return "显存或内存不够。可以把上下文长度调小，或者打开「省显存」再试。"
         # A signal shows as a negative code, or, through bwrap (which exits

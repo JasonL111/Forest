@@ -857,8 +857,7 @@ class MainWindow(QMainWindow):
         if self.appimage is not None:
             keep += [("程序文件", f"{self.appimage}\n这是 forest 的 AppImage，退出后自己删掉它，forest 就完全没了")]
         elif not uninstall.running_bundle():
-            keep += [("程序", f"{uninstall.REPO}\n不需要的话，退出后自己删掉这个文件夹"),
-                     ("软件包", "用 zypper 装的 PySide6、llama.cpp 等，要卸的话用 zypper 自己卸")]
+            keep += uninstall.program_notes()
         if not self.prompter.uninstall(self, items, keep):
             return False
         # Stop everything that could write into those folders first.
@@ -880,8 +879,7 @@ class MainWindow(QMainWindow):
         elif uninstall.running_bundle():
             self.prompter.info(self, "已卸载", "forest 放的东西都删掉了。笔记库没有动。")
         else:
-            self.prompter.info(self, "已卸载", "forest 放的东西都删掉了。笔记库没有动。"
-                               f"程序文件夹 {uninstall.REPO} 还在，不需要的话自己删掉。")
+            self.prompter.info(self, "已卸载", uninstall.done_message())
         self.close()
         return True
 
