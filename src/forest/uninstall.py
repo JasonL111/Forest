@@ -149,13 +149,14 @@ def plan(libraries: list[str] = ()) -> list[Item]:
             targets.append(("运行时", Path(run) / APP, "dir"))
         targets.append(("菜单项", _data_home() / "applications" / f"{APP}.desktop", "file"))
         targets.append(("图标", _data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{APP}.svg", "file"))
-    cache = flatpak.app_dir() / "cache" if in_flatpak else None
+    private_dirs = {flatpak.app_dir() / "cache", flatpak.app_dir() / ".runtime"} if in_flatpak else set()
 
     keep = protected(list(libraries))
     home = _real(Path.home())
     items = []
     for label, p, want in targets:
-        if not p.is_absolute() or (p.name not in (APP, f"{APP}.desktop", f"{APP}.svg") and p != cache):
+        if not p.is_absolute() or (p.name not in (APP, f"{APP}.desktop", f"{APP}.svg")
+                                   and p not in private_dirs):
             continue
         try:
             st = os.lstat(p)
