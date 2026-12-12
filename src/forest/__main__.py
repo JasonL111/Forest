@@ -23,6 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     from .harden import disable_core_dumps
     hardening = disable_core_dumps()
 
+    from .harden import private_diagnostics, ptrace_restricted
+    private_diagnostics()
     from PySide6.QtWidgets import QApplication
 
     from . import settings as settings_mod
@@ -40,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     win = MainWindow(s, today=(lambda: pinned) if pinned else dt.date.today)
     if not all(hardening.values()):
         win.notify("没能完全关闭核心转储", 15000)
+    elif not ptrace_restricted():
+        win.notify("无法确认系统限制了进程调试，同一账号下的程序可能读取模型内存。", 15000)
     elif pinned:
         win.notify(f"「今天」固定为 {pinned.isoformat()}", 15000)
     target = argv[1] if len(argv) > 1 else s.library

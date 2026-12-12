@@ -88,7 +88,10 @@ def dominant_newline(text: str) -> str:
 
 
 def _load(text: str):
-    return yaml.load(text, Loader=yaml.BaseLoader)
+    try:
+        return yaml.load(text, Loader=yaml.BaseLoader)
+    except RecursionError:
+        raise FrontmatterError("frontmatter nesting limit") from None
 
 
 Value = str | list[str]
@@ -136,20 +139,13 @@ def _parse_value(tail: str) -> tuple[Value | None, str]:
             return None, ""
     elif not isinstance(loaded, str):
         return None, ""
-    # Find a trailing comment, if any, by locating the first " #" whose
-    # prefix still parses to the same value.
+    # Use the end of the last real token, including a closing quote or ].
     comment = ""
-    for m in re.finditer(r"[ \t]#", tail):
-        candidate = tail[: m.start()]
-        try:
-            c = _load(candidate.strip()) if candidate.strip() else None
-        except yaml.YAMLError:
-            continue
-        if c is None:
-            c = ""
-        if c == loaded:
-            comment = tail[len(candidate.rstrip()):]
-            break
+    if "#" in v:
+        end = max(t.end_mark.index for t in yaml.scan(v, Loader=yaml.BaseLoader)
+                  if not isinstance(t, yaml.tokens.StreamEndToken))
+        if v[end:].lstrip().startswith("#"):
+            comment = tail[len(tail) - len(tail.lstrip()) + end:]
     return loaded, comment
 
 

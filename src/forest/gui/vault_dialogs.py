@@ -76,7 +76,9 @@ class _Warning(QFrame):
         self.setObjectName("Banner")
         h = QHBoxLayout(self)
         h.setContentsMargins(12, 8, 12, 8)
-        lab = QLabel(text)
+        lab = QLabel()
+        lab.setTextFormat(Qt.TextFormat.PlainText)
+        lab.setText(text)
         lab.setWordWrap(True)
         h.addWidget(lab, 1)
 
@@ -144,6 +146,8 @@ class ExportDialog(_PassphraseDialog):
             self.hint.setText(f"口令至少 {vc.MIN_PASSPHRASE} 个字符，中文、英文、数字和空格都可以。")
         elif n < vc.MIN_PASSPHRASE:
             self.hint.setText(f"已输入 {n} 个字符，还差 {vc.MIN_PASSPHRASE - n} 个。")
+        elif len(set(self.pass1.text())) == 1:
+            self.hint.setText("口令只有一种字符，容易被猜到。建议使用多个无关的词。")
         elif self.pass2.text() and self.pass2.text() != self.pass1.text():
             self.hint.setText("两次输入的口令不一样。")
         elif self.pass2.text():

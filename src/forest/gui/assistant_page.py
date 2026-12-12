@@ -302,7 +302,7 @@ class AssistantPage(QWidget):
         self.answer_state = _label("", "Hint")
         self.answer_state.setWordWrap(True)
         self.btn_copy = _button("复制", flat=True)
-        self.btn_copy.setToolTip("只复制模型写的这段文字。剪贴板历史（Klipper）不会记下它。")
+        self.btn_copy.setToolTip("只复制模型写的这段文字。已请求 Klipper 忽略，其他工具可能保留副本。")
         self.btn_copy.clicked.connect(self.copy_answer)
         self.btn_log = _button("记入往来记录", flat=True)
         self.btn_log.setToolTip("打开「记一次联系」，记下你发了这条消息。草稿本身不会写进笔记。")
@@ -616,7 +616,7 @@ class AssistantPage(QWidget):
         data.setText(self._answer)
         data.setData(KLIPPER_HINT, b"secret")
         QGuiApplication.clipboard().setMimeData(data)
-        self.answer_state.setText("已复制。剪贴板历史里不会留下这段。")
+        self.answer_state.setText("已复制。剪贴板管理器可能保留副本。")
 
     def _log_clicked(self) -> None:
         if len(self._used) == 1 and self._answer and not self.ctl.busy():

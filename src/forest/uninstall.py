@@ -49,6 +49,7 @@ class Item:
     kind: str            # "dir", "file" or "link"
     size: int = 0
     detail: str = ""     # e.g. how much of it is models
+    identity: tuple[int, int] | None = None
     blocked: str = ""    # why it is listed but will not be removed
 
 
@@ -130,6 +131,20 @@ def _ours_icon(p: Path) -> bool:
         return False
 
 
+def _contains_notes(path: Path) -> bool:
+    """Protect even forgotten libraries, exports, and interrupted saves."""
+    def fail(err):
+        raise err
+    try:
+        for _, dirs, files in os.walk(path, followlinks=False, onerror=fail):
+            if "people" in dirs or any(n.lower().endswith((".md", ".forest"))
+                                       or n.startswith(".forest-") for n in files):
+                return True
+    except (OSError, RecursionError):
+        return True
+    return False
+
+
 def plan(libraries: list[str] = ()) -> list[Item]:
     """Everything forest put here, with sizes.  Nothing is removed."""
     targets: list[tuple[str, Path, str]] = [
@@ -163,13 +178,13 @@ def plan(libraries: list[str] = ()) -> list[Item]:
         except OSError:
             continue
         if stat.S_ISLNK(st.st_mode):
-            items.append(Item(label, p, "link", 0, "是一个链接，只删链接本身"))
+            items.append(Item(label, p, "link", 0, "是一个链接，只删链接本身", identity=(st.st_dev, st.st_ino)))
             continue
         if want == "dir" and not stat.S_ISDIR(st.st_mode):
             continue
         if want == "file" and not stat.S_ISREG(st.st_mode):
             continue
-        item = Item(label, p, want, _size(p))
+        item = Item(label, p, want, _size(p), identity=(st.st_dev, st.st_ino))
         if want == "file" and not (_ours_desktop(p) if p.suffix == ".desktop" else _ours_icon(p)):
             item.blocked = "不是 forest 装的，不删"
         real = _real(p)
@@ -180,6 +195,8 @@ def plan(libraries: list[str] = ()) -> list[Item]:
                 if _overlaps(real, k):
                     item.blocked = f"和{why}重叠，不删"
                     break
+        if want == "dir" and not item.blocked and _contains_notes(p):
+            item.blocked = "可能包含笔记库或未能检查全部内容，不删"
         if want == "dir" and p == paths.data_dir() and not item.blocked:
             models = _size(paths.models_dir())
             if models:
@@ -204,7 +221,14 @@ def remove(items: list[Item]) -> list[tuple[Item, str]]:
             failed.append((it, type(e).__name__))
             continue
         try:
-            if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            if it.identity != (st.st_dev, st.st_ino):
+                failed.append((it, "确认后路径已改变，未删除"))
+                continue
+            if it.kind == "dir":
+                if not stat.S_ISDIR(st.st_mode) or _contains_notes(it.path):
+                    failed.append((it, "可能包含笔记库，未删除"))
+                    continue
+            if it.kind != "dir":
                 os.unlink(it.path)
             else:
                 shutil.rmtree(it.path)

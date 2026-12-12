@@ -1,6 +1,6 @@
 """bubblewrap command line for llama-server (spec 4.2, design notes section 3).
 
-The sandbox sees /usr read-only, the GPU devices, four read-only parts of
+The sandbox sees /usr read-only, the GPU devices, GPU-specific parts of
 /sys, one model file read-only, the socket directory, and the API key as a
 read-only in-memory file.  It never sees the home directory, the notes, or
 the network.  Paths inside the sandbox are fixed.
@@ -34,8 +34,35 @@ def bwrap_path() -> str | None:
     return shutil.which("bwrap", path="/usr/bin:/bin") or bundle.bwrap()
 
 
+def gpu_mounts() -> list[str]:
+    """Expose render nodes and their sysfs links, never the whole host tree."""
+    args = []
+    for node in sorted(Path("/dev/dri").glob("renderD*")):
+        if not node.name[7:].isdigit() or node.is_symlink() or not node.is_char_device():
+            continue
+        dev = node.stat().st_rdev
+        entry = Path("/sys/class/drm") / node.name
+        device = (entry / "device").resolve(strict=True)
+        if not device.is_relative_to("/sys/devices") or device == Path("/sys/devices"):
+            raise SandboxError("显卡设备路径无效")
+        render = entry.resolve(strict=True)
+        if not render.is_relative_to(device):
+            raise SandboxError("显卡渲染节点路径无效")
+        args += ["--dev-bind", str(node), str(node),
+                 "--ro-bind", str(device), str(device),
+                 "--symlink", str(render), str(entry),
+                 "--symlink", str(render), f"/sys/dev/char/{os.major(dev)}:{os.minor(dev)}",
+                 "--symlink", str(device), f"/sys/bus/pci/devices/{device.name}"]
+    if Path("/dev/kfd").is_char_device():
+        args += ["--dev-bind", "/dev/kfd", "/dev/kfd",
+                 "--ro-bind-try", "/sys/class/kfd", "/sys/class/kfd",
+                 "--ro-bind-try", "/sys/devices/virtual/kfd", "/sys/devices/virtual/kfd"]
+    return args
+
+
 def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: int | None,
                inner_args: list[str], *, gpu: bool = True,
+               policy_fd: int | None = None, digest: str | None = None,
                extra_ro: tuple[Path, ...] = (), server_root: Path | None = None) -> list[str]:
     """Full argv: bwrap options, then ``--``, the server and its arguments.
 
@@ -75,15 +102,10 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
         "--ro-bind-try", "/etc/alternatives", "/etc/alternatives",
         "--proc", "/proc", "--dev", "/dev",
     ]
+    if policy_fd is not None:
+        a += ["--seccomp", str(policy_fd)]
     if gpu:
-        a += [
-            "--dev-bind-try", "/dev/dri", "/dev/dri",
-            "--dev-bind-try", "/dev/kfd", "/dev/kfd",
-            "--ro-bind-try", "/sys/devices", "/sys/devices",
-            "--ro-bind-try", "/sys/class", "/sys/class",
-            "--ro-bind-try", "/sys/dev", "/sys/dev",
-            "--ro-bind-try", "/sys/bus", "/sys/bus",
-        ]
+        a += gpu_mounts()
     a += ["--tmpfs", "/tmp", "--dir", "/tmp/home", "--tmpfs", "/run"]
     for p in extra_ro:
         a += ["--ro-bind", str(p), str(p)]
@@ -93,5 +115,12 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
     a += ["--bind", str(socket_dir), SOCKET_DIR_IN]
     if key_fd is not None:
         a += ["--perms", "0400", "--ro-bind-data", str(key_fd), KEY_IN]
-    a += ["--chdir", "/tmp", "--", str(inner_server), *inner_args]
+    a += ["--chdir", "/tmp", "--"]
+    if digest is not None:
+        # Ubuntu 24.04 bwrap has no --ro-bind-fd. Recheck the exact mounted
+        # bytes before exec. User data is only passed as positional arguments.
+        check = ('test -f "$1" && sum=$(/usr/bin/sha256sum -- "$1") && '
+                 'test "${sum%% *}" = "$2" || exit 121; shift 2; exec "$@"')
+        a += ["/usr/bin/sh", "-c", check, "forest-verify", MODEL_IN, digest]
+    a += [str(inner_server), *inner_args]
     return a

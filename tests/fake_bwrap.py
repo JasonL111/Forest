@@ -14,7 +14,7 @@ import sys
 TAKES_TWO = {"--ro-bind", "--ro-bind-try", "--bind", "--bind-try", "--dev-bind", "--dev-bind-try",
              "--symlink", "--setenv", "--ro-bind-data", "--bind-data", "--file"}
 TAKES_ONE = {"--hostname", "--proc", "--dev", "--tmpfs", "--dir", "--chdir", "--perms",
-             "--cap-drop", "--cap-add", "--unsetenv"}
+             "--seccomp", "--cap-drop", "--cap-add", "--unsetenv"}
 
 
 def main(argv: list[str]) -> int:

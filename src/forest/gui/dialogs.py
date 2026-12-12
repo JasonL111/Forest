@@ -7,9 +7,11 @@ action last and highlighted.
 
 from __future__ import annotations
 
+from html import escape
+
 import datetime as dt
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QPushButton, QSpinBox, QVBoxLayout, QWidget,
@@ -21,7 +23,9 @@ from .widgets import DateEdit
 
 
 def _label(text: str, name: str) -> QLabel:
-    lab = QLabel(text)
+    lab = QLabel()
+    lab.setTextFormat(Qt.TextFormat.PlainText)
+    lab.setText(text)
     lab.setObjectName(name)
     lab.setWordWrap(True)
     return lab
@@ -215,7 +219,7 @@ class TrustDialog(_FormDialog):
         super().__init__(parent, f"信任「{name}」？",
                          f"这个文件（{human_size(size)}）不是预设模型。forest 会算出它的 SHA-256 记下来，"
                          "以后每次启动都核对，文件变了就拒绝加载。下载页面上有官方的 SHA-256 的话，"
-                         "贴在下面比对。", "信任")
+                         "贴在下面比对。模型可以读取选中的笔记，请检查草稿再发送。", "信任")
         self.official = QLineEdit(self)
         self.official.setPlaceholderText("可以留空")
         self.add_row("SHA-256", self.official)
@@ -284,7 +288,7 @@ def _item_label(it) -> QWidget:
     v.setContentsMargins(0, 2, 0, 2)
     v.setSpacing(1)
     path = _label(str(it.path).replace("/", "/\u200b"), "UninstallPath")
-    path.setToolTip(str(it.path))
+    path.setToolTip("<qt>" + escape(str(it.path)) + "</qt>")
     v.addWidget(path)
     v.addWidget(_label(tail, "ReminderDetail"))
     return box
@@ -320,7 +324,9 @@ class Prompter:
         dlg.exec()
 
     def confirm_link(self, parent, url: str) -> bool:
-        return ChoiceDialog(parent, "打开这个链接？", f"会用系统默认程序打开：\n{url}",
+        host = QUrl(url).host(QUrl.ComponentFormattingOption.FullyEncoded)
+        target = f"目标主机：{host}\n" if host else ""
+        return ChoiceDialog(parent, "打开这个链接？", f"{target}会用系统默认程序打开：\n{url}",
                             [("cancel", "取消", ""), ("open", "打开", "primary")]).exec_choice() == "open"
 
     def contact(self, parent, today: dt.date, occasion: str = ""):

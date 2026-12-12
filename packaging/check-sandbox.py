@@ -1,11 +1,13 @@
 """Run with the extracted AppImage's isolated Python, in its root directory."""
-from pathlib import Path
+import hashlib
 import subprocess
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from forest.llm import sandbox
+from forest.llm.syscalls import policy
 from forest.llm.models import ModelStore
 from forest.llm.server import LaunchOptions, LlamaServer, ServerError
 
@@ -19,9 +21,11 @@ with TemporaryDirectory() as directory:
     run = tmp / "run"
     run.mkdir(mode=0o700)
     # Use the exact model mount, namespace, environment and capability policy.
-    argv = sandbox.bwrap_argv(str(root / "libexec/bwrap"), server, probe, run,
-                              None, ["--version"], server_root=llama)
-    subprocess.run(argv, check=True, env={}, timeout=60)
+    with policy() as sec:
+        argv = sandbox.bwrap_argv(str(root / "libexec/bwrap"), server, probe, run,
+                                  None, ["--version"], server_root=llama, policy_fd=sec,
+                                  digest=hashlib.sha256(b"probe").hexdigest())
+        subprocess.run(argv, check=True, env={}, timeout=60, pass_fds=(sec,))
 
     store = ModelStore(tmp / "models", tmp / "hashes.json")
     srv = LlamaServer(store, root=tmp / "runtime")

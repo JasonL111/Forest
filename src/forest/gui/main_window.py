@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from html import escape
+
 import datetime as dt
 import difflib
 from pathlib import Path
@@ -38,7 +40,9 @@ ALL_TAGS = "全部标签"
 
 
 def _label(text: str, name: str) -> QLabel:
-    lab = QLabel(text)
+    lab = QLabel()
+    lab.setTextFormat(Qt.TextFormat.PlainText)
+    lab.setText(text)
     lab.setObjectName(name)
     return lab
 
@@ -435,7 +439,7 @@ class MainWindow(QMainWindow):
             return False
         lib = Library(path)
         if not lib.is_library():
-            self.prompter.info(self, "不是库目录", "这个目录里没有 people/ 子目录。")
+            self.prompter.info(self, "不是库目录", "需要真实的 people/ 子目录，不能使用软链接。")
             return False
         if self.library is None or self.library.root != lib.root:
             self.assistant_page.reset()
@@ -467,6 +471,8 @@ class MainWindow(QMainWindow):
             fresh[self.current.stem] = self.current      # keep unsaved edits
         self.people = fresh
         self.scan_errors = result.errors
+        if result.has_temporary_files:
+            self.notify("发现未清理的保存临时文件，可能含有未保存的笔记。请检查 people/.forest-*.tmp。", 15000)
         self._refill_tags()
         self._refill_list()
         self.assistant_page.set_people(self.people)
@@ -507,7 +513,7 @@ class MainWindow(QMainWindow):
                 item = QListWidgetItem(p.name)
                 item.setData(STEM_ROLE, p.stem)
                 item.setData(DETAIL_ROLE, detail_line(p))
-                item.setToolTip(f"{p.stem}.md")
+                item.setToolTip("<qt>" + escape(f"{p.stem}.md") + "</qt>")
                 self.list.addItem(item)
                 if self.current is not None and p.stem == self.current.stem:
                     self.list.setCurrentItem(item)
@@ -517,7 +523,7 @@ class MainWindow(QMainWindow):
             else f"{len(self.people)} 人"
         if self.scan_errors:
             text += f"，{len(self.scan_errors)} 个文件无法打开"
-            self.count_label.setToolTip("\n".join(f"{p.name}（{kind}）" for p, kind in self.scan_errors))
+            self.count_label.setToolTip("<qt>" + escape("\n".join(f"{p.name}（{kind}）" for p, kind in self.scan_errors)) + "</qt>")
         else:
             self.count_label.setToolTip("")
         self.count_label.setText(text)
@@ -583,7 +589,7 @@ class MainWindow(QMainWindow):
             try:
                 wrote = self.library.save(p)
             except ReadOnlyError:
-                self.prompter.info(self, "只读文件", "这个文件是只读的，应用不会修改它。")
+                self.prompter.info(self, "只读文件", "文件只读、已不可安全访问，或保存后会超过 5 MiB。")
                 return False
             except ConflictError as e:
                 choice = self.prompter.conflict(self, p.name, e.reason)
@@ -608,8 +614,8 @@ class MainWindow(QMainWindow):
 
     def _diff_with_disk(self, p: Person) -> str:
         try:
-            disk = p.path.read_bytes().decode("utf-8", errors="replace")
-        except FileNotFoundError:
+            disk = self.library.read_note(p.path).decode("utf-8", errors="replace")
+        except OSError:
             disk = ""
         mine = p.doc.render()
         return "".join(difflib.unified_diff(
@@ -620,6 +626,8 @@ class MainWindow(QMainWindow):
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         target = p.path.with_name(f"{p.stem}-copy-{stamp}.md")
         try:
+            if not self.library.is_library():
+                raise OSError("invalid people directory")
             atomic_create(target, p.doc.to_bytes())
         except FileExistsError:
             self.prompter.info(self, "没能另存", "副本文件名已存在，请稍后再试。")

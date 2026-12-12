@@ -59,7 +59,7 @@ def hidden_paths() -> list[str]:
 
 
 def spawn_argv(spawn: str, server: str, model: Path, socket_dir: Path, key_fd: int | None,
-               inner_args: list[str], *, gpu: bool = True) -> list[str]:
+               inner_args: list[str], *, gpu: bool = True, digest: str | None = None) -> list[str]:
     server_path = Path(server)
     if not server_path.is_absolute() or not str(server_path).startswith(("/app/", "/usr/")):
         raise SubSandboxError("llama-server 不在 Flatpak 应用里")
@@ -77,6 +77,8 @@ def spawn_argv(spawn: str, server: str, model: Path, socket_dir: Path, key_fd: i
     a += [flatpak.PYTHON, "-I", "-S", flatpak.GUARD]
     if gpu:
         a.append("--gpu")
+    if digest is not None:
+        a += ["--sha256", digest]
     a += ["--ro", str(model), "--rw", str(socket_dir)]
     for h in hidden_paths():
         a += ["--hidden", h]

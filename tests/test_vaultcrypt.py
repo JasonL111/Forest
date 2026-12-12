@@ -405,3 +405,14 @@ def test_any_single_byte_change_is_rejected(lib_dir, tmp_path, out_dir):
         bad[offset] ^= 0x01
         with pytest.raises((vc.WrongPassphraseOrDamaged, vc.UnsupportedExport)):
             vc.decrypt(bytes(bad), PASS)
+
+
+def test_import_rejects_unrepresentable_timestamp(lib_dir, tmp_path, out_dir, monkeypatch):
+    archive = export(lib_dir, tmp_path)
+    def overflow(*args, **kwargs):
+        raise OverflowError()
+    monkeypatch.setattr(vc.os, "utime", overflow)
+    with pytest.raises(vc.UnsafeArchive):
+        vc.import_library(archive.path, tmp_path / "restored", PASS)
+    assert not (tmp_path / "restored").exists()
+    assert not leftovers(tmp_path)

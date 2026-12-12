@@ -32,3 +32,28 @@ def disable_core_dumps() -> dict[str, bool]:
     except (OSError, AttributeError):
         pass
     return result
+
+
+def ptrace_restricted() -> bool:
+    """A successful exec resets dumpability. Yama is a host policy."""
+    from pathlib import Path
+    try:
+        return int(Path("/proc/sys/kernel/yama/ptrace_scope").read_text()) >= 1
+    except (OSError, ValueError):
+        return False
+
+
+def private_diagnostics() -> None:
+    """Keep untrusted text, filenames and tracebacks out of desktop logs."""
+    import sys
+    import threading
+    from PySide6.QtCore import qInstallMessageHandler
+
+    def report(*_):
+        if sys.stderr is not None:
+            sys.stderr.write("forest: unexpected error (details omitted)\n")
+
+    sys.excepthook = report
+    sys.unraisablehook = report
+    threading.excepthook = report
+    qInstallMessageHandler(lambda *_: None)

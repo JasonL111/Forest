@@ -59,7 +59,7 @@ _TOPICS = """
 5. 列出 3 到 5 个话题，每个一行，用「- 」开头。每个话题后面用括号注明依据：哪个文件、笔记里的哪一节。
 6. 话题要具体，来自笔记里对方关心的事、最近的往来和答应过的事。笔记里依据不够时，少列几个，不要凑数。"""
 
-_TAG_RE = re.compile(r"<(/?)\s*笔记")
+_TAG_RE = re.compile(r"<\s*(/?)\s*笔\s*记")
 
 
 @dataclass(frozen=True)
@@ -100,7 +100,7 @@ def instruction(task: str, question: str, people: list[str] = (),
                 language: str = DEFAULT_LANGUAGE, channel: str = "wechat") -> str:
     """The last part of the user message: the task and the user's words."""
     q = question.strip()
-    who = "、".join(people) if people else "笔记里的这个人"
+    who = "笔记里的联系人"
     if task == DRAFT:
         text = (f"任务：起草一条发给{who}的{CHANNEL_LABELS[channel]}消息，"
                 f"用「{_language(language)}」写。")
@@ -113,13 +113,14 @@ def instruction(task: str, question: str, people: list[str] = (),
 
 def defang(text: str) -> str:
     """Turn anything that looks like a note tag into full-width brackets."""
+    text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
     return _TAG_RE.sub(lambda m: "＜" + m.group(1) + "笔记", text)
 
 
 def wrap_notes(notes: list[Note]) -> str:
     parts = []
     for n in notes:
-        name = defang(n.filename).replace('"', "'")
+        name = " ".join(defang(n.filename).split()).replace("<", "＜").replace(">", "＞").replace('"', "'")
         body = defang(n.text)
         if not body.endswith("\n"):
             body += "\n"

@@ -126,7 +126,7 @@ def test_bwrap_argv_contents(tmp_path):
     assert a[a.index(str(model)) - 1] == "--ro-bind" and a[a.index(str(model)) + 1] == sandbox.MODEL_IN
     assert a[a.index("--ro-bind-data") - 2:a.index("--ro-bind-data") + 3] == [
         "--perms", "0400", "--ro-bind-data", "7", sandbox.KEY_IN]
-    assert ["--dev-bind-try", "/dev/dri", "/dev/dri"] == a[a.index("/dev/dri") - 1:a.index("/dev/dri") + 2]
+    assert not {"/dev/dri", "/sys/devices", "/sys/class", "/sys/bus", "/sys/dev"}.intersection(a)
     sep = a.index("--")
     assert a[sep + 1] == "/usr/bin/llama-server" and a[sep + 2:] == A.build(cfg())
     home = str(Path.home())
@@ -544,6 +544,7 @@ needs_bwrap = pytest.mark.skipif(not _bwrap_works(Path("/tmp")), reason="bwrap c
 PROBE = r'''
 import json, os, socket, stat, sys
 r = {}
+r["filtered"] = any(line.split() == ["Seccomp:", "2"] for line in open("/proc/self/status"))
 try:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("1.1.1.1", 53)); s.send(b"x")
     r["net"] = "open"
@@ -579,12 +580,16 @@ def test_sandbox_blocks_network_and_notes(tmp_path, lib_dir):
     os.write(wfd, b"k" * 43)
     os.close(wfd)
     home = os.environ.get("HOME", "/root")
-    a = sandbox.bwrap_argv(sandbox.bwrap_path(), str(wrapper), model, run, rfd,
-                           [str(lib_dir), home], gpu=True, extra_ro=(probe.parent,))
-    r = subprocess.run(a, capture_output=True, env={}, pass_fds=(rfd,), timeout=30)
+    from forest.llm.syscalls import policy
+    with policy() as sec:
+        a = sandbox.bwrap_argv(sandbox.bwrap_path(), str(wrapper), model, run, rfd,
+                               [str(lib_dir), home], gpu=True, extra_ro=(probe.parent,),
+                               policy_fd=sec, digest=hashlib.sha256(b"model").hexdigest())
+        r = subprocess.run(a, capture_output=True, env={}, pass_fds=(rfd, sec), timeout=30)
     os.close(rfd)
     assert r.returncode == 0, r.stderr.decode()
     out = json.loads(r.stdout)
+    assert out["filtered"]
     assert out["net"] == "blocked" and out["ifaces"] in ([], ["lo"])
     assert out["notes"] is False and out["home"] is False
     assert out["key_mode"] == "0o400" and out["key_len"] == 43
@@ -656,3 +661,26 @@ def test_crash_through_bwrap_is_named(srv):
     srv.proc.wait()
     assert srv.exit_hint() == "推理进程退出了（退出码 2）。"
     srv.proc = None
+
+
+def test_model_replacement_after_verification_is_refused(srv, store, bindir, tmp_path):
+    model = add_model(store, "my.gguf")
+    srv.verify(model)
+    other = tmp_path / "replacement"
+    other.write_bytes(b"other")
+    other.replace(model.path)
+    with pytest.raises(ServerError):
+        srv.start(model, opts(bindir), verify=False)
+    assert srv.proc is None
+
+
+def test_filter_failure_blocks_launch(srv, store, bindir, monkeypatch):
+    from forest.llm import syscalls
+    def fail(fd):
+        raise OSError("unavailable")
+    monkeypatch.setattr(syscalls, "_compile", fail)
+    m = add_model(store, "my.gguf")
+    assert not srv.self_test(opts(bindir), m).ok
+    with pytest.raises(OSError, match="libseccomp"):
+        srv.start(m, opts(bindir))
+    assert srv.proc is None

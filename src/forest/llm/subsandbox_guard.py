@@ -28,6 +28,7 @@ Standard library only, and nothing from forest: it runs with ``-I -S``.
 from __future__ import annotations
 
 import configparser
+import hashlib
 import os
 import resource
 import sys
@@ -49,6 +50,10 @@ def parse(argv: list[str]) -> dict:
         if a == "--":
             opts["cmd"] = argv[i + 1:]
             break
+        if a == "--sha256" and i + 1 < len(argv):
+            opts["digest"] = argv[i + 1]
+            i += 2
+            continue
         if a == "--gpu":
             opts["gpu"] = True
             i += 1
@@ -202,6 +207,12 @@ def run_checks(opts: dict, info_path: str = "/.flatpak-info") -> None:
     if os.path.isabs(os.environ.get("XDG_RUNTIME_DIR", "/")):
         runs.add(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
     check_hidden(opts["hidden"], sorted(runs))
+    # The portal takes paths, not a pinned fd. Check the actual read-only
+    # mount before handing control to the model.
+    if "digest" in opts:
+        with open(opts["ro"][0], "rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != opts["digest"]:
+                raise Refused("隔离环境中的模型与记录不一致")
 
 
 def main(argv: list[str]) -> int:

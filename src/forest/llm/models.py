@@ -58,22 +58,39 @@ def is_sha256(s: str) -> bool:
     return bool(_HEX64.match(s.strip().lower()))
 
 
+def open_model(path: Path):
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError("模型不是普通文件")
+    return os.fdopen(fd, "rb")
+
+
+def identity(stream):
+    st = os.fstat(stream.fileno())
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
 def sha256_file(path: Path, progress: Callable[[int, int], None] | None = None,
                 cancelled: Callable[[], bool] | None = None) -> str:
+    with open_model(path) as stream:
+        return _digest(stream, progress, cancelled)
+
+
+def _digest(f, progress, cancelled):
     h = hashlib.sha256()
-    total = path.stat().st_size
+    total = os.fstat(f.fileno()).st_size
     done = 0
-    with open(path, "rb") as f:
-        while True:
-            if cancelled and cancelled():
-                raise InterruptedError
-            b = f.read(CHUNK)
-            if not b:
-                break
-            h.update(b)
-            done += len(b)
-            if progress:
-                progress(done, total)
+    while True:
+        if cancelled and cancelled():
+            raise InterruptedError
+        b = f.read(CHUNK)
+        if not b:
+            break
+        h.update(b)
+        done += len(b)
+        if progress:
+            progress(done, total)
     return h.hexdigest()
 
 
@@ -165,7 +182,7 @@ class ModelStore:
             self.forget(name)
         return st.st_size
 
-    def verify(self, m: ModelFile, progress=None, cancelled=None) -> None:
+    def verify(self, m: ModelFile, progress=None, cancelled=None) -> tuple[int, ...]:
         """Hash the whole file; raise unless it matches the pinned/recorded value."""
         if not m.present:
             raise UnknownModel("模型文件不存在")
@@ -173,6 +190,9 @@ class ModelStore:
             raise UnknownModel("这个模型文件还没有记录哈希")
         if m.preset and m.size != m.preset.size:
             raise HashMismatch(m.expected, f"大小不对：{m.size} 字节")
-        actual = sha256_file(m.path, progress, cancelled)
-        if actual != m.expected:
-            raise HashMismatch(m.expected, actual)
+        with open_model(m.path) as stream:
+            before = identity(stream)
+            actual = _digest(stream, progress, cancelled)
+            if actual != m.expected or identity(stream) != before:
+                raise HashMismatch(m.expected, actual)
+            return before

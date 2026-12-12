@@ -39,10 +39,11 @@ flatpak run io.github.jasonl111.Forest
    flatpak run --command=forest-check-sandbox io.github.jasonl111.Forest
    ```
 
-   预期三行都是 ✓，最后一行「结果：通过」：
+   预期四行都是 ✓，最后一行「结果：通过」：
 
    ```
    ✓ 正常的隔离环境通过检查，里面的 llama-server 看到的设备：Vulkan0
+   ✓ 拒绝了哈希不匹配的模型
    ✓ 故意给网络的隔离环境被拒绝：隔离环境里还有网络
    ✓ 故意多给设置文件夹的隔离环境被拒绝：隔离环境里能看到多余的文件夹
    结果：通过

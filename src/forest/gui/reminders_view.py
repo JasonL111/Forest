@@ -6,6 +6,8 @@ is involved.  The page only reads.  Clicking a row opens that person.
 
 from __future__ import annotations
 
+from html import escape
+
 import datetime as dt
 
 from PySide6.QtCore import Qt, Signal
@@ -46,11 +48,12 @@ class _Row(QFrame):
         self.setObjectName("ReminderRow")
         self.stem = person.stem
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(f"打开 {person.name}")
+        self.setToolTip("<qt>" + escape(f"打开 {person.name}") + "</qt>")
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 4, 0, 4)
         h.setSpacing(12)
         self.avatar = QLabel()
+        self.avatar.setTextFormat(Qt.TextFormat.PlainText)
         self.avatar.setFixedSize(AVATAR, AVATAR)
         self.avatar.setPixmap(theme.avatar_pixmap(person.name, person.stem, AVATAR, 2.0))
         h.addWidget(self.avatar)

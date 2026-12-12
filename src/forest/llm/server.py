@@ -3,7 +3,7 @@
 * The model file is hashed in full right before every start.
 * The API key is fresh for each start and reaches llama-server through a
   pipe: inside bwrap it becomes a read-only file at /run/secrets/api-key,
-  without bwrap it is read from /dev/fd/N.  It never touches the disk.
+  inside Flatpak it is read from /dev/fd/N.  It never touches the disk.
 * llama-server's output is kept in memory only (the last 200 lines), for the
   "已退出" message.  It is never written to a file or the log.
 * The socket lives in $XDG_RUNTIME_DIR/forest/run, a 0700 directory that
@@ -21,13 +21,15 @@ import stat
 import subprocess
 import threading
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import flatpak, safelog
 from . import argv as argvmod
 from . import client, flatpak_sandbox, sandbox
-from .models import ModelFile, ModelStore
+from .models import ModelFile, ModelStore, identity, open_model
+from .syscalls import policy
 
 TAIL_LINES = 200
 STOP_GRACE = 5.0
@@ -139,6 +141,7 @@ class LlamaServer:
         self._stopping = False
         self._ready = False
         self._lock = threading.Lock()
+        self._verified = None
 
     # ------------------------------------------------------------- self-test
     def self_test(self, opts: LaunchOptions, model: ModelFile) -> SelfTest:
@@ -154,14 +157,15 @@ class LlamaServer:
             return SelfTest(False, "没有找到 bwrap（bubblewrap），建不了沙箱。")
         run = prepare_socket_dir(self.root or runtime_dir())
         try:
-            argv = sandbox.bwrap_argv(bw, opts.server, model.path, run, None, argvmod.LIST_DEVICES,
-                                      gpu=opts.gpu, extra_ro=opts.extra_ro,
-                                      server_root=opts.server_root)
+            with policy() as sec:
+                argv = sandbox.bwrap_argv(bw, opts.server, model.path, run, None, argvmod.LIST_DEVICES,
+                                          gpu=opts.gpu, extra_ro=opts.extra_ro, policy_fd=sec,
+                                          server_root=opts.server_root)
+                r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, env={}, timeout=60, close_fds=True,
+                                   pass_fds=(sec,))
         except sandbox.SandboxError as e:
             return SelfTest(False, str(e))
-        try:
-            r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, env={}, timeout=60, close_fds=True)
         except (OSError, subprocess.TimeoutExpired) as e:
             return SelfTest(False, f"沙箱没能启动（{type(e).__name__}）")
         text = r.stdout.decode("utf-8", "replace")
@@ -178,7 +182,9 @@ class LlamaServer:
     # ----------------------------------------------------------------- start
     def verify(self, model: ModelFile, progress=None, cancelled=None) -> None:
         try:
-            self.store.verify(model, progress, cancelled)
+            self._verified = None
+            stamp = self.store.verify(model, progress, cancelled)
+            self._verified = (model.path, model.expected, stamp)
         except InterruptedError:
             raise
         except Exception:
@@ -199,6 +205,7 @@ class LlamaServer:
             raise ServerError("推理进程已经在运行")
         if verify:
             self.verify(model, progress, cancelled)
+        verified, self._verified = self._verified, None
         run = prepare_socket_dir(self.root or runtime_dir())
         key = secrets.token_urlsafe(32)
         rfd, wfd = os.pipe()
@@ -206,19 +213,23 @@ class LlamaServer:
             os.write(wfd, key.encode())
         finally:
             os.close(wfd)
-        try:
+        with ExitStack() as stack:
+            stack.callback(os.close, rfd)
+            passed = (rfd,)
             # Always in a sandbox; there is no way to run it outside.
             env: dict[str, str] = {}
             if flatpak.inside():
                 spawn = flatpak_sandbox.spawn_path()
                 if spawn is None:
                     raise ServerError("没有找到 flatpak-spawn，建不起模型的隔离环境，所以没有启动")
+                if not verified or verified[:2] != (model.path, model.expected) or not model.expected:
+                    raise ServerError("模型文件尚未校验")
                 cfg = flatpak_sandbox.server_config(model.path, run, rfd, opts.ctx, opts.backend,
                                                     opts.kv_q8)
                 inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
                 try:
                     full = flatpak_sandbox.spawn_argv(spawn, opts.server, model.path, run, rfd,
-                                                      inner, gpu=opts.gpu)
+                                                      inner, gpu=opts.gpu, digest=model.expected)
                 except flatpak_sandbox.SubSandboxError as e:
                     raise ServerError(str(e)) from None
                 env = flatpak_sandbox.env()
@@ -226,11 +237,17 @@ class LlamaServer:
                 bw = sandbox.bwrap_path()
                 if bw is None:
                     raise ServerError("没有找到 bwrap（bubblewrap），建不了沙箱，所以没有启动")
+                stream = stack.enter_context(open_model(model.path))
+                if verified != (model.path, model.expected, identity(stream)):
+                    raise ServerError("校验后模型文件发生变化，拒绝启动")
+                sec = stack.enter_context(policy())
+                passed += (sec,)
                 cfg = argvmod.ServerConfig(sandbox.MODEL_IN, opts.ctx, sandbox.SOCKET_IN,
                                            sandbox.KEY_IN, opts.backend, opts.kv_q8)
                 inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
                 try:
                     full = sandbox.bwrap_argv(bw, opts.server, model.path, run, rfd, inner,
+                                              policy_fd=sec, digest=model.expected,
                                               gpu=opts.gpu, extra_ro=opts.extra_ro,
                                               server_root=opts.server_root)
                 except sandbox.SandboxError as e:
@@ -239,10 +256,8 @@ class LlamaServer:
             self._stopping = False
             self._ready = False
             self.proc = subprocess.Popen(full, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                         stderr=subprocess.STDOUT, env=env, pass_fds=(rfd,),
+                                         stderr=subprocess.STDOUT, env=env, pass_fds=passed,
                                          start_new_session=True, close_fds=True)
-        finally:
-            os.close(rfd)
         self.key = key
         self.socket_path = str(run / "llama.sock")
         self.backend = opts.backend

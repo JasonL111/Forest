@@ -8,6 +8,8 @@ only question this page can ask the model is a fixed test sentence.
 
 from __future__ import annotations
 
+from html import escape
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
@@ -353,7 +355,7 @@ class ModelPage(QWidget):
                 row.action.setVisible(False)
             if m.present and not self.ctl.downloading(m.name):
                 row.delete.setVisible(True)
-                row.delete.setToolTip(f"从模型文件夹删掉 {m.name}，腾出 {human_size(m.size or 0)}")
+                row.delete.setToolTip("<qt>" + escape(f"从模型文件夹删掉 {m.name}，腾出 {human_size(m.size or 0)}") + "</qt>")
                 row.delete.clicked.connect(lambda _=False, n=m.name: self.ctl.delete_model(n))
             self.rows[m.name] = row
             self.models_card.add_row(None, row, inset=18 + 28)

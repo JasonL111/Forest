@@ -4,16 +4,17 @@
 
 1. The real sub-sandbox: the guard must pass, and llama-server --list-devices
    runs inside it (it lists the Vulkan devices it can see).
-2. Two deliberately weakened sub-sandboxes, one with network and one that
+2. A mismatched digest must fail. Two deliberately weakened sub-sandboxes, one with network and one that
    can also see the settings folder: the guard must refuse both, so that a
    Flatpak that ignores one of forest's options can never run the model.
 
 A small placeholder file stands in for the model; it is deleted afterwards.
-Exit status 0 when all three come out as expected.
+Exit status 0 when all four come out as expected.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -46,7 +47,8 @@ def main() -> int:
     paths.config_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
     ok = True
     try:
-        base = fs.spawn_argv(spawn, flatpak.SERVER, probe, run, None, argvmod.LIST_DEVICES)
+        base = fs.spawn_argv(spawn, flatpak.SERVER, probe, run, None, argvmod.LIST_DEVICES,
+                             digest=hashlib.sha256(probe.read_bytes()).hexdigest())
 
         code, out = _run(base)
         why = fs.guard_failure(out)
@@ -58,6 +60,15 @@ def main() -> int:
             from .server import parse_devices
             devs = parse_devices(out)
             print(f"✓ 正常的隔离环境通过检查，里面的 llama-server 看到的设备：{', '.join(devs) or '无'}")
+
+        changed = base.copy()
+        changed[changed.index("--sha256") + 1] = "0" * 64
+        code, out = _run(changed)
+        if code != fs.FAIL_EXIT or not fs.guard_failure(out):
+            ok = False
+            print("✗ 没有拒绝哈希不匹配的模型")
+        else:
+            print("✓ 拒绝了哈希不匹配的模型")
 
         with_net = [a for a in base if a != "--no-network"]
         code, out = _run(with_net)

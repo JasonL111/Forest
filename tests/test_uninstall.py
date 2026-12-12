@@ -129,3 +129,23 @@ def test_relative_xdg_is_ignored(home, monkeypatch):
     items = uninstall.plan([])
     assert items[0].path == home / ".local/share/forest"
     assert "运行时" not in names(items)
+
+
+@pytest.mark.parametrize("marker", ["people/a.md", "_template.md", "backup.forest"])
+def test_untracked_libraries_survive_uninstall(home, marker):
+    note = home / ".local/share/forest/restore" / marker
+    note.parent.mkdir(parents=True)
+    note.write_text("keep")
+    items = uninstall.plan([])
+    assert items[0].blocked
+    uninstall.remove(items)
+    assert note.read_text() == "keep"
+
+
+def test_uninstall_rechecks_after_confirmation(home):
+    items = uninstall.plan([])
+    note = home / ".config/forest/other/people/keep.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("keep")
+    assert uninstall.remove(items)
+    assert note.read_text() == "keep"

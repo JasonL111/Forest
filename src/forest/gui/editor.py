@@ -93,7 +93,9 @@ class _Binding:
 
 
 def _label(text: str, name: str) -> QLabel:
-    lab = QLabel(text)
+    lab = QLabel()
+    lab.setTextFormat(Qt.TextFormat.PlainText)
+    lab.setText(text)
     lab.setObjectName(name)
     return lab
 
@@ -187,6 +189,7 @@ class PersonEditor(QWidget):
 
         # ---- header
         self.avatar = QLabel()
+        self.avatar.setTextFormat(Qt.TextFormat.PlainText)
         self.avatar.setFixedSize(68, 68)
         self.title = _label("", "Display")
         self.subtitle = _label("", "Subtitle")
@@ -598,7 +601,7 @@ class PersonEditor(QWidget):
 
     def _render_preview(self) -> None:
         base = self.person.path.parent if self.person else None
-        self.preview.show_markdown(self.body_edit.toPlainText(), base)
+        self.preview.show_markdown(self.body_edit.toPlainText(), base, root=base.parent if base else None)
 
     # ------------------------------------------------------------- banner
     def show_banner(self, text: str) -> None:

@@ -18,10 +18,12 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .files import read_file
 from .frontmatter import Document, DecodeError, FrontmatterError
 from .naming import is_valid_stem
 from .person import Person
 
+MAX_NOTE_BYTES = 5 * 1024 * 1024
 PEOPLE_DIR = "people"
 TEMPLATE = "_template.md"
 NEW_FILE_MODE = 0o600
@@ -102,6 +104,7 @@ def atomic_create(path: Path, data: bytes, mode: int = NEW_FILE_MODE) -> None:
 @dataclass
 class ScanResult:
     people: list[Person] = field(default_factory=list)
+    has_temporary_files: bool = False
     errors: list[tuple[Path, str]] = field(default_factory=list)  # (path, kind)
 
 
@@ -112,31 +115,36 @@ class Library:
         self.template_path = self.root / TEMPLATE
 
     def is_library(self) -> bool:
-        return self.people_dir.is_dir()
+        return not self.people_dir.is_symlink() and self.people_dir.is_dir()
 
     def person_paths(self) -> list[Path]:
-        if not self.people_dir.is_dir():
+        if not self.is_library():
             return []
         out = []
         for p in sorted(self.people_dir.iterdir()):
             if p.name.startswith(".") or p.suffix != ".md":
                 continue
-            if p.is_file():
+            if not p.is_symlink() and p.is_file():
                 out.append(p)
         return out
 
+    def read_note(self, path: Path) -> bytes:
+        if path.parent != self.people_dir:
+            raise OSError("outside people directory")
+        return read_file(self.people_dir, Path(path.name), MAX_NOTE_BYTES)
+
     def load(self, path: Path) -> Person:
-        data = path.read_bytes()
+        data = self.read_note(path)
         doc = Document.from_bytes(data)
         person = Person(path=path, doc=doc, disk_hash=sha256(data))
-        if path.is_symlink():
-            person.read_only_reason = "symlink"
-        elif doc.problem:
+        if doc.problem:
             person.read_only_reason = doc.problem
         return person
 
     def scan(self) -> ScanResult:
         result = ScanResult()
+        if self.is_library():
+            result.has_temporary_files = any(self.people_dir.glob(f"{TMP_PREFIX}*.tmp"))
         for path in self.person_paths():
             try:
                 result.people.append(self.load(path))
@@ -151,8 +159,8 @@ class Library:
     # ------------------------------------------------------------ saving
     def changed_on_disk(self, person: Person) -> bool:
         try:
-            return sha256(person.path.read_bytes()) != person.disk_hash
-        except FileNotFoundError:
+            return sha256(self.read_note(person.path)) != person.disk_hash
+        except OSError:
             return True
 
     def save(self, person: Person) -> bool:
@@ -161,10 +169,14 @@ class Library:
             raise ReadOnlyError(f"{person.path.name}: {person.read_only_reason}")
         data = person.doc.to_bytes()
         try:
-            current = person.path.read_bytes()
-            st = person.path.stat()
+            current = self.read_note(person.path)
+            st = person.path.lstat()
         except FileNotFoundError:
             raise ConflictError(person.path, "deleted") from None
+        except OSError:
+            raise ReadOnlyError("unsafe note") from None
+        if not stat.S_ISREG(st.st_mode) or len(data) > MAX_NOTE_BYTES:
+            raise ReadOnlyError("unsafe note or size")
         if sha256(current) != person.disk_hash:
             raise ConflictError(person.path, "modified")
         if current == data:
@@ -183,11 +195,13 @@ class Library:
         """Create ``people/<stem>.md`` from ``_template.md`` with ``name`` filled in."""
         if not is_valid_stem(stem):
             raise ValueError("file name must be lowercase letters, digits and hyphens")
+        if not self.is_library():
+            raise LibraryError("invalid people directory")
         path = self.people_dir / f"{stem}.md"
         if path.exists():
             raise FileExistsError(errno.EEXIST, "already exists", path.name)
         try:
-            template = self.template_path.read_bytes()
+            template = read_file(self.root, Path(TEMPLATE), MAX_NOTE_BYTES)
         except FileNotFoundError:
             template = b"---\nname:\n---\n"
         doc = Document.from_bytes(template)
@@ -195,5 +209,7 @@ class Library:
             raise LibraryError("template has no frontmatter")
         doc.set("name", name)
         data = doc.to_bytes()
+        if len(data) > MAX_NOTE_BYTES:
+            raise LibraryError("note too large")
         atomic_create(path, data)
         return Person(path=path, doc=doc, disk_hash=sha256(data))

@@ -40,11 +40,11 @@ def test_build_messages():
     assert m[1]["content"].endswith("任务：回答问题。\n问题：她在哪家公司？")
     assert '<笔记 文件="lena-fischer.md">' in m[1]["content"]
     d = prompts.build_messages(prompts.DRAFT, "", notes, ["Lena Fischer"], "English", "linkedin")
-    assert "发给Lena Fischer的LinkedIn消息，用「English」写" in d[1]["content"]
+    assert "发给笔记里的联系人的LinkedIn消息，用「English」写" in d[1]["content"]
     assert "「English」写。「」里只是一种语言的名字" in d[0]["content"]
     assert "没有特别要求" in d[1]["content"] and "600 个字符" in d[0]["content"]
     t = prompts.build_messages(prompts.TOPICS, "", [], ["王晓"])
-    assert "（这次没有附上任何笔记。）" in t[1]["content"] and "下次和王晓见面" in t[1]["content"]
+    assert "（这次没有附上任何笔记。）" in t[1]["content"] and "下次和笔记里的联系人见面" in t[1]["content"]
     with pytest.raises(ValueError):
         prompts.build_messages("summarize", "x", notes)
     with pytest.raises(ValueError):
@@ -92,3 +92,10 @@ def test_prompt_tokens_and_no_thinking(srv, store, bindir):
     assert answer == "笔记里没有。"
     echo = prompts.build_messages(prompts.ASK, "ECHO-NOTES", [prompts.Note("a.md", "1"), prompts.Note("b.md", "2")])
     assert "".join(client.stream_chat(srv.socket_path, srv.key, echo)) == "a.md b.md"
+
+
+def test_instruction_keeps_names_in_data_only():
+    text = prompts.build_messages(prompts.DRAFT, "", [prompts.Note("a.md", "＜ \u200b/笔记＞")],
+                                  ["Example\nExample"])[1]["content"]
+    assert "Example" not in text.rsplit("任务：", 1)[1]
+    assert prompts.defang("< \u200b/笔记>") == "＜/笔记>"

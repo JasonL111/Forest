@@ -170,15 +170,14 @@ def test_bad_files_are_reported_not_fatal(lib_dir):
         lib.save(unclosed)
 
 
-def test_symlinked_person_is_read_only(lib_dir, tmp_path):
+def test_symlinked_person_is_excluded(lib_dir, tmp_path):
     outside = tmp_path / "outside.md"
     outside.write_text("---\nname: x\n---\n")
     (lib_dir / "people" / "linked.md").symlink_to(outside)
     lib = Library(lib_dir)
-    p = next(p for p in lib.scan().people if p.stem == "linked")
-    p.set("name", "y")
-    with pytest.raises(ReadOnlyError):
-        lib.save(p)
+    assert all(p.stem != "linked" for p in lib.scan().people)
+    with pytest.raises(OSError):
+        lib.load(lib.people_dir / "linked.md")
     assert outside.read_text() == "---\nname: x\n---\n"
 
 
@@ -225,3 +224,50 @@ def test_contact_leaves_odd_next_contact_alone(lib_dir):
         assert odd.clear_due_next_contact(dt.date(2027, 3, 5)) is None and not odd.dirty
     empty = _write_person(lib_dir, "no-next", "next_contact:\n")
     assert empty.clear_due_next_contact(dt.date(2027, 3, 5)) is False
+
+
+def test_unsafe_people_dir_and_oversize(lib_dir, monkeypatch):
+    from forest.vault import library
+    lib = Library(lib_dir)
+    monkeypatch.setattr(library, "MAX_NOTE_BYTES", 8)
+    assert not lib.scan().people
+    elsewhere = lib_dir / "elsewhere"
+    lib.people_dir.rename(elsewhere)
+    lib.people_dir.symlink_to(elsewhere)
+    assert not lib.is_library()
+    assert not lib.person_paths()
+
+
+def test_comment_scan_does_not_reparse_prefixes(monkeypatch):
+    from forest.vault import frontmatter as fm
+    original = fm._load
+    calls = []
+    def count(s):
+        calls.append(1)
+        return original(s)
+    monkeypatch.setattr(fm, "_load", count)
+    value = "a # " * 20
+    assert fm._parse_value(' "' + value + '"  # keep') == (value, "  # keep")
+    assert len(calls) <= 2
+
+
+def test_unparseable_note_is_isolated(lib_dir, monkeypatch):
+    from forest.vault import frontmatter as fm
+    load = fm.yaml.load
+    def limited(text, **kw):
+        if text == "too-deep":
+            raise RecursionError()
+        return load(text, **kw)
+    monkeypatch.setattr(fm.yaml, "load", limited)
+    p = lib_dir / "people" / "extra.md"
+    p.write_text("---\nname: too-deep\n---\n")
+    result = Library(lib_dir).scan()
+    assert (p, "frontmatter") in result.errors and len(result.people) == 4
+
+
+def test_interrupted_save_is_not_silently_deleted(lib_dir):
+    path = lib_dir / "people/.forest-test.tmp"
+    path.write_bytes(b"unsaved")
+    result = Library(lib_dir).scan()
+    assert result.has_temporary_files and path.read_bytes() == b"unsaved"
+    assert all(p.path != path for p in result.people)

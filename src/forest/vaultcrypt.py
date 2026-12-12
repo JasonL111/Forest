@@ -66,9 +66,9 @@ TAG_LEN = 16
 
 # Bounds for parameters read from a file, so a crafted header cannot make the
 # import use gigabytes of memory or run for minutes.
-MAX_KDF_MEMORY_KIB = 1024 * 1024
-MAX_KDF_ITERATIONS = 16
-MAX_KDF_LANES = 16
+MAX_KDF_MEMORY_KIB = KDF_MEMORY_KIB * 2
+MAX_KDF_ITERATIONS = KDF_ITERATIONS * 2
+MAX_KDF_LANES = KDF_LANES * 2
 MAX_HEADER = 4096
 
 # Libraries are a few MB.  These only stop absurd inputs.
@@ -392,7 +392,7 @@ def _members(plain: bytes) -> tuple[tarfile.TarFile, list[tarfile.TarInfo]]:
     try:
         tar = tarfile.open(fileobj=io.BytesIO(raw), mode="r:")
         members = tar.getmembers()
-    except tarfile.TarError:
+    except (tarfile.TarError, ValueError, OverflowError):
         raise UnsafeArchive("archive is not a tar") from None
     return tar, members
 
@@ -480,7 +480,10 @@ def import_library(src: str | os.PathLike, dest: str | os.PathLike, passphrase: 
                 f.flush()
                 os.fsync(f.fileno())
             if m.mtime:
-                os.utime(target, (m.mtime, m.mtime))
+                try:
+                    os.utime(target, (m.mtime, m.mtime))
+                except (ValueError, OverflowError, OSError):
+                    raise UnsafeArchive("invalid file timestamp") from None
             files += 1
             if m.name.startswith(PEOPLE + "/") and m.name.endswith(".md"):
                 people += 1
@@ -528,6 +531,8 @@ def main(argv: list[str] | None = None) -> int:
             if len(p1) < MIN_PASSPHRASE:
                 print("口令太短，至少 12 个字符。", file=sys.stderr)
                 return 2
+            if len(set(p1)) == 1:
+                print("口令只有一种字符，容易被猜到。建议使用多个无关的词。", file=sys.stderr)
             if getpass.getpass("再输一次：") != p1:
                 print("两次输入的口令不一样。", file=sys.stderr)
                 return 2

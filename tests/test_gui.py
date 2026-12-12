@@ -410,15 +410,11 @@ def test_rescan_picks_up_new_and_removed_files(win, lib):
     assert sorted(win.visible_stems()) == ["alex-morgan", "lena-fischer", "lena-two", "wang-xiao"]
 
 
-def test_read_only_symlink(win, lib):
+def test_exclude_symlink(win, lib):
     link = lib / "people" / "alias-link.md"
     link.symlink_to(lib / "people" / "alex-morgan.md")
     win.rescan()
-    win.select("alias-link")
-    assert not win.editor.banner.isHidden()
-    assert not win.act_save.isEnabled()
-    assert not win.editor.btn_contact.isEnabled()
-    assert win.editor.body_edit.isReadOnly()
+    assert "alias-link" not in win.visible_stems()
 
 
 # ---------------------------------------------------------- new person
@@ -444,7 +440,10 @@ def test_preview_links_ask_and_remote_images_blocked(app, tmp_path):
         return answers.pop(0)
 
     b = SafeBrowser(confirm=confirm, opener=opened.append)
-    (tmp_path / "pic.png").write_bytes(b"")
+    from PySide6.QtGui import QImage
+    image = QImage(2, 2, QImage.Format.Format_RGB32)
+    image.fill(0)
+    assert image.save(str(tmp_path / "pic.png"))
     b.show_markdown("![x](https://example.invalid/t.png) ![y](pic.png) [link](https://example.invalid/)",
                     tmp_path)
     b.loadResource(2, QUrl("https://example.invalid/t.png"))
@@ -1169,3 +1168,30 @@ def test_assistant_forgets_on_library_switch(win, app, lib, tmp_path):
     shutil.copytree(lib, other)
     assert win.open_library(other)
     assert page.question.toPlainText() == "" and page.who.stems() == []
+
+
+def test_untrusted_text_and_resources(app, tmp_path):
+    from forest.gui.dialogs import _label
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    lab = _label("<b>example</b>", "note")
+    assert lab.textFormat() == Qt.TextFormat.PlainText
+    root = tmp_path / "library"
+    root.mkdir()
+    img = QImage(2, 2, QImage.Format.Format_RGB32)
+    img.fill(Qt.GlobalColor.red)
+    for dest in [root / "pic.png", tmp_path / "other.png"]:
+        assert img.save(str(dest))
+    (root / "alias.png").symlink_to(tmp_path / "other.png")
+    opened, asked = [], []
+    b = SafeBrowser(confirm=lambda url: asked.append(url) or True, opener=opened.append)
+    b.show_markdown("", root)
+    assert b.loadResource(2, QUrl.fromLocalFile(str(root / "pic.png"))).width() == 2
+    import base64
+    uri = "data:image/png;base64," + base64.b64encode((root / "pic.png").read_bytes()).decode()
+    for u in (QUrl.fromLocalFile(str(tmp_path / "other.png")),
+              QUrl.fromLocalFile(str(root / "alias.png")), QUrl(uri)):
+        assert b.document().resource(2, u).width() == 1
+    for url in ("file:///example", "custom:example", "https://user@example.org/"):
+        b.anchorClicked.emit(QUrl(url))
+    assert not asked and not opened
