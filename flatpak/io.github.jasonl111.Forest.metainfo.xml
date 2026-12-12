@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jasonl111.Forest</id>
+  <name>forest</name>
+  <summary>Offline notes about the people you know</summary>
+  <summary xml:lang="zh_CN">离线的人脉笔记</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <!-- The repository has no license yet.  Choose one before submitting to
+       Flathub, and put its SPDX id here. -->
+  <project_license>LicenseRef-proprietary</project_license>
+  <developer id="io.github.jasonl111">
+    <name>JasonL111</name>
+  </developer>
+  <description>
+    <p>
+      forest keeps notes about the people you know as plain Markdown files in a
+      folder you choose: how you met, what you talked about, when you last got
+      in touch, and what you promised. It reminds you of birthdays, of people
+      you have not contacted for a while, and of promises that are due.
+    </p>
+    <p>
+      An optional local language model can answer questions about your notes
+      and draft messages. It runs on your own GPU through Vulkan, inside a
+      separate sandbox with no network and no access to your files except the
+      model. Nothing is ever sent anywhere; the network is only used when you
+      choose to download a model.
+    </p>
+    <p xml:lang="zh_CN">
+      forest 把你认识的人的笔记存成普通的 Markdown 文件，放在你选的文件夹里：怎么认识的、聊过什么、
+      上次联系是什么时候、答应过什么。它会提醒你生日、很久没联系的人和快到期的承诺。
+    </p>
+    <p xml:lang="zh_CN">
+      可以选用本地语言模型来回答关于笔记的问题、起草消息。模型用 Vulkan 在你自己的显卡上运行，
+      关在单独的沙箱里：不联网，除了模型文件什么都看不到。什么都不会发出去；只有你点下载模型时才联网。
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.jasonl111.Forest.desktop</launchable>
+  <url type="homepage">https://github.com/JasonL111/Forest</url>
+  <url type="bugtracker">https://github.com/JasonL111/Forest/issues</url>
+  <url type="vcs-browser">https://github.com/JasonL111/Forest</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>People, notes and reminders</caption>
+      <image>https://raw.githubusercontent.com/JasonL111/Forest/main/flatpak/screenshots/main-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The local model, in its own sandbox</caption>
+      <image>https://raw.githubusercontent.com/JasonL111/Forest/main/flatpak/screenshots/local-model.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <branding>
+    <color type="primary" scheme_preference="light">#e8f0e6</color>
+    <color type="primary" scheme_preference="dark">#2c3a2e</color>
+  </branding>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <categories>
+    <category>Office</category>
+    <category>ContactManagement</category>
+  </categories>
+  <keywords>
+    <keyword>contacts</keyword>
+    <keyword>networking</keyword>
+    <keyword>notes</keyword>
+    <keyword xml:lang="zh_CN">人脉</keyword>
+  </keywords>
+  <releases>
+    <release version="0.1.0" date="2026-12-12">
+      <description>
+        <p>First Flatpak release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

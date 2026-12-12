@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QPushButton, QRadioButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from .. import bundle
+from .. import bundle, flatpak
 from ..llm.presets import BACKENDS
 from .dialogs import human_size
 from .editor import _Card, _centered, _label, _Segmented
@@ -195,12 +195,17 @@ class ModelPage(QWidget):
         self.options_card.add_row("后端", _left(self.backend))
         self.options_card.add_row("上下文", _left(self.ctx))
         self.options_card.add_row("省显存", kv_row)
-        if bundled:          # 程序: 内置 | 指定路径, then the path and a note under it
+        if flatpak.inside():  # one llama-server, no choice: only the note
+            self.options_card.add_row("程序", server_box)
+            self.options_hint = _label("改动在下次启动时生效。模型只在隔离环境里运行，"
+                                       "隔离环境建不起来就不启动。", "Hint")
+        elif bundled:        # 程序: 内置 | 指定路径, then the path and a note under it
             self.options_card.add_row("程序", _left(self.server_kind))
             self.options_card.add_row("", server_box)
+            self.options_hint = _label("改动在下次启动时生效。模型只在沙箱里运行，沙箱建不起来就不启动。", "Hint")
         else:
             self.options_card.add_row("程序", server_box)
-        self.options_hint = _label("改动在下次启动时生效。模型只在沙箱里运行，沙箱建不起来就不启动。", "Hint")
+            self.options_hint = _label("改动在下次启动时生效。模型只在沙箱里运行，沙箱建不起来就不启动。", "Hint")
 
         col = QWidget()
         cl = QVBoxLayout(col)
@@ -286,7 +291,12 @@ class ModelPage(QWidget):
         self.kv.setChecked(s.kv_q8)
         self.kv.blockSignals(False)
         self.server_path.setText("" if s.server_path == bundle.BUILTIN else s.server_path)
-        if self.ctl.is_bundle():
+        if flatpak.inside():
+            self.server_kind.setVisible(False)
+            self.server_path.setVisible(False)
+            self.server_note.setText("用 Flatpak 自带的 llama-server，只有 Vulkan。"
+                                     "它在 Flatpak 另开的隔离环境里运行：不能联网，看不到你的文件，只能读模型文件。")
+        elif self.ctl.is_bundle():
             by_path = s.server_path != bundle.BUILTIN
             self.server_kind.buttons[1 if by_path else 0].setChecked(True)
             self.server_path.setVisible(by_path)
@@ -373,6 +383,8 @@ class ModelPage(QWidget):
         self.ctl.set_option(ctx=v)
 
     def _path_changed(self) -> None:
+        if flatpak.inside():
+            return
         p = self.server_path.text().strip()
         if p.startswith("/") and p.endswith("llama-server"):
             if p != self.ctl.settings.server_path:

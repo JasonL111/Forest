@@ -14,7 +14,7 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from .. import bundle, safelog
+from .. import bundle, flatpak, safelog
 from .. import settings as settings_mod
 from ..llm import client, download
 from ..llm.models import HashMismatch, ModelFile, ModelStore, UnknownModel, sha256_file
@@ -112,10 +112,14 @@ class ModelController(QObject):
         self.status_changed.emit(status)
 
     def server_choice(self) -> bundle.ServerChoice:
+        if flatpak.inside():
+            # The package has one llama-server, built with Vulkan only, and
+            # never runs it outside the Flatpak sub-sandbox.
+            return bundle.ServerChoice(flatpak.SERVER, None, True)
         return bundle.resolve_server(self.settings.server_path, self.bundle_root)
 
     def is_bundle(self) -> bool:
-        return bundle.active(self.bundle_root)
+        return flatpak.inside() or bundle.active(self.bundle_root)
 
     def effective_backend(self) -> str:
         return bundle.backend_for(self.server_choice(), self.settings.backend)
@@ -151,8 +155,13 @@ class ModelController(QObject):
         # The model only ever runs in the sandbox: no sandbox, no model.
         # Notes, reminders and export keep working without it.
         safelog.event("sandbox_check_failed", self.server.log)
+        reason = result.reason
+        if flatpak.inside():
+            self._set(Status("failed", "模型的隔离环境建不起来，模型没有启动",
+                             hint=f"{reason}\nforest 只在隔离环境里运行模型；笔记、提醒和导出照常能用。"))
+            return
         self._set(Status("failed", "沙箱建不起来，模型没有启动",
-                         hint=f"{result.reason}\nforest 只在沙箱里运行模型；笔记、提醒和导出照常能用。"))
+                         hint=f"{reason}\nforest 只在沙箱里运行模型；笔记、提醒和导出照常能用。"))
 
     def _launch(self, m: ModelFile) -> None:
         self._cancel_verify.clear()

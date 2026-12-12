@@ -31,7 +31,9 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication(argv)
     app.setApplicationName("forest")
-    app.setDesktopFileName("forest")
+    from . import flatpak
+    # Inside Flatpak the desktop file (and the Wayland app id) is the app id.
+    app.setDesktopFileName(flatpak.app_id() or "forest")
     theme.install(app)
     s = settings_mod.load()
     pinned = fixed_today()
