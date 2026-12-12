@@ -78,13 +78,20 @@ def test_is_valid_stem(stem, ok):
     assert is_valid_stem(stem) is ok
 
 
-def test_no_network_code_in_data_layer():
-    """Security requirement 5: only llm/download.py may touch the network."""
+def test_no_network_code_outside_llm():
+    """Security requirement 5: only llm/download.py may reach the network, and
+    only llm/client.py may open a socket (an AF_UNIX one, to llama-server)."""
     src = Path(__file__).resolve().parents[1] / "src" / "forest"
-    banned = ("import socket", "from socket", "urllib", "http.client", "requests", "ssl")
+    banned = ("import socket", "from socket", "urllib", "http.client", "requests", "ssl",
+              "AF_INET", ".listen(", ".bind(")
+    allowed = {"llm/download.py": {"urllib"},
+               "llm/client.py": {"import socket", "http.client"}}
     for path in src.rglob("*.py"):
-        if path.relative_to(src).as_posix() == "llm/download.py":
-            continue
+        rel = path.relative_to(src).as_posix()
         text = path.read_text(encoding="utf-8")
         for word in banned:
-            assert word not in text, f"{path.name} mentions {word}"
+            if word in allowed.get(rel, ()):
+                continue
+            assert word not in text, f"{rel} mentions {word}"
+    client = (src / "llm" / "client.py").read_text(encoding="utf-8")
+    assert "AF_UNIX" in client and "create_connection" not in client

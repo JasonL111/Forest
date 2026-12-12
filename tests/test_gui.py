@@ -68,6 +68,18 @@ class FakePrompter:
         self.asked.append(("contact", today))
         return self._next("contact")
 
+    def sandbox_failed(self, parent, reason):
+        self.asked.append(("sandbox_failed", reason))
+        return self._next("sandbox_failed", False)
+
+    def confirm_download(self, parent, preset):
+        self.asked.append(("confirm_download", preset.key))
+        return self._next("confirm_download", False)
+
+    def trust_model(self, parent, name, size):
+        self.asked.append(("trust_model", name, size))
+        return self._next("trust_model")
+
     def reminder_settings(self, parent, due_days, stale_days):
         self.asked.append(("reminder_settings", due_days, stale_days))
         return self._next("reminder_settings")
@@ -101,7 +113,10 @@ def lib(tmp_path):
 
 
 @pytest.fixture()
-def win(app, lib, tmp_path):
+def win(app, lib, tmp_path, monkeypatch):
+    for var, sub in (("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_RUNTIME_DIR", "run")):
+        (tmp_path / sub).mkdir(mode=0o700, exist_ok=True)
+        monkeypatch.setenv(var, str(tmp_path / sub))
     prompter = FakePrompter()
     w = MainWindow(settings_mod.Settings(), settings_path=tmp_path / "cfg" / "settings.json",
                    prompter=prompter, today=lambda: TODAY)
@@ -477,7 +492,8 @@ def test_settings_store_only_paths(win, lib, tmp_path):
     win.save_current()
     path = tmp_path / "cfg" / "settings.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert set(data) == {"library", "recent_libraries", "stale_days", "due_days"}
+    assert set(data) == {"library", "recent_libraries", "stale_days", "due_days",
+                         "model", "backend", "ctx", "kv_q8", "server_path"}
     assert data["library"] == str(lib.resolve())
     text = path.read_text(encoding="utf-8")
     for word in ["Alex", "Morgan", "alex-morgan", "王晓", "OSU"]:
@@ -595,3 +611,195 @@ def test_ui_font_keeps_size_and_weight(app):
     f = ui_font(base)
     assert f.pointSizeF() == 11 and f.weight() == QFont.Weight.Medium
     assert f.families()[-1] == base.family() or f.family() == base.family()
+
+
+# ------------------------------------------------------------ local model
+import hashlib  # noqa: E402
+import time  # noqa: E402
+
+TESTS_DIR = Path(__file__).resolve().parent
+FAKE_SERVER = TESTS_DIR / "fake_llama_server.py"
+
+
+def wait_for(app, cond, timeout=20.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        app.processEvents()
+        if cond():
+            return True
+        time.sleep(0.02)
+    app.processEvents()
+    return cond()
+
+
+@pytest.fixture()
+def model_env(win, tmp_path):
+    """A fake llama-server and one trusted custom model."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    wrapper = bindir / "llama-server"
+    wrapper.write_text(f'#!/bin/sh\nexec /usr/bin/python3 -I {FAKE_SERVER} "$@"\n')
+    wrapper.chmod(0o755)
+    ctl = win.models
+    ctl.store.dir.mkdir(parents=True, exist_ok=True)
+    ctl.settings.server_path = str(wrapper)
+    ctl.extra_ro = (TESTS_DIR, bindir)
+
+    def add(name, content=b"normal model", trust=True):
+        (ctl.store.dir / name).write_bytes(content)
+        if trust:
+            ctl.store.record(name, hashlib.sha256(content).hexdigest())
+        ctl.models_changed.emit()
+    yield ctl, add
+    ctl.stop(wait=True)
+
+
+def bwrap_ok():
+    from forest.llm import sandbox
+    import subprocess
+    bw = sandbox.bwrap_path()
+    if not bw:
+        return False
+    r = subprocess.run([bw, "--unshare-all", "--unshare-user", "--ro-bind", "/usr", "/usr",
+                        "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/lib", "/lib",
+                        "--", "/usr/bin/true"], capture_output=True)
+    return r.returncode == 0
+
+
+def test_model_page_lists_presets(win, app):
+    assert win.show_model()
+    assert win.content.currentWidget() is win.model_page and win.nav_model.isChecked()
+    page = win.model_page
+    assert len(page.rows) == 3
+    assert all("未下载" in r.detail.text() for r in page.rows.values())
+    assert all(r.action.text() == "下载" for r in page.rows.values())
+    page.btn_start.click()
+    assert win.models.status.phase == "failed" and "还没有模型文件" in page.state.text()
+    assert win.show_reminders() and not win.nav_model.isChecked()
+
+
+@pytest.mark.skipif(not bwrap_ok(), reason="bwrap can't make a sandbox here")
+def test_model_start_in_sandbox_test_line_and_stop(win, app, model_env):
+    ctl, add = model_env
+    add("mine.gguf")
+    win.show_model()
+    page = win.model_page
+    page.rows["mine.gguf"].radio.click()
+    assert ctl.settings.model == "mine.gguf"
+    page.btn_start.click()
+    assert wait_for(app, lambda: ctl.status.phase == "ready"), (ctl.status, ctl.server.tail())
+    assert win.nav_model.badge.text() == "就绪" and page.pill.text() == "就绪"
+    assert "沙箱里" in page.model_label.text() and page.banner.isHidden()
+    assert not page.btn_start.isEnabled() and page.btn_stop.isEnabled()
+    assert ("sandbox_failed",) not in [a[:1] for a in win.prompter.asked]
+    page.btn_test.click()
+    assert wait_for(app, lambda: page.test_a.text().endswith("。") and page.btn_test.isEnabled())
+    assert page.test_a.text() == "这是一个测试回答。" * 3
+    page.btn_stop.click()
+    assert wait_for(app, lambda: ctl.status.phase == "idle")
+    assert win.nav_model.badge.text() == ""
+    saved = json.loads((win.settings_path).read_text())
+    assert saved["model"] == "mine.gguf"
+
+
+def test_sandbox_failure_is_asked_every_time(win, app, model_env):
+    ctl, add = model_env
+    add("mine.gguf")
+    ctl.choose("mine.gguf")
+    ctl.settings.backend = "Vulkan0"          # the fake only offers ROCm0, so the check fails
+    win.show_model()
+    page = win.model_page
+    win.prompter.queue("sandbox_failed", False)
+    page.btn_start.click()
+    assert wait_for(app, lambda: ctl.status.phase == "failed")
+    assert ctl.server.proc is None
+    win.prompter.queue("sandbox_failed", True)
+    page.btn_start.click()
+    assert wait_for(app, lambda: ctl.status.phase == "ready")
+    assert not page.banner.isHidden() and "没有沙箱" in page.model_label.text()
+    assert not ctl.server.sandboxed
+    page.btn_stop.click()
+    assert wait_for(app, lambda: ctl.status.phase == "idle")
+    page.btn_start.click()                    # asked again; the default answer is no
+    assert wait_for(app, lambda: ctl.status.phase == "failed")
+    assert [a[0] for a in win.prompter.asked].count("sandbox_failed") == 3
+    log = (Path(os.environ["XDG_STATE_HOME"]) / "forest" / "forest.log").read_text()
+    assert "sandbox_off_accepted" in log and "sandbox_declined" in log
+
+
+def test_crash_on_load_offers_restart(win, app, model_env):
+    ctl, add = model_env
+    add("big.gguf", b"crash-on-load")
+    ctl.choose("big.gguf")
+    win.prompter.queue("sandbox_failed", True, True)
+    win.show_model()
+    page = win.model_page
+    page.btn_start.click()
+    assert wait_for(app, lambda: ctl.status.phase == "exited")
+    assert page.btn_start.text() == "重新启动" and "省显存" in page.hint.text()
+    assert win.nav_model.badge.text() == "已退出"
+
+
+def test_tampered_model_is_not_loaded(win, app, model_env):
+    ctl, add = model_env
+    add("mine.gguf")
+    ctl.choose("mine.gguf")
+    (ctl.store.dir / "mine.gguf").write_bytes(b"changed")
+    win.prompter.queue("sandbox_failed", True)
+    win.show_model()
+    win.model_page.btn_start.click()
+    assert wait_for(app, lambda: ctl.status.phase == "failed")
+    assert "不一致" in win.model_page.state.text() and ctl.server.proc is None
+
+
+def test_trust_custom_model(win, app, model_env):
+    ctl, add = model_env
+    add("new.gguf", b"abc", trust=False)
+    win.show_model()
+    page = win.model_page
+    row = page.rows["new.gguf"]
+    assert "还没记录哈希" in row.detail.text() and row.action.text() == "信任…"
+    win.prompter.queue("trust_model", "0" * 64)          # wrong official value
+    row.action.click()
+    assert wait_for(app, lambda: ("info", "没有记录") in win.prompter.asked)
+    assert ctl.store.get("new.gguf").expected is None
+    win.prompter.queue("trust_model", "")
+    page.rows["new.gguf"].action.click()
+    assert wait_for(app, lambda: ctl.store.get("new.gguf").expected is not None)
+    assert wait_for(app, lambda: "已下载" in page.rows["new.gguf"].detail.text())
+
+
+def test_download_needs_confirmation(win, app, model_env, monkeypatch):
+    import forest.gui.llm_control as lc
+    ctl, _ = model_env
+    calls = []
+
+    def fake_download(preset, models_dir, progress=None, cancelled=None):
+        calls.append(preset.key)
+        progress(1, 2)
+        (models_dir / preset.filename).write_bytes(b"x")
+        return models_dir / preset.filename
+    monkeypatch.setattr(lc.download, "download", fake_download)
+    win.show_model()
+    page = win.model_page
+    first = next(iter(page.rows))
+    page.rows[first].action.click()                      # confirm answers no
+    assert calls == [] and win.prompter.asked[-1][0] == "confirm_download"
+    win.prompter.queue("confirm_download", True)
+    page.rows[first].action.click()
+    assert wait_for(app, lambda: not ctl.downloading(first))
+    assert calls == [ctl.store.get(first).preset.key]
+    assert wait_for(app, lambda: "已下载" in page.rows[first].detail.text())
+
+
+def test_model_options_saved(win, app):
+    win.show_model()
+    page = win.model_page
+    page.backend.buttons[1].click()
+    page.ctx.setValue(4096)
+    page.kv.setChecked(True)
+    saved = json.loads(win.settings_path.read_text())
+    assert saved["backend"] == "Vulkan0" and saved["ctx"] == 4096 and saved["kv_q8"] is True
+    page.server_path.setText("/tmp/not-it")
+    page.server_path.editingFinished.emit()
+    assert page.server_path.text() == "/usr/bin/llama-server"

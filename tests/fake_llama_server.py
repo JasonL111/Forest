@@ -1,0 +1,115 @@
+"""A stand-in for llama-server used by the tests.
+
+It understands the same options forest passes, serves /health and a
+streaming /v1/chat/completions on the Unix socket, and checks the bearer
+key.  Because forest clears the environment, its behaviour is chosen by the
+content of the "model" file:
+
+    crash-on-load   prints an out-of-memory line and exits 1
+    slow-load       answers /health with 503 for one second first
+    anything else   normal
+A chat whose last message is "CRASH" makes it kill itself with SIGSEGV.
+"""
+
+import json
+import os
+import signal
+import socketserver
+import sys
+import time
+from http.server import BaseHTTPRequestHandler
+
+PIECES = ["这", "是", "一", "个", "测", "试", "回", "答", "。"] * 3
+
+
+def opt(args, name):
+    return args[args.index(name) + 1] if name in args else None
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--list-devices"]:
+        print("Available devices:")
+        print("  ROCm0: Fake GPU (8192 MiB, 8000 MiB free)")
+        return 0
+    print("fake llama-server " + " ".join(a for a in args), flush=True)
+    model, sock, keyfile = opt(args, "-m"), opt(args, "--host"), opt(args, "--api-key-file")
+    with open(model, "rb") as f:
+        kind = f.read(32)
+    with open(keyfile) as f:
+        key = f.read().strip()
+    print(f"key length {len(key)}", flush=True)
+    if kind.startswith(b"crash-on-load"):
+        print("ggml_backend_cuda_buffer_type_alloc_buffer: allocating 9000 MiB failed: out of memory", flush=True)
+        return 1
+    ready_at = time.monotonic() + (1.0 if kind.startswith(b"slow-load") else 0.0)
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def address_string(self):
+            return "unix"
+
+        def _send(self, code, body=b"", ctype="application/json"):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/health":
+                if time.monotonic() < ready_at:
+                    self._send(503, b'{"error":{"message":"Loading model"}}')
+                else:
+                    self._send(200, b'{"status":"ok"}')
+            else:
+                self._send(404)
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if self.headers.get("Authorization") != f"Bearer {key}":
+                self._send(401, b'{"error":{"message":"Invalid API Key"}}')
+                return
+            msgs = body.get("messages", [])
+            if msgs and msgs[-1].get("content") == "CRASH":
+                os.kill(os.getpid(), signal.SIGSEGV)
+                time.sleep(10)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+
+            def chunk(data):
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+                self.wfile.flush()
+
+            try:
+                for p in PIECES[: body.get("max_tokens") or len(PIECES)]:
+                    d = {"choices": [{"delta": {"content": p}}]}
+                    chunk(b"data: " + json.dumps(d, ensure_ascii=False).encode() + b"\n\n")
+                    time.sleep(0.03)
+                chunk(b"data: [DONE]\n\n")
+                chunk(b"")
+            except (BrokenPipeError, ConnectionResetError):
+                print("client went away, generation stopped", flush=True)
+            self.close_connection = True
+
+    class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+
+    srv = S(sock, H)
+    signal.signal(signal.SIGTERM, lambda *a: (_ for _ in ()).throw(SystemExit(0)))
+    try:
+        srv.serve_forever()
+    finally:
+        srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
