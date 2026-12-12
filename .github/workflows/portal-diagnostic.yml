@@ -25,7 +25,7 @@ jobs:
           df -h /
       - name: Build from the manifest
         run: |
-          # Exercise the portal while the separate job compiles Vulkan.
+          # Exercise the private socket mount in the portal while the separate job compiles Vulkan.
           # This throwaway diagnostic never uploads or publishes any files.
           python3 - <<'PYTHON'
           from pathlib import Path

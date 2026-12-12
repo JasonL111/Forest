@@ -14,7 +14,7 @@ What it removes, and nothing else:
 Inside the Flatpak package the XDG variables point into
 ``~/.var/app/<app id>/``, so the first three are ``data/forest``,
 ``config/forest`` and ``.local/state/forest`` there.  The socket directory is
-``$XDG_RUNTIME_DIR/app/<app id>/forest``, and the package's ``cache`` folder
+``~/.var/app/<app id>/.runtime``, and the package's ``cache`` folder
 (fonts and shaders cached by Qt) is removed too.  The menu entry and icon
 belong to Flatpak and are left to ``flatpak uninstall``.
 
