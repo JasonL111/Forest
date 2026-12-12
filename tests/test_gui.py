@@ -571,12 +571,20 @@ def test_contact_dialog_values(app):
     d.deleteLater()
 
 
-def test_font_prefers_harmonyos_with_system_fallback():
+@pytest.mark.parametrize("installed, expected", [
+    (["Noto Sans", "JetBrains Mono", "Alibaba PuHuiTi 3.0"], ["JetBrains Mono", "Alibaba PuHuiTi 3.0", "Noto Sans"]),
+    (["Alibaba PuHuiTi", "Alibaba PuHuiTi 2.0", "Alibaba PuHuiTi 3.0"], ["Alibaba PuHuiTi 3.0", "Noto Sans"]),
+    (["Alibaba PuHuiTi 3.0 85 Bold", "Alibaba PuHuiTi 3.0 55 Regular", "Alibaba PuHuiTi 3.0 35 Thin"],
+     ["Alibaba PuHuiTi 3.0 55 Regular", "Noto Sans"]),
+    (["Alibaba-PuHuiTi", "JetBrains Mono NL"], ["JetBrains Mono NL", "Alibaba-PuHuiTi", "Noto Sans"]),
+    (["阿里巴巴普惠体 3.0"], ["阿里巴巴普惠体 3.0", "Noto Sans"]),
+    (["Alibaba PuHuiTi 3.0 115 Black"], ["Noto Sans"]),             # a lone heavy weight is not used
+    (["jetbrains mono"], ["jetbrains mono", "Noto Sans"]),
+    (["Noto Sans", "Inter", "HarmonyOS Sans SC"], ["Noto Sans"]),
+])
+def test_font_families(installed, expected):
     from forest.gui.theme import font_families
-    installed = ["Noto Sans", "HarmonyOS Sans", "HarmonyOS Sans SC", "Inter"]
-    assert font_families("Noto Sans", installed) == ["HarmonyOS Sans SC", "HarmonyOS Sans", "Noto Sans"]
-    assert font_families("Noto Sans", ["harmonyos sans sc"]) == ["harmonyos sans sc", "Noto Sans"]
-    assert font_families("Noto Sans", ["Noto Sans", "Inter"]) == ["Noto Sans"]
+    assert font_families("Noto Sans", installed) == expected
 
 
 def test_ui_font_keeps_size_and_weight(app):

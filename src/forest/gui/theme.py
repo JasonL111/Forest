@@ -4,13 +4,14 @@ The design language is calm and spacious: a tinted sidebar, white (or dark
 grey) rounded cards on a soft background, a clear type scale and hairline
 separators.  Light and dark follow the desktop's colour scheme, and the
 accent colour is the desktop's own highlight colour.  No third-party
-artwork or fonts are bundled.  Text uses HarmonyOS Sans when it is
-installed on the system (SC for Chinese, the Latin family next), and the
-system font otherwise; avatars are drawn.
+artwork or fonts are bundled.  When they are installed, letters and digits
+use JetBrains Mono and Chinese uses Alibaba PuHuiTi (阿里巴巴普惠体); the
+system font covers everything else.  Avatars are drawn.
 """
 
 from __future__ import annotations
 
+import re
 import unicodedata
 import zlib
 from dataclasses import dataclass
@@ -97,29 +98,69 @@ def system_accent(app: QGuiApplication | None = None) -> str:
 
 
 # ------------------------------------------------------------------ font
-PREFERRED_FAMILIES = ("HarmonyOS Sans SC", "HarmonyOS Sans")
+# Alibaba PuHuiTi is installed under different family names depending on the
+# release: "Alibaba PuHuiTi 3.0", "Alibaba PuHuiTi 2.0", "Alibaba PuHuiTi",
+# "Alibaba-PuHuiTi", or the Chinese name.  Some packages split every weight
+# into its own family ("... 55 Regular", "... 85 Bold").
+_PUHUI = re.compile(r"^(alibaba[ -]?puhuiti|阿里巴巴普惠体)(?:[ -]?(\d+(?:\.\d+)?))?(.*)$", re.I)
+_WEIGHT_WORDS = ("thin", "light", "medium", "semibold", "bold", "heavy", "black", "extrabold")
+
+
+def _puhui_rank(name: str):
+    m = _PUHUI.match(name.strip())
+    if not m:
+        return None
+    version, rest = m.group(2), m.group(3).strip(" -").casefold()
+    try:
+        v = float(version) if version and "." in version or (version and len(version) == 1) else 0.0
+    except ValueError:
+        v = 0.0
+    if version and v == 0.0:          # "Alibaba PuHuiTi 55 Regular": a weight, not a version
+        rest = (version + " " + rest).strip()
+    if not rest:
+        kind = 0                      # the whole family; Qt picks the weight
+    elif "55" in rest or "regular" in rest:
+        kind = 1                      # the regular weight of a split family
+    elif not any(w in rest for w in _WEIGHT_WORDS) and not rest[:1].isdigit():
+        kind = 2
+    else:
+        kind = 3                      # a single non-regular weight: last resort
+    return (kind, -v, name)
+
+
+LATIN_FAMILIES = ("JetBrains Mono", "JetBrains Mono NL")
 
 
 def font_families(system_family: str, installed) -> list[str]:
-    """HarmonyOS Sans families that are installed, then the system font as
-    the fallback for anything they lack."""
+    """JetBrains Mono for letters and digits, then the best installed Alibaba
+    PuHuiTi for Chinese, then the system font for anything both lack.  Qt
+    falls back glyph by glyph along this list, and JetBrains Mono has no
+    Chinese characters, so Chinese text comes from PuHuiTi."""
+    installed = list(installed)
     have = {f.casefold(): f for f in installed}
-    chosen = [have[f.casefold()] for f in PREFERRED_FAMILIES if f.casefold() in have]
+    chosen = []
+    for f in LATIN_FAMILIES:
+        if f.casefold() in have:
+            chosen.append(have[f.casefold()])
+            break
+    ranked = sorted(r for r in (_puhui_rank(f) for f in installed) if r and r[0] < 3)
+    if ranked:
+        chosen.append(ranked[0][2])
     return chosen + [f for f in [system_family] if f and f not in chosen]
 
 
 def ui_font(base: QFont) -> QFont:
-    """``base`` (the system UI font) with HarmonyOS Sans in front when it
-    is installed.  Size and weight stay as the system set them."""
+    """``base`` (the system UI font) with JetBrains Mono and Alibaba PuHuiTi
+    in front when they are installed.  Size and weight stay as they were."""
     families = font_families(base.family(), QFontDatabase.families())
     f = QFont(base)
-    if len(families) > 1 or (families and families[0] != base.family()):
+    if families and families[0] != base.family():
         f.setFamilies(families)
     return f
 
 
-def using_harmonyos(font: QFont) -> bool:
-    return bool(font.families()) and font.families()[0] in PREFERRED_FAMILIES
+def using_puhuiti(font: QFont) -> bool:
+    return bool(font.families()) and _puhui_rank(font.families()[0]) is not None
 
 
 # ----------------------------------------------------------------- apply
