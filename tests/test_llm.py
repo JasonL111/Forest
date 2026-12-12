@@ -447,6 +447,41 @@ def test_download_cancel(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_download_without_content_length(tmp_path):
+    # The CDN may send no Content-Length; progress still uses the pinned size.
+    data = b"y" * (2 * download.CHUNK + 5)
+    seen = []
+    out = download.download(small_preset(data), tmp_path, progress=lambda d, t: seen.append((d, t)),
+                            opener=FakeOpener(FakeResp(data, length=False)))
+    assert out.read_bytes() == data
+    assert [t for _, t in seen] == [len(data)] * 3 and seen[-1][0] == len(data)
+
+
+def test_download_survives_broken_progress(tmp_path):
+    data = b"z" * (2 * download.CHUNK)
+    calls = []
+
+    def bad(d, t):
+        calls.append(d)
+        raise OverflowError("display broke")
+    out = download.download(small_preset(data), tmp_path, progress=bad,
+                            opener=FakeOpener(FakeResp(data)))
+    assert out.read_bytes() == data and len(calls) == 1
+
+
+def test_download_unexpected_error_cleans_up(tmp_path):
+    data = b"w" * (2 * download.CHUNK)
+
+    class Boom(FakeResp):
+        def read(self, n=-1):
+            if self.tell():
+                raise RuntimeError("boom")
+            return super().read(n)
+    with pytest.raises(RuntimeError):
+        download.download(small_preset(data), tmp_path, opener=FakeOpener(Boom(data)))
+    assert list(tmp_path.iterdir()) == []
+
+
 # -------------------------------------------------------------------- logging
 def test_safelog(tmp_path):
     p = tmp_path / "s" / "forest.log"

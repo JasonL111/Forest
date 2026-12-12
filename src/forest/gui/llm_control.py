@@ -24,6 +24,11 @@ from ..llm.server import LaunchOptions, LlamaServer, ServerError, State
 TEST_PROMPT = "用一句话介绍你自己。"
 
 
+def permille_step(done: int, total: int) -> int:
+    """Which thousandth of the file we are at; -1 when the size is unknown."""
+    return done * 1000 // total if total > 0 else -1
+
+
 @dataclass
 class Status:
     phase: str          # idle, checking, verifying, loading, ready, stopping, exited, failed
@@ -36,7 +41,9 @@ class Status:
 class ModelController(QObject):
     status_changed = Signal(object)            # Status
     models_changed = Signal()
-    download_progress = Signal(str, int, int)  # filename, done, total
+    # Byte counts go through as Python ints: model files are bigger than 2 GiB,
+    # and an `int` signal argument is 32-bit and wraps around.
+    download_progress = Signal(str, object, object)  # filename, done, total
     download_finished = Signal(str, str)       # filename, error ("" = ok)
     trust_finished = Signal(str, str)          # filename, error
     test_piece = Signal(str)
@@ -265,8 +272,14 @@ class ModelController(QObject):
 
         def work():
             try:
-                download.download(preset, self.store.dir,
-                                  progress=lambda d, t: self.download_progress.emit(filename, d, t),
+                last = [-1]
+
+                def progress(d: int, t: int) -> None:
+                    step = permille_step(d, t)
+                    if step != last[0]:          # at most ~1000 updates per file
+                        last[0] = step
+                        self.download_progress.emit(filename, d, t)
+                download.download(preset, self.store.dir, progress=progress,
                                   cancelled=cancel.is_set)
                 self.download_finished.emit(filename, "")
             except download.DownloadError as e:
