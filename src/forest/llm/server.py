@@ -52,9 +52,9 @@ class LaunchOptions:
     backend: str = "ROCm0"
     ctx: int = 8192
     kv_q8: bool = False
-    sandbox: bool = True
     gpu: bool = True                  # bind GPU devices into the sandbox
     extra_ro: tuple[Path, ...] = ()   # tests only
+    server_root: Path | None = None   # the bundle's llama folder, bound at /opt/llama
     check_argv: bool = True           # tests with a CPU-only build turn this off
 
 
@@ -107,6 +107,19 @@ def parse_devices(text: str) -> list[str]:
     return out
 
 
+def bwrap_failure(text: str) -> str:
+    """What to tell the user when bwrap itself failed.  The text is bwrap's
+    own message, never llama-server output or anything from the notes."""
+    line = next((l for l in text.splitlines() if l.startswith("bwrap:")), "bwrap:")
+    msg = line[len("bwrap:"):].strip()[:200]
+    why = f"沙箱没能建起来（bwrap 说：{msg}）。" if msg else "沙箱没能建起来。"
+    low = msg.lower()
+    if any(w in low for w in ("namespace", "uid map", "operation not permitted", "permission denied")):
+        why += ("这台电脑不让普通用户建沙箱（user namespace 被系统关掉或被 AppArmor 限制）。"
+                "比如 Ubuntu 24.04 起默认这样，要在系统里给 bwrap 放行才行。")
+    return why
+
+
 class LlamaServer:
     def __init__(self, store: ModelStore, root: Path | None = None, log: Path | None = None):
         self.store = store
@@ -115,7 +128,6 @@ class LlamaServer:
         self.proc: subprocess.Popen | None = None
         self.key: str | None = None
         self.socket_path: str | None = None
-        self.sandboxed = False
         self.backend = ""
         self.model_name = ""
         self._tail: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
@@ -129,11 +141,12 @@ class LlamaServer:
         that the chosen backend is visible there."""
         bw = sandbox.bwrap_path()
         if bw is None:
-            return SelfTest(False, "没有找到 bwrap（bubblewrap）")
+            return SelfTest(False, "没有找到 bwrap（bubblewrap），建不了沙箱。")
         run = prepare_socket_dir(self.root or runtime_dir())
         try:
             argv = sandbox.bwrap_argv(bw, opts.server, model.path, run, None, argvmod.LIST_DEVICES,
-                                      gpu=opts.gpu, extra_ro=opts.extra_ro)
+                                      gpu=opts.gpu, extra_ro=opts.extra_ro,
+                                      server_root=opts.server_root)
         except sandbox.SandboxError as e:
             return SelfTest(False, str(e))
         try:
@@ -143,7 +156,7 @@ class LlamaServer:
             return SelfTest(False, f"沙箱没能启动（{type(e).__name__}）")
         text = r.stdout.decode("utf-8", "replace")
         if text.startswith("bwrap:") or "\nbwrap:" in text:
-            return SelfTest(False, "沙箱没能启动：bwrap 报错")
+            return SelfTest(False, bwrap_failure(text))
         devices = parse_devices(text)
         if r.returncode != 0:
             return SelfTest(False, f"沙箱里的 llama-server 没能列出设备（退出码 {r.returncode}）", devices)
@@ -184,38 +197,33 @@ class LlamaServer:
         finally:
             os.close(wfd)
         try:
-            if opts.sandbox:
-                bw = sandbox.bwrap_path()
-                if bw is None:
-                    raise ServerError("没有找到 bwrap（bubblewrap）")
-                cfg = argvmod.ServerConfig(sandbox.MODEL_IN, opts.ctx, sandbox.SOCKET_IN,
-                                           sandbox.KEY_IN, opts.backend, opts.kv_q8)
-                inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
+            # Always in the sandbox; there is no way to run it outside.
+            bw = sandbox.bwrap_path()
+            if bw is None:
+                raise ServerError("没有找到 bwrap（bubblewrap），建不了沙箱，所以没有启动")
+            cfg = argvmod.ServerConfig(sandbox.MODEL_IN, opts.ctx, sandbox.SOCKET_IN,
+                                       sandbox.KEY_IN, opts.backend, opts.kv_q8)
+            inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
+            try:
                 full = sandbox.bwrap_argv(bw, opts.server, model.path, run, rfd, inner,
-                                          gpu=opts.gpu, extra_ro=opts.extra_ro)
-                env: dict[str, str] = {}
-            else:
-                cfg = argvmod.ServerConfig(str(model.path), opts.ctx, str(run / "llama.sock"),
-                                           f"/dev/fd/{rfd}", opts.backend, opts.kv_q8)
-                inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
-                full = [opts.server, *inner]
-                env = sandbox.clean_env()
+                                          gpu=opts.gpu, extra_ro=opts.extra_ro,
+                                          server_root=opts.server_root)
+            except sandbox.SandboxError as e:
+                raise ServerError(str(e)) from None
             self._tail.clear()
             self._stopping = False
             self._ready = False
             self.proc = subprocess.Popen(full, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                         stderr=subprocess.STDOUT, env=env, pass_fds=(rfd,),
+                                         stderr=subprocess.STDOUT, env={}, pass_fds=(rfd,),
                                          start_new_session=True, close_fds=True)
         finally:
             os.close(rfd)
         self.key = key
         self.socket_path = str(run / "llama.sock")
-        self.sandboxed = opts.sandbox
         self.backend = opts.backend
         self.model_name = model.name
         threading.Thread(target=self._drain, args=(self.proc,), daemon=True).start()
-        safelog.event("server_start", self.log, sandbox="yes" if opts.sandbox else "no",
-                      backend=opts.backend, ctx=opts.ctx, kv_q8="yes" if opts.kv_q8 else "no")
+        safelog.event("server_start", self.log, backend=opts.backend, ctx=opts.ctx, kv_q8="yes" if opts.kv_q8 else "no")
 
     def _drain(self, proc: subprocess.Popen) -> None:
         assert proc.stdout is not None
@@ -263,13 +271,18 @@ class LlamaServer:
         """One plain sentence about why it stopped, from memory only."""
         code = self.returncode
         text = "\n".join(self.tail())
+        if text.startswith("bwrap:") or "\nbwrap:" in text:
+            return bwrap_failure(text)
         if any(w.lower() in text.lower() for w in OOM_WORDS):
             return "显存或内存不够。可以把上下文长度调小，或者打开「省显存」再试。"
-        if code is not None and code < 0:
+        # A signal shows as a negative code, or, through bwrap (which exits
+        # with 128 + the signal of the program it ran), as a code above 128.
+        sig = -code if code is not None and code < 0 else (code - 128 if code and 128 < code < 160 else 0)
+        if sig:
             try:
-                name = signal.Signals(-code).name
+                name = signal.Signals(sig).name
             except ValueError:
-                name = str(-code)
+                name = str(sig)
             return f"推理进程崩溃了（信号 {name}）。"
         if code:
             return f"推理进程退出了（退出码 {code}）。"

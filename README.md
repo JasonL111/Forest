@@ -15,8 +15,48 @@
 | 4 | 推理进程和沙箱：「本地模型」页，下载预设模型、信任自己的模型、在 bwrap 沙箱里启动和停止 llama-server | 完成 |
 | 5 | AI 助手：问答、起草消息、下次见面聊什么；发送前列出并可关掉要用的笔记，回答流式显示、可停止，「笔记里没有」醒目标出 | 完成 |
 | 6 | 加密导出和导入：整库打包，Argon2id + AES-256-GCM，导入只解到新的空文件夹 | 完成（和第 4 阶段并行开发） |
+| AppImage | 一个文件自带 Python、Qt、llama-server（Vulkan）、bwrap 和 JetBrains Mono，下载后直接运行；沙箱改成硬性要求 | 完成 |
 
-## 安装依赖
+## 下载即用：AppImage
+
+一个文件，约 61 MB（解开后约 217 MB），里面带着 Python 3.13、PySide6/Qt 6.12、PyYAML、cryptography、llama-server（Vulkan 版）、bwrap 和 JetBrains Mono。不用 zypper 装任何东西，也不需要 libfuse2。
+
+```
+chmod +x forest-0.1.0-x86_64.AppImage
+./forest-0.1.0-x86_64.AppImage
+```
+
+或者在 Dolphin 里右键「属性 › 权限 › 可执行」后双击。想在应用菜单里看到它，点「设置 › 添加到应用菜单」（可选，只写一个菜单项和一个图标；以后挪动了 AppImage 文件就再点一次）。
+
+- **快启动要 fuse3。** Tumbleweed 默认装着（`fusermount3`）。没有 FUSE 时 forest 照样能用，只是每次启动先把自己解到 `$TMPDIR` 的临时文件夹，退出时删掉，启动会慢几秒。终端里会有一行说明。
+- **普惠体不在里面。** 普惠体的授权不允许再分发，所以中文用你系统里装的普惠体（装法见下面「字体」），没装就用系统的中文字体。JetBrains Mono 自带。
+- **内置的 llama-server 只有 Vulkan。** ROCm 版会让文件大好几 GB。要用 ROCm，装上系统的 llamacpp，在「本地模型 › 运行方式 › 程序」选「指定路径」，填 `/usr/bin/llama-server`。新装默认用内置的；以前保存过 `/usr/bin/llama-server` 的设置会继续用它。
+- **模型只在沙箱里运行。** 优先用系统的 `/usr/bin/bwrap`，没有就用自带的。沙箱建不起来时模型不启动，页面写明原因，笔记、提醒和导出照常能用，没有「不加沙箱启动」的选项。Ubuntu 24.04 这类默认不让普通用户建 user namespace 的系统会走到这一步。
+- **模型还是在 app 里下载**，规矩和以前一样，见第四阶段。
+- **卸载**见下面「卸载」一节：forest 放的东西都会删掉，AppImage 文件本身由你退出后自己删。
+
+### 自己打包
+
+需要 docker 或 podman，在仓库根目录：
+
+```
+packaging/build.sh
+```
+
+先在本机下载 `packaging/sources.txt` 里固定版本的 wheel 和 llama.cpp 源码并核对 sha256（放在 `packaging/cache/`，不进 git），然后在固定摘要的 Ubuntu 24.04 和 python:3.13.18 镜像里编译 llama-server 和 AppImage 运行时（`packaging/runtime/runtime.c`，静态链接 libfuse3 和 squashfuse），装配好再打成 squashfs。时间戳取最后一次提交的时间。输出在 `dist/`：AppImage、它的 `.sha256`，和列出每个组件版本与许可证的 `BUNDLE.json`。第一次要编译 llama.cpp，十几分钟；之后有缓存，一两分钟。
+
+### 在你本机验收 AppImage
+
+1. `sha256sum -c forest-0.1.0-x86_64.AppImage.sha256`：应显示 `OK`。
+2. 启动后打开测试库的副本：外观和用仓库启动时一样，英文是 JetBrains Mono，中文是普惠体。
+3. `grep forest /proc/mounts`：运行时能看到一行 `fuse.forest`，退出后没有，`ls -d /tmp/.mount_forest.*` 也没有。
+4. 「本地模型」页：「程序」是「内置」，「后端」是 Vulkan，ROCm 灰掉。下载或放一个模型，点「启动」，应变成「就绪」；`试一句` 有回答。
+5. 沙箱是硬性的。先停掉模型，记下 `cat /proc/sys/user/max_user_namespaces` 的数字，临时关掉 user namespace：`sudo sysctl user.max_user_namespaces=0`。点「启动」，页面应写「沙箱建不起来，模型没有启动」和 bwrap 的原因，不弹窗问你，笔记照常能存。测完改回去：`sudo sysctl user.max_user_namespaces=刚才的数字`，再点「启动」应能就绪。
+6. 输入法：在笔记里用 fcitx5 打几个中文字。
+7. 「设置 › 添加到应用菜单」，在 KDE 菜单里找到 forest 并从菜单启动一次；再看「设置」菜单，那一项变成灰的「已在应用菜单里」。
+8. 用上面「卸载」一节说的假主目录试「设置 › 卸载 forest…」：列表里有菜单项和图标，「不会动」下面写着 AppImage 文件的路径。
+
+## 用仓库运行：安装依赖
 
 都用官方源的包，不用 pip。界面需要 PySide6，数据层需要 PyYAML，跑测试需要 pytest：
 
@@ -34,7 +74,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `378 passed`（第一到第四阶段 264 个，第五阶段 22 个，第六阶段 61 个，卸载、单独删模型和输出语言 31 个）；没装 PySide6 时是 `290 passed, 2 skipped`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。bwrap 建不起沙箱的机器上（比如云端容器），有 3 个沙箱测试会显示为 skipped。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `403 passed`（第一到第四阶段 264 个，第五阶段 22 个，第六阶段 61 个，卸载、单独删模型和输出语言 31 个，AppImage 和硬性沙箱 25 个）；没装 PySide6 时界面测试跳过，是 `316 passed`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。bwrap 建不起沙箱的机器上（比如云端容器），有 4 个沙箱测试会显示为 skipped，其余沙箱测试改用 `tests/fake_bwrap.py` 这个替身跑。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -189,15 +229,15 @@ printf x >> ~/.local/share/forest/models/tamper-test.gguf
 kill -SEGV $(pgrep -x llama-server); sleep 3; coredumpctl list --since -2min --no-pager 2>&1 | tail -3
 ```
 
-### 沙箱用不了时
+### 沙箱建不起来时
 
-沙箱检查不过（没有 bwrap，或者沙箱里看不到选的后端）时，每次启动都会弹窗问「这次不加沙箱启动」还是「不启动」，默认是不启动，没有「记住」。选了不加沙箱时，页面上会一直显示黄色提示，直到停止。可以把「后端」换成这台机器没有的那个，看看这个对话框。
+模型只在沙箱里运行。没有 bwrap、bwrap 报错（比如 user namespace 被关掉）、或者沙箱里看不到选的后端时，模型不启动，页面写「沙箱建不起来，模型没有启动」和 bwrap 自己说的原因，不弹窗，没有「不加沙箱启动」的选项。笔记、提醒和导出照常能用。可以把「后端」换成这台机器没有的那个看看这个状态。
 
 ### 这一阶段的安全细节
 
 - llama-server 的参数由一个函数生成，再按白名单逐项检查；`--sleep-idle-seconds`、`--slot-save-path`、RPC、`-hf` 系列、`-ngl`、`--port` 等都生成不出来。固定带 `--no-webui`、`-np 1`、`--no-slots`、`--cache-ram 0`、`-rea off`，后端用 `--device` 明确指定。
 - 沙箱：`--unshare-all --unshare-net --unshare-user --disable-userns --cap-drop ALL --clearenv --die-with-parent`。只读挂 `/usr`、模型文件和几处 `/sys`，显卡只有 `/dev/dri` 和 `/dev/kfd`，可写的只有 socket 目录。笔记目录和主目录都不挂。
-- 每次启动生成新密钥，经管道传进沙箱，变成 `/run/secrets/api-key`（只读），不落盘。没有沙箱时从 `/dev/fd/N` 读。
+- 每次启动生成新密钥，经管道传进沙箱，变成 `/run/secrets/api-key`（只读），不落盘。
 - 每次启动前完整算一遍模型的 SHA-256。预设模型的值写在程序里；自己的模型第一次「信任」时记下（`~/.local/share/forest/model-hashes.json`，0600），可以贴官方的值比对。
 - 下载只在你点「下载」时发生，只下三个预设文件，只跟随到 `huggingface.co` 和 `us.aws.cdn.hf.co` 的跳转，不用系统代理设置。这是 forest 里唯一联网的代码（`src/forest/llm/download.py`），测试会扫源码确认。
 - llama-server 的输出只在内存里留最后 200 行，用来解释它为什么退出，不写文件。`~/.local/state/forest/forest.log`（0600）只记事件名和后端、退出码这类短值，记录函数会拒绝其他内容。
@@ -285,9 +325,9 @@ PYTHONPATH=src python3 -B -m forest.vaultcrypt import /tmp/demo2.forest /tmp/for
 - 设置：`~/.config/forest`
 - 日志：`~/.local/state/forest`
 - 运行时：`$XDG_RUNTIME_DIR/forest`（模型的 socket）
-- 菜单项和图标：`~/.local/share/applications/forest.desktop` 和 `~/.local/share/icons/hicolor/scalable/apps/forest.svg`，只有在确认是 forest 装的（菜单项的 `Exec=` 指向 `bin/forest`、图标和仓库里的一模一样）时才删
+- 菜单项和图标：`~/.local/share/applications/forest.desktop` 和 `~/.local/share/icons/hicolor/scalable/apps/forest.svg`，只有在确认是 forest 装的（菜单项的 `Exec=` 指向 `bin/forest` 或带着 AppImage 的标记 `X-Forest-AppImage=true`、图标和 forest 自带的一模一样）时才删
 
-对话框下面单独写着不会动的东西：你的笔记库、forest 程序本身那个文件夹（不需要的话退出后自己删）、用 zypper 装的软件包（要卸的话自己用 zypper 卸）。你自己放进 `~/.local/share/fonts` 的普惠体也不动，卸法见上面「字体」一节。
+对话框下面单独写着不会动的东西：你的笔记库，以及程序本身。用 AppImage 时，程序就是那一个 AppImage 文件，对话框写着它的路径，卸完退出后自己删掉它，forest 就完全没了。用仓库运行时，是仓库文件夹（不需要的话退出后自己删）和用 zypper 装的软件包（要卸的话自己用 zypper 卸）。你自己放进 `~/.local/share/fonts` 的普惠体也不动，卸法见上面「字体」一节。
 
 几条规矩：删之前先停掉模型和正在进行的下载；只认上面这几个固定位置，`XDG_*` 变量是相对路径时不认；碰到链接只删链接本身，不跟进去；某一项和笔记库或程序文件夹重叠、或者落在 `/` 或主目录本身上，就标「不删」并跳过。删完弹出结果，然后 forest 退出，退出时不会再写设置。
 
@@ -319,6 +359,7 @@ mkdir -p /tmp/forest-home && HOME=/tmp/forest-home XDG_CONFIG_HOME=/tmp/forest-h
 bin/forest        启动脚本
 scripts/          install-desktop.sh
 data/             菜单项模板和图标
+packaging/        build.sh  Dockerfile  assemble.py  launcher.sh  sources.txt  runtime/runtime.c（AppImage）
 src/forest/
 ├── __main__.py   入口（先关闭核心转储，再启动界面）
 ├── gui/          main_window.py  editor.py  dialogs.py  vault_dialogs.py  widgets.py  preview.py
@@ -327,7 +368,8 @@ src/forest/
 ├── vault/        frontmatter.py  body.py  person.py  library.py  naming.py  check.py
 ├── search/       tokenize.py  retrieve.py  filter.py  stopwords_*.txt
 ├── vaultcrypt.py 加密导出和导入（gui/vault_dialogs.py 是它的对话框）
-├── settings.py   paths.py  harden.py  safelog.py
+├── settings.py   paths.py  harden.py  safelog.py  uninstall.py
+├── bundle.py     认出自己是不是在 AppImage 里跑、用哪个 llama-server 和 bwrap、菜单项
 └── reminders.py
 tests/            pytest 测试和虚构的测试库
 docs/DESIGN.md    设计说明
@@ -342,4 +384,5 @@ docs/DESIGN.md    设计说明
 - 多行写法的字段只读；如果想在界面里编辑，需要先手动改成单行 `[a, b]`。
 - 保存前的比对和 rename 之间有极短的时间窗，期间若有别的程序写入同一文件，可能被覆盖。界面会监视文件并在窗口切回来时再检查一次，能发现的外部修改都会提示。
 - 文件名不能在界面里改；要改名请在文件管理器里改，应用会自动刷新列表。
-- 界面测试在云端用 PySide6 6.12.1 跑过；你本机的 6.12.0 请以本机结果为准。
+- 界面测试在云端用 PySide6 6.12.1 跑过；你本机的 6.12.0 请以本机结果为准。AppImage 里就是 6.12.1。
+- AppImage 在干净的 Tumbleweed 和 Ubuntu 24.04 容器里测过（没有显卡、没有桌面）。RX 9060 XT 上的 Vulkan、fcitx5 输入、KDE 的主题和强调色只能在你本机验收。

@@ -15,3 +15,46 @@ def lib_dir(tmp_path):
     dst = tmp_path / "library"
     shutil.copytree(FIXTURES, dst)
     return dst
+
+
+TESTS_DIR = Path(__file__).parent
+
+
+def bwrap_works() -> bool:
+    """Whether the real bwrap can make a sandbox on this machine."""
+    import subprocess
+    from forest.llm import sandbox
+    bw = sandbox.bwrap_path()
+    if not bw:
+        return False
+    r = subprocess.run([bw, "--unshare-all", "--unshare-user", "--ro-bind", "/usr", "/usr",
+                        "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/lib", "/lib",
+                        "--", "/usr/bin/true"], capture_output=True)
+    return r.returncode == 0
+
+
+@pytest.fixture
+def stand_in_bwrap(tmp_path, monkeypatch):
+    """forest never runs llama-server outside the sandbox.  Where the real
+    bwrap can't make one (cloud containers), the tests that start the fake
+    server run it through tests/fake_bwrap.py instead, which reads forest's
+    bwrap command line and isolates nothing.  Returns a function that swaps
+    in a bwrap that always fails (like a system that forbids user namespaces)
+    or none at all."""
+    from forest.llm import sandbox
+    d = tmp_path / "bwrap-bin"
+    d.mkdir()
+    fake = d / "bwrap"
+    fake.write_text(f'#!/bin/sh\nexec /usr/bin/python3 -I {TESTS_DIR / "fake_bwrap.py"} "$@"\n')
+    fake.chmod(0o755)
+    broken = d / "bwrap-broken"
+    broken.write_text("#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n")
+    broken.chmod(0o755)
+    working = sandbox.bwrap_path if bwrap_works() else (lambda: str(fake))
+    monkeypatch.setattr(sandbox, "bwrap_path", working)
+
+    def use(kind="broken"):
+        """"broken", "missing", or "fake" to go back to the working one."""
+        chosen = {"broken": lambda: str(broken), "missing": lambda: None, "fake": working}[kind]
+        monkeypatch.setattr(sandbox, "bwrap_path", chosen)
+    return use

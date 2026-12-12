@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import paths
+from .bundle import BUILTIN
 from .vault.library import atomic_replace
 
 MAX_RECENT = 8
@@ -29,7 +30,7 @@ class Settings:
     backend: str = "ROCm0"
     ctx: int = 0                      # 0 = the preset's default
     kv_q8: bool = False
-    server_path: str = "/usr/bin/llama-server"
+    server_path: str = "builtin"     # the bundle's own llama-server (outside a bundle: /usr/bin/llama-server), or a path
     # assistant (stage 5): the language drafts are written in
     draft_language: str = "English"
 
@@ -79,7 +80,7 @@ def load(path: Path | None = None) -> Settings:
     if isinstance(raw.get("kv_q8"), bool):
         s.kv_q8 = raw["kv_q8"]
     sp = raw.get("server_path")
-    if isinstance(sp, str) and sp.startswith("/") and sp.endswith("llama-server"):
+    if isinstance(sp, str) and (sp == BUILTIN or sp.startswith("/") and sp.endswith("llama-server")):
         s.server_path = sp
     from .llm.prompts import clean_language
     lang = raw.get("draft_language")

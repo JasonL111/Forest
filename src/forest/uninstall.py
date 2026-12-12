@@ -6,12 +6,14 @@ What it removes, and nothing else:
 * ``~/.config/forest``        settings
 * ``~/.local/state/forest``   the event log
 * ``$XDG_RUNTIME_DIR/forest`` the socket directory (gone after logout anyway)
-* the menu entry and icon from ``scripts/install-desktop.sh``, if they are ours
+* the menu entry and icon from ``scripts/install-desktop.sh`` or from
+  设置 › 添加到应用菜单 in the AppImage, if they are ours
 
 (The XDG variables move these the same way the rest of forest does.)
 
-What it never touches: the notes library, this program's own folder, and
-packages installed with zypper.  Each target is computed here, never taken
+What it never touches: the notes library, a git checkout forest runs from,
+the AppImage file itself (the user is told where it is, to delete it after
+quitting), and packages installed with zypper.  Each target is computed here, never taken
 from a file or a setting; a target that is a symlink is removed as a link
 without following it; a directory is removed with ``shutil.rmtree``, which
 unlinks symlinks inside it instead of following them; a target that holds,
@@ -26,7 +28,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import paths
+from . import bundle, paths
 
 APP = paths.APP
 REPO = Path(__file__).resolve().parents[2]       # src/forest/uninstall.py -> checkout
@@ -90,8 +92,15 @@ def protected(libraries: list[str]) -> list[tuple[Path, str]]:
         r = _real(lib) if lib else None
         if r is not None:
             out.append((r, "笔记库"))
-    out.append((REPO, "forest 程序所在的文件夹"))
+    if not running_bundle():
+        out.append((REPO, "forest 程序所在的文件夹"))
     return out
+
+
+def running_bundle() -> bool:
+    """True when this forest runs from the AppImage (mounted read-only, or
+    unpacked into a temporary folder that its runtime deletes)."""
+    return bundle.active(REPO)
 
 
 def _ours_desktop(p: Path) -> bool:
@@ -99,8 +108,10 @@ def _ours_desktop(p: Path) -> bool:
         text = p.read_text(encoding="utf-8", errors="replace")[:8192]
     except OSError:
         return False
-    return any(line.startswith("Exec=") and line.split()[0].endswith("/bin/forest")
-               for line in text.splitlines())
+    lines = text.splitlines()
+    if bundle.ENTRY_MARK in lines:
+        return True
+    return any(line.startswith("Exec=") and line.split()[0].endswith("/bin/forest") for line in lines)
 
 
 def _ours_icon(p: Path) -> bool:

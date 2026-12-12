@@ -1,7 +1,7 @@
 """Event log in ~/.local/state/forest/forest.log (mode 0600).
 
 Only fixed event names and a few numbers or short values from the program
-itself (backend, exit code, whether the sandbox was on).  Never note text,
+itself (backend, exit code).  Never note text,
 questions, answers, people's names, or llama-server output (spec 4.6).
 """
 
@@ -20,7 +20,7 @@ EVENTS = frozenset({
     "app_start", "app_exit",
     "model_download_start", "model_download_done", "model_download_failed",
     "model_verify_ok", "model_verify_failed", "model_trusted", "model_deleted",
-    "sandbox_check_failed", "sandbox_declined", "sandbox_off_accepted",
+    "sandbox_check_failed",
     "server_start", "server_ready", "server_stop", "server_exit",
     "assistant_request", "assistant_done", "assistant_stopped", "assistant_error",
     "export_done", "export_failed",

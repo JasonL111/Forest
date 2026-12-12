@@ -54,7 +54,7 @@ def add_model(store, name, content=b"normal model"):
 
 
 @pytest.fixture
-def srv(store, tmp_path):
+def srv(store, tmp_path, stand_in_bwrap):
     root = tmp_path / "rt"
     root.mkdir(mode=0o700)
     s = LlamaServer(store, root=root, log=tmp_path / "forest.log")
@@ -63,7 +63,8 @@ def srv(store, tmp_path):
 
 
 def opts(bindir, **kw):
-    kw.setdefault("sandbox", False)
+    kw.setdefault("extra_ro", (TESTS, bindir))
+    kw.setdefault("gpu", False)
     return LaunchOptions(server=str(bindir / "llama-server"), **kw)
 
 
@@ -145,13 +146,6 @@ def test_bwrap_refuses_server_outside_usr(tmp_path):
         sandbox.bwrap_argv("/usr/bin/bwrap", "llama-server", tmp_path / "m", tmp_path, None, [])
 
 
-def test_clean_env_has_no_llama_vars(monkeypatch):
-    monkeypatch.setenv("LLAMA_ARG_HOST", "0.0.0.0")
-    monkeypatch.setenv("LLAMA_ARG_PORT", "8080")
-    env = sandbox.clean_env()
-    assert set(env) == {"PATH", "HOME", "LANG"}
-
-
 def test_parse_devices():
     text = "ggml_vulkan: Found 1 Vulkan devices:\nAvailable devices:\n  ROCm0: AMD Radeon (8176 MiB, 8000 MiB free)\n  Vulkan0: AMD Radeon RX\n"
     assert parse_devices(text) == ["ROCm0", "Vulkan0"]
@@ -205,7 +199,10 @@ def test_start_stream_stop(srv, store, bindir, tmp_path):
         list(client.stream_chat(sock, "wrong", [{"role": "user", "content": "你好"}]))
     tail = "\n".join(srv.tail())
     assert "key length 43" in tail and srv.key not in tail
-    assert "--host " + sock in tail and "--api-key-file /dev/fd/" in tail
+    # the paths as llama-server sees them: inside the real sandbox, or mapped
+    # back by the stand-in where bwrap can't run
+    assert ("--host " + sock in tail or "--host /run/app/llama.sock" in tail)
+    assert "--api-key-file " in tail
     srv.stop()
     assert srv.poll() is State.STOPPED and not os.path.exists(sock) and srv.key is None
     log = (tmp_path / "forest.log").read_text()
@@ -259,7 +256,8 @@ def test_crash_while_answering(srv, store, bindir, tmp_path):
         time.sleep(0.05)
     assert srv.poll() is State.EXITED
     assert "SIGSEGV" in srv.exit_hint()
-    assert "server_exit code=-11" in (tmp_path / "forest.log").read_text()
+    log = (tmp_path / "forest.log").read_text()     # -11 directly, 139 through the real bwrap
+    assert "server_exit code=-11" in log or "server_exit code=139" in log
 
 
 def test_stop_mid_stream_closes_connection(srv, store, bindir):
@@ -591,7 +589,8 @@ def test_sandbox_blocks_network_and_notes(tmp_path, lib_dir):
     assert out["notes"] is False and out["home"] is False
     assert out["key_mode"] == "0o400" and out["key_len"] == 43
     assert out["model_writable"] is False
-    assert set(out["env"]) - {"PWD"} == {"HOME", "LANG", "PATH"}   # PWD comes from the sh wrapper
+    # PWD (and with bash as sh, SHLVL) come from the sh wrapper
+    assert set(out["env"]) - {"PWD", "SHLVL"} == {"HOME", "LANG", "PATH"}
 
 
 @needs_bwrap
@@ -599,9 +598,9 @@ def test_fake_server_in_sandbox(store, bindir, tmp_path):
     m = add_model(store, "my.gguf")
     root = tmp_path / "rt"
     srv = LlamaServer(store, root=root, log=tmp_path / "forest.log")
-    o = opts(bindir, sandbox=True, extra_ro=(TESTS, bindir))
+    o = opts(bindir, gpu=True)
     assert srv.self_test(o, m).ok
-    bad = srv.self_test(opts(bindir, sandbox=True, backend="Vulkan0", extra_ro=(TESTS, bindir)), m)
+    bad = srv.self_test(opts(bindir, gpu=True, backend="Vulkan0"), m)
     assert not bad.ok and "Vulkan0" in bad.reason and bad.devices == ["ROCm0"]
     try:
         srv.start(m, o)
@@ -614,3 +613,46 @@ def test_fake_server_in_sandbox(store, bindir, tmp_path):
     finally:
         srv.stop()
     assert srv.poll() is State.STOPPED
+
+
+# ------------------------------------------------- no sandbox, no llama-server
+def test_no_bwrap_blocks_start(srv, store, bindir, stand_in_bwrap):
+    m = add_model(store, "my.gguf")
+    stand_in_bwrap("missing")
+    t = srv.self_test(opts(bindir), m)
+    assert not t.ok and "bwrap" in t.reason
+    with pytest.raises(ServerError, match="沙箱"):
+        srv.start(m, opts(bindir))
+    assert srv.proc is None
+
+
+def test_broken_sandbox_blocks_start(srv, store, bindir, stand_in_bwrap, tmp_path):
+    m = add_model(store, "my.gguf")
+    stand_in_bwrap("broken")
+    t = srv.self_test(opts(bindir), m)
+    assert not t.ok
+    assert "沙箱没能建起来" in t.reason and "uid map" in t.reason and "user namespace" in t.reason
+    # even if a caller skips the check, start() goes through bwrap, which
+    # fails, and nothing ever ran outside it
+    srv.start(m, opts(bindir))
+    assert srv.wait_ready(10) is State.EXITED
+    assert "沙箱没能建起来" in srv.exit_hint()
+    assert not any("fake llama-server" in l for l in srv.tail())
+
+
+def test_there_is_no_unsandboxed_option():
+    import dataclasses
+    assert "sandbox" not in {f.name for f in dataclasses.fields(LaunchOptions)}
+    assert not hasattr(sandbox, "clean_env")
+    assert {"sandbox_declined", "sandbox_off_accepted"}.isdisjoint(safelog.EVENTS)
+
+
+def test_crash_through_bwrap_is_named(srv):
+    # bwrap exits with 128 + the signal that killed llama-server
+    srv.proc = subprocess.Popen(["sh", "-c", "exit 139"])
+    srv.proc.wait()
+    assert srv.exit_hint() == "推理进程崩溃了（信号 SIGSEGV）。"
+    srv.proc = subprocess.Popen(["sh", "-c", "exit 2"])
+    srv.proc.wait()
+    assert srv.exit_hint() == "推理进程退出了（退出码 2）。"
+    srv.proc = None

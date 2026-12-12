@@ -346,14 +346,6 @@ class Prompter:
     def info(self, parent, title: str, text: str) -> None:
         ChoiceDialog(parent, title, text, [("ok", "好", "primary")]).exec_choice()
 
-    def sandbox_failed(self, parent, reason: str) -> bool:
-        """Asked every time the sandbox can't be used; never remembered."""
-        text = (f"{reason}\n\n不加沙箱的话，llama-server 可以联网，也能读你主目录里的文件，包括笔记。"
-                "这次不加沙箱启动吗？下次启动还会再问。")
-        return ChoiceDialog(parent, "沙箱没能用上", text,
-                            [("unsafe", "这次不加沙箱启动", "danger"),
-                             ("cancel", "不启动", "primary")]).exec_choice() == "unsafe"
-
     def confirm_download(self, parent, preset) -> bool:
         text = (f"约 {human_size(preset.size)}，从 Hugging Face 的 {preset.repo} 下载到本机的模型文件夹。"
                 "下载完会核对 SHA-256，不对就删掉。")
