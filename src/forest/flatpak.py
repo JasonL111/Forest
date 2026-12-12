@@ -10,7 +10,7 @@ Inside Flatpak a few things differ from a git checkout:
   there is no unsandboxed fallback in the package.
 * The XDG directories already point into ~/.var/app/<app id>/, so
   paths.py needs no change.  The socket directory moves to
-  $XDG_RUNTIME_DIR/app/<app id>/forest, because the sub-sandbox can only be
+  ~/.var/app/<app id>/.runtime, because the sub-sandbox can only be
   given paths that also exist outside the app's own sandbox.
 
 Detection reads /.flatpak-info, which Flatpak writes into every sandbox and
@@ -67,8 +67,10 @@ def app_dir() -> Path:
 
 
 def runtime_root() -> Path | None:
-    """$XDG_RUNTIME_DIR/app/<app id>/forest, or None without XDG_RUNTIME_DIR."""
+    """~/.var/app/<app id>/.runtime, or None without XDG_RUNTIME_DIR."""
     base = os.environ.get("XDG_RUNTIME_DIR", "")
     if not base or not os.path.isabs(base) or not inside():
         return None
-    return Path(base) / "app" / app_id() / "forest"
+    # The portal can bind a real path in the per-app directory. The outer
+    # sandbox's /run/user tree is a separate mount in the child.
+    return app_dir() / ".runtime"

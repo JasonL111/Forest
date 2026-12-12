@@ -1,5 +1,5 @@
 # Runs the whole test suite: on every push and pull request, and as the
-# first step of an AppImage build (appimage.yml calls this file).
+# test gate before both release builds (release.yml calls this file).
 #
 # The GUI tests run headless (Qt "offscreen"), and the sandbox tests use the
 # real bwrap.  A run where either would be skipped fails instead, so a green

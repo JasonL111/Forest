@@ -47,20 +47,43 @@ packaging/build.sh
 
 ### 用 GitHub Actions 发布
 
-每次推送和 PR 都会在 GitHub 上跑全部测试（`.github/workflows/ci.yml`，界面测试无窗口运行，沙箱测试用真的 bwrap；有测试被跳过就算失败）。改了 `packaging/` 的推送会顺便试打一次包，文件留在那次运行的 artifact 里。
+每次推送分支和提交 PR 都会跑完整测试。CI 使用真正的 bubblewrap，跳过任何测试都会失败。
+改动 `packaging/` 或 `flatpak/` 时会试打对应的包。也可以在 Actions 手动运行
+`appimage` 或 `flatpak`。产物保留 7 天。手动运行 `release` 会一起跑测试、打包和校验，不发布。
 
-发布一个版本：先把 `pyproject.toml` 里的 `version` 改好并合并进 main，然后在 main 上打 tag 推上去：
+AppImage 用包里的 Python、bubblewrap 和模型启动参数运行 `llama-server --version`，
+再模拟找不到 bubblewrap，确认不会启动进程。Flatpak 会安装刚生成的单文件包，在子沙箱里
+运行设备检查，并验证多给网络或设置目录时会拒绝运行。沙箱不可用时模型必须保持停止。
+这两项检查都无需下载模型，也不验证真机 GPU 推理速度。
+
+确认安全审查和版本准备工作完成后，从 main 推送与 `pyproject.toml` 一致的版本标签，例如
 
 ```sh
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-`.github/workflows/appimage.yml` 会先跑测试，再从源码打包（tag 和版本号对不上会直接停），记录构建来源证明，最后建一个 Release，挂上 AppImage、`.sha256` 和 `BUNDLE.json`。带 `-` 的 tag（比如 `v0.2.0-rc1`）标成预发布。下载的人可以这样核对：
+`.github/workflows/release.yml` 先检查版本，再跑测试，并行构建两种包，核对哈希后创建
+同一个 GitHub Release，包含 AppImage、Flatpak、各自的校验文件和 AppImage 的
+`BUNDLE.json`。带连字符的版本如 `v0.2.0-rc1` 标为预发布。发布流程不覆盖已有 Release。
+下载所需的包和对应的校验文件，在下载目录核对，例如
 
 ```sh
 sha256sum -c forest-0.1.0-x86_64.AppImage.sha256
-gh attestation verify forest-0.1.0-x86_64.AppImage --repo JasonL111/forest
+sha256sum -c forest-0.1.0-x86_64.flatpak.sha256
+```
+
+私有仓库的 Release 说明链接到 GitHub Actions 机器人签名的提交，标签为
+`proof/<版本标签>/<运行编号>-<尝试次数>`。检查 GitHub 上该提交的 Verified 标记、来源版本、
+运行链接和对应文件的 SHA-256。签名提交与发布源码的文件树相同，不改变 main。
+公开仓库用 GitHub 原生证明，可运行 `gh attestation verify 文件名 --repo JasonL111/Forest`。
+签名或证明失败会阻止发布。
+
+安装已核对的 Flatpak 包需要 Flathub 上的 KDE 运行时，详见 [Flatpak 说明](flatpak/README.md)。
+
+```sh
+flatpak install --user --bundle forest-0.1.0-x86_64.flatpak
+flatpak run --command=forest-check-sandbox io.github.jasonl111.Forest
 ```
 
 ### 在你本机验收 AppImage

@@ -57,7 +57,7 @@ def test_outside_flatpak(tmp_path, monkeypatch):
 def test_inside_flatpak(in_flatpak, tmp_path):
     assert flatpak.inside() and flatpak.app_id() == APP
     assert flatpak.app_dir() == in_flatpak
-    assert flatpak.runtime_root() == tmp_path / "run" / "app" / APP / "forest"
+    assert flatpak.runtime_root() == in_flatpak / ".runtime"
 
 
 @pytest.mark.parametrize("name", ["", "forest", "a.b", "../../x.y.z", "a.b.c;rm"])
