@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Offline desktop app for personal networking notes"
 requires-python = ">=3.13"
 # 依赖全部用 zypper 安装的系统包：python313-PyYAML（数据层），之后的阶段再加
-# python313-pyside6 和 python313-cryptography。
+# python313-pyside6 和 python313-cryptography（加密导出用）。
 dependencies = []
 
 [tool.pytest.ini_options]

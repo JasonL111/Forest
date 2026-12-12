@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from .. import reminders as reminders_mod
 from .. import settings as settings_mod
+from .. import vaultcrypt
 from ..search.filter import all_tags, filter_people
 from ..vault import ConflictError, Library, ReadOnlyError
 from ..vault.frontmatter import FrontmatterError
@@ -26,6 +27,9 @@ from . import theme
 from .editor import PersonEditor
 from .people import DETAIL_ROLE, STEM_ROLE, PersonDelegate, detail_line
 from .reminders_view import RemindersPage
+from .llm_control import ModelController
+from .model_page import ModelPage
+from .vault_dialogs import VaultPrompter
 
 ALL_TAGS = "全部标签"
 
@@ -39,8 +43,9 @@ def _label(text: str, name: str) -> QLabel:
 class NavRow(QPushButton):
     """A sidebar entry with a count on the right, like a smart list."""
 
-    def __init__(self, text: str, parent=None):
+    def __init__(self, text: str, parent=None, icon: str = "check"):
         super().__init__(parent)
+        self.icon = icon
         self.setObjectName("NavRow")
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -61,6 +66,9 @@ class NavRow(QPushButton):
 
     def set_count(self, n: int) -> None:
         self.badge.setText(str(n) if n else "")
+
+    def set_badge(self, text: str) -> None:
+        self.badge.setText(text)
 
     def _restyle(self, *_):
         on = self.isChecked()
@@ -83,7 +91,16 @@ class NavRow(QPushButton):
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         qp.setPen(pen)
         qp.setBrush(Qt.BrushStyle.NoBrush)
-        qp.drawPolyline([QPointF(6.5, 11.5), QPointF(9.8, 14.6), QPointF(15.5, 8.0)])
+        if self.icon == "spark":
+            # a four-pointed spark: the local model
+            qp.setPen(Qt.PenStyle.NoPen)
+            qp.setBrush(QColor(t.accent) if on else QColor("#ffffff"))
+            c, r, k = 11.0, 6.2, 1.5
+            qp.drawPolygon([QPointF(c, c - r), QPointF(c + k, c - k), QPointF(c + r, c),
+                            QPointF(c + k, c + k), QPointF(c, c + r), QPointF(c - k, c + k),
+                            QPointF(c - r, c), QPointF(c - k, c - k)])
+        else:
+            qp.drawPolyline([QPointF(6.5, 11.5), QPointF(9.8, 14.6), QPointF(15.5, 8.0)])
         qp.end()
         self.dot.setPixmap(pm)
 
@@ -96,6 +113,7 @@ class MainWindow(QMainWindow):
         self.settings = settings
         self.settings_path = settings_path
         self.prompter = prompter or Prompter()
+        self.vault_prompts = VaultPrompter()      # encrypted export / import dialogs
         self.today = today
         self.library: Library | None = None
         self.people: dict[str, Person] = {}
@@ -137,6 +155,12 @@ class MainWindow(QMainWindow):
         self.nav_reminders = NavRow("提醒")
         self.nav_reminders.setToolTip("该联系的人和答应过的事")
         self.nav_reminders.clicked.connect(lambda _=False: self.show_reminders())
+        self.models = ModelController(self.settings, self.prompter, lambda: self,
+                                      save_settings=self._save_settings)
+        self.nav_model = NavRow("本地模型", icon="spark")
+        self.nav_model.setToolTip("下载模型，启动或停止 llama-server")
+        self.nav_model.clicked.connect(lambda _=False: self.show_model())
+        self.models.status_changed.connect(self._on_model_status)
 
         left = QWidget()
         left.setObjectName("Sidebar")
@@ -152,6 +176,7 @@ class MainWindow(QMainWindow):
         head.addWidget(self.btn_add)
         ll.addLayout(head)
         ll.addWidget(self.nav_reminders)
+        ll.addWidget(self.nav_model)
         ll.addSpacing(2)
         ll.addWidget(self.search)
         ll.addWidget(self.tag_filter)
@@ -213,6 +238,8 @@ class MainWindow(QMainWindow):
         self.content.addWidget(self.empty)
         self.content.addWidget(self.editor)
         self.content.addWidget(self.reminders_page)
+        self.model_page = ModelPage(self.models)
+        self.content.addWidget(self.model_page)
         right = QWidget()
         right.setObjectName("Content")
         rl = QVBoxLayout(right)
@@ -256,6 +283,13 @@ class MainWindow(QMainWindow):
         self.act_open.triggered.connect(self.action_open_library)
         m.addAction(self.act_open)
         self.recent_menu = m.addMenu("最近的库")
+        m.addSeparator()
+        self.act_export = QAction("加密导出…", self)
+        self.act_export.triggered.connect(self.action_export)
+        m.addAction(self.act_export)
+        self.act_import = QAction("从加密文件导入…", self)
+        self.act_import.triggered.connect(self.action_import)
+        m.addAction(self.act_import)
         m.addSeparator()
         quit_ = QAction("退出", self)
         quit_.setShortcut(QKeySequence.StandardKey.Quit)
@@ -301,6 +335,7 @@ class MainWindow(QMainWindow):
         has_person = self.current is not None
         editable = has_person and self.current.read_only_reason is None
         self.act_new.setEnabled(has_lib)
+        self.act_export.setEnabled(has_lib)
         self.act_save.setEnabled(editable)
         self.act_reload.setEnabled(has_person)
         self.act_contact.setEnabled(editable)
@@ -323,7 +358,13 @@ class MainWindow(QMainWindow):
     def _update_content(self) -> None:
         if self.current is not None:
             self.nav_reminders.setChecked(False)
+            self.nav_model.setChecked(False)
             self.content.setCurrentWidget(self.editor)
+            return
+        self.nav_model.setChecked(self.view == "model")
+        if self.view == "model":
+            self.nav_reminders.setChecked(False)
+            self.content.setCurrentWidget(self.model_page)
             return
         showing = self.library is not None and self.view == "reminders" and self.reminders is not None
         self.nav_reminders.setChecked(showing)
@@ -700,9 +741,109 @@ class MainWindow(QMainWindow):
         self._save_settings()
         self.refresh_reminders()
 
+    # ---------------------------------------------------------------- model
+    def show_model(self) -> bool:
+        """Leave the open person (asking about unsaved edits) and show 本地模型."""
+        self.view = "model"
+        if self.current is not None:
+            self.list.setCurrentRow(-1)
+            if self.current is not None:
+                self.view = "reminders"
+                self._update_content()
+                return False
+        self._update_content()
+        return True
+
+    def _on_model_status(self, st) -> None:
+        short = {"ready": "就绪", "loading": "加载中", "verifying": "核对中", "checking": "检查中",
+                 "exited": "已退出"}
+        self.nav_model.set_badge(short.get(st.phase, ""))
+    # -------------------------------------------------- encrypted export
+    def action_export(self) -> bool:
+        """Pack _template.md and people/ into one encrypted file."""
+        if self.library is None:
+            return False
+        if not vaultcrypt.argon2id_available():
+            self.prompter.info(self, "没法加密", "这台机器上的 cryptography 没有 Argon2id，"
+                               "请更新 python313-cryptography 后再试。")
+            return False
+        if self.current is not None and self.editor.has_changes():
+            choice = self.vault_prompts.export_unsaved(self, self.current.name)
+            if choice == "cancel" or (choice == "save" and not self.save_current()):
+                return False
+        default = Path.home() / f"{self.library.root.name}-{self.today().isoformat()}{vaultcrypt.SUFFIX}"
+        r = self.vault_prompts.export(self, str(default))
+        if not r:
+            return False
+        target, passphrase = r
+        overwrite = False
+        if Path(target).exists():
+            if not self.vault_prompts.confirm_overwrite(self, target):
+                return False
+            overwrite = True
+        root = self.library.root
+        try:
+            result = self.vault_prompts.run_busy(
+                self, "正在加密…", "正在打包、加密并读回核对，大约一两秒。",
+                lambda: vaultcrypt.export_library(root, target, passphrase, overwrite=overwrite))
+        except FileExistsError:
+            self.prompter.info(self, "没有导出", "目标文件已经存在，没有替换。请换一个文件名。")
+            return False
+        except vaultcrypt.VaultError:
+            self.prompter.info(self, "没有导出", "加密导出失败，库里的文件没有变化。")
+            return False
+        except OSError:
+            self.prompter.info(self, "没有导出", "写不进保存位置。请检查 U 盘是否已挂载、有没有空间。")
+            return False
+        finally:
+            passphrase = r = None
+        self.vault_prompts.export_done(self, result)
+        return True
+
+    def action_import(self) -> bool:
+        """Unpack an encrypted export into a new, empty folder."""
+        if not vaultcrypt.argon2id_available():
+            self.prompter.info(self, "没法解密", "这台机器上的 cryptography 没有 Argon2id，"
+                               "请更新 python313-cryptography 后再试。")
+            return False
+        default = Path.home() / f"forest-restored-{self.today().isoformat()}"
+        r = self.vault_prompts.import_(self, str(default))
+        if not r:
+            return False
+        src, dest, passphrase = r
+        try:
+            result = self.vault_prompts.run_busy(
+                self, "正在解密…", "正在核对口令并解开文件，大约一秒。",
+                lambda: vaultcrypt.import_library(src, dest, passphrase))
+        except vaultcrypt.WrongPassphraseOrDamaged:
+            self.prompter.info(self, "解不开", "口令不对，或者文件被改动过、损坏了。没有写任何文件。")
+            return False
+        except vaultcrypt.NotAnExport:
+            self.prompter.info(self, "不是加密导出文件", "这个文件不是 forest 导出的加密文件。")
+            return False
+        except vaultcrypt.DestinationNotEmpty:
+            self.prompter.info(self, "没有导入", "目标文件夹已经有东西了。导入只会解到新的空文件夹，"
+                               "已有的文件一个都没动。")
+            return False
+        except vaultcrypt.UnsupportedExport:
+            self.prompter.info(self, "没有导入", "这个文件的格式版本或参数不受支持，可能来自更新版本的 forest。")
+            return False
+        except vaultcrypt.UnsafeArchive:
+            self.prompter.info(self, "没有导入", "文件里有导出时不会出现的内容，已拒绝，没有写任何文件。")
+            return False
+        except (vaultcrypt.VaultError, OSError):
+            self.prompter.info(self, "没有导入", "导入失败，没有留下任何文件。")
+            return False
+        finally:
+            passphrase = r = None
+        if self.vault_prompts.import_done(self, result):
+            self.open_library(result.root)
+        return True
+
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:
         if self._confirm_leave():
+            self.models.stop(wait=True)
             event.accept()
         else:
             event.ignore()

@@ -81,3 +81,13 @@ def test_fixed_today(monkeypatch):
     assert fixed_today() == dt.date(2027, 3, 5)
     monkeypatch.setenv("FOREST_TODAY", "tomorrow")
     assert fixed_today() is None
+
+
+def test_model_settings(tmp_path):
+    path = tmp_path / "settings.json"
+    s = settings.Settings(model="gemma-4-12b-it-Q4_K_M.gguf", backend="Vulkan0", ctx=4096, kv_q8=True)
+    settings.save(s, path)
+    assert settings.load(path) == s
+    path.write_text(json.dumps({"model": "../x.gguf", "backend": "CUDA0", "ctx": 100, "kv_q8": "yes",
+                                "server_path": "/tmp/evil"}))
+    assert settings.load(path) == settings.Settings()

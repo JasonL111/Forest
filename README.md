@@ -12,9 +12,9 @@
 | 1 | 数据层和测试：frontmatter 解析与写回、正文分节操作、原子保存、外部修改检测、检索、提醒 | 完成 |
 | 2 | 人物管理界面：库、人物列表、搜索和标签筛选、表单与正文编辑、快捷操作、保存冲突处理、启动脚本和菜单项 | 完成 |
 | 3 | 提醒视图：该联系了、很久没联系、还没联系过、答应过的事、日期写错的字段 | 完成 |
-| 4 | 推理进程和沙箱 | 未开始 |
+| 4 | 推理进程和沙箱：「本地模型」页，下载预设模型、信任自己的模型、在 bwrap 沙箱里启动和停止 llama-server | 完成 |
 | 5 | AI 助手 | 未开始 |
-| 6 | 加密导出 | 未开始 |
+| 6 | 加密导出和导入：整库打包，Argon2id + AES-256-GCM，导入只解到新的空文件夹 | 完成（和第 4 阶段并行开发） |
 
 ## 安装依赖
 
@@ -34,7 +34,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `164 passed`（第一阶段 112 个，之后的 52 个）；没装 PySide6 时是 `120 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `319 passed`（第一到第四阶段 258 个，第六阶段 61 个）；没装 PySide6 时是 `248 passed, 2 skipped`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。bwrap 建不起沙箱的机器上（比如云端容器），有 3 个沙箱测试会显示为 skipped。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -127,6 +127,121 @@ scripts/install-desktop.sh
 - `bin/forest` 设置了 `PYTHONDONTWRITEBYTECODE=1`，运行时不会在仓库里生成 `__pycache__`。
 - 不写日志，不联网。预览用 `QTextBrowser`，不带浏览器引擎。
 
+## 第四阶段：本地模型
+
+左边栏「提醒」下面多了「本地模型」。这一页管 llama-server：选模型、下载、启动、停止、看它是不是在沙箱里。这一阶段还不会把笔记交给模型，页面上唯一能问的是一句固定的「用一句话介绍你自己。」。
+
+先跑测试。装了 PySide6 时预期 `258 passed`。里面有一组测试真的用 bwrap 起沙箱（检查断网、看不到笔记和主目录、密钥文件只读），本机没有 bwrap 时这几项会跳过。
+
+### 用真模型试
+
+需要 `llamacpp` 包里的 `/usr/bin/llama-server`，路径不同时在页面最下面的「程序」里改。
+
+1. `bin/forest`，点「本地模型」。三个预设模型都显示「未下载」。
+2. 点 Gemma 4 12B QAT 的「下载」，确认后开始下载，约 6.7 GB，进度条和已下载的大小会动；可以点「取消」。下载完会核对大小和 SHA-256，不对就删掉。已经有这个文件的话，直接放进 `~/.local/share/forest/models/`，文件名不变。
+3. 选中它，点「启动」。依次显示「检查中」「核对 N%」「加载中」，然后是「就绪」，下面一行写着 `ROCm · 沙箱里`。左边栏「本地模型」右侧也显示「就绪」。
+4. 点「试一句」，回答会一个字一个字地出来。
+5. 点「停止」，几秒内回到「未启动」。关掉 forest 时也会先停掉 llama-server。
+
+要用 Vulkan 就在「后端」里换，显存不够加载失败时会提示把上下文调小或者打开「省显存」。
+
+### 运行中的安全检查
+
+模型「就绪」时，在另一个终端整段贴进去：
+
+```
+p=$(pgrep -x llama-server | head -1); echo "llama-server pid: $p"
+echo "--- 1. TCP/UDP 监听（应为空）"; ss -tulpn 2>/dev/null | grep -i llama
+echo "--- 2. 网络命名空间（两行应不同）"; readlink /proc/$p/ns/net /proc/self/ns/net
+echo "--- 3. 沙箱里挂了什么（不应出现 /home）"; awk '{print $5}' /proc/$p/mountinfo | sort -u | tr '\n' ' '; echo
+echo "--- 4. 环境变量（应只有 PATH HOME LANG）"; tr '\0' '\n' < /proc/$p/environ | cut -d= -f1 | tr '\n' ' '; echo
+echo "--- 5. socket 目录（应只有 llama.sock，没有密钥文件）"; ls -la "$XDG_RUNTIME_DIR/forest/run"
+echo "--- 6. 显存占用（MiB）"; for f in /sys/class/drm/card*/device/mem_info_vram_used; do echo "$f $(( $(cat $f) / 1048576 ))"; done
+```
+
+第 6 项和启动前比，涨了几 GB 说明模型确实在显卡上。
+
+### 篡改和崩溃
+
+篡改：放一个随便的文件，信任它，再改一个字节，启动应被拒绝。用完删掉：
+
+```
+head -c 1M /dev/urandom > ~/.local/share/forest/models/tamper-test.gguf
+```
+
+在页面上点它的「信任…」→「信任」，然后：
+
+```
+printf x >> ~/.local/share/forest/models/tamper-test.gguf
+```
+
+选中它点「启动」，应显示「模型文件和记录的不一致，没有加载」。最后 `rm ~/.local/share/forest/models/tamper-test.gguf`。
+
+崩溃：模型「就绪」时执行下面这段。页面应变成「已退出」，提示「推理进程崩溃了（信号 SIGSEGV）」，按钮变成「重新启动」。最后一行看 systemd-coredump 有没有存下 llama-server 的内存转储，结果请告诉我（设计说明里的问题 Q12）：
+
+```
+kill -SEGV $(pgrep -x llama-server); sleep 3; coredumpctl list --since -2min --no-pager 2>&1 | tail -3
+```
+
+### 沙箱用不了时
+
+沙箱检查不过（没有 bwrap，或者沙箱里看不到选的后端）时，每次启动都会弹窗问「这次不加沙箱启动」还是「不启动」，默认是不启动，没有「记住」。选了不加沙箱时，页面上会一直显示黄色提示，直到停止。可以把「后端」换成这台机器没有的那个，看看这个对话框。
+
+### 这一阶段的安全细节
+
+- llama-server 的参数由一个函数生成，再按白名单逐项检查；`--sleep-idle-seconds`、`--slot-save-path`、RPC、`-hf` 系列、`-ngl`、`--port` 等都生成不出来。固定带 `--no-webui`、`-np 1`、`--no-slots`、`--cache-ram 0`、`-rea off`，后端用 `--device` 明确指定。
+- 沙箱：`--unshare-all --unshare-net --unshare-user --disable-userns --cap-drop ALL --clearenv --die-with-parent`。只读挂 `/usr`、模型文件和几处 `/sys`，显卡只有 `/dev/dri` 和 `/dev/kfd`，可写的只有 socket 目录。笔记目录和主目录都不挂。
+- 每次启动生成新密钥，经管道传进沙箱，变成 `/run/secrets/api-key`（只读），不落盘。没有沙箱时从 `/dev/fd/N` 读。
+- 每次启动前完整算一遍模型的 SHA-256。预设模型的值写在程序里；自己的模型第一次「信任」时记下（`~/.local/share/forest/model-hashes.json`，0600），可以贴官方的值比对。
+- 下载只在你点「下载」时发生，只下三个预设文件，只跟随到 `huggingface.co` 和 `us.aws.cdn.hf.co` 的跳转，不用系统代理设置。这是 forest 里唯一联网的代码（`src/forest/llm/download.py`），测试会扫源码确认。
+- llama-server 的输出只在内存里留最后 200 行，用来解释它为什么退出，不写文件。`~/.local/state/forest/forest.log`（0600）只记事件名和后端、退出码这类短值，记录函数会拒绝其他内容。
+
+## 第六阶段：加密导出和导入
+
+日常使用时库仍然是明文 md 文件，靠 LUKS 保护。要把库拷到 U 盘随身带时，用「库 → 加密导出…」打包成一个 `.forest` 文件；在别处用「库 → 从加密文件导入…」解开。
+
+- **导出什么**：只有 `_template.md` 和 `people/` 里的文件。`ai/`（里面有旧的 `llama.key`）和 `tools/` 不导出；隐藏文件（比如编辑器的 `.swp`）和软链接也不导出，导出完成时会告诉你跳过了几个。
+- **怎么加密**：口令（至少 12 个字符，中文也算）经 Argon2id 派生密钥（256 MiB 内存、3 轮、4 线程，一次大约 0.3 秒），再用 AES-256-GCM 加密整个包。两者都来自 `cryptography`，没有自己实现的算法。文件头里只有格式版本、KDF 参数、salt 和 nonce，没有人名、文件名或人数；文件头也在认证范围内，改一个字节就解不开。
+- **忘了口令就打不开**，没有找回办法。口令请另外记好，不要和导出文件放在一起。
+- **导出不改库里的任何文件**。默认不覆盖已有的同名文件，要覆盖会先问你。写完会读回来解密一遍，确认能用这个口令解开。导出文件权限 0600；写法不依赖硬链接和 chmod，FAT/exFAT 格式的 U 盘也能用。
+- **导入只解到一个新的空文件夹**，变成一个新的库，不会覆盖、也不会合并进任何已有的库。先在同级目录的隐藏临时文件夹里解开，全部写完才改名到位；目标文件夹在这期间被放进了东西，改名会失败，什么都不动。口令不对或文件被改动过时，什么文件都不写。包里的每一项都先检查：只允许 `_template.md` 和 `people/...`，只允许普通文件和目录，拒绝绝对路径、`..`、链接、设备文件和重复项。
+- 有没保存的修改时，导出前会问你先保存、不保存直接导出（导出磁盘上的版本），还是取消。
+- 口令只在对话框里，对话框关闭时清空；不写日志、不写设置，命令行版也只从终端读（不回显），不接受命令行参数或环境变量。Python 没法保证内存里的字符串被立即抹掉，这一点靠第二阶段已经关掉的核心转储和 ptrace 兜底。
+
+### 先确认本机的 cryptography 支持 Argon2id
+
+```
+python3 -c "from cryptography.hazmat.primitives.kdf.argon2 import Argon2id as A; import os; A(salt=os.urandom(16), length=32, iterations=3, lanes=4, memory_cost=262144).derive(b'x'*12); print('Argon2id OK')"
+```
+
+预期输出 `Argon2id OK`。不用装别的包：`python313-cryptography` 50.0.1 链接系统的 OpenSSL 3，Argon2id 在 OpenSSL 3.2 以后就有。如果报 `UnsupportedAlgorithm`，先 `sudo zypper dup` 更新 `libopenssl3` 和 `python313-cryptography`，界面里也会提示「没法加密」，不会悄悄换算法。
+
+### 在界面里试
+
+```
+rm -rf /tmp/forest-demo /tmp/forest-restored /tmp/demo.forest
+cp -r tests/fixtures/library /tmp/forest-demo
+bin/forest /tmp/forest-demo
+```
+
+1. 「库 → 加密导出…」：保存到改成 `/tmp/demo.forest`，口令输 11 个字符，提示「还差 1 个」，点「导出」被拒。输够 12 个、两次一致后导出，约一秒后显示「已导出 4 人」。
+2. 再导出一次到同一个文件名：先问你要不要替换。
+3. 「库 → 从加密文件导入…」：选 `/tmp/demo.forest`，解到 `/tmp/forest-demo`（已有的库），点导入，提示「这个文件夹已经有东西了」，不让继续。改成 `/tmp/forest-restored`，口令故意输错，提示「解不开」，`/tmp/forest-restored` 不会出现。输对口令，显示「已导入 4 人」，点「打开这个库」，左边是同样的 4 个人。
+4. 对比：`diff -r /tmp/forest-demo/people /tmp/forest-restored/people && diff /tmp/forest-demo/_template.md /tmp/forest-restored/_template.md` 没有输出；`ls /tmp/forest-restored` 只有 `_template.md` 和 `people`，没有 `ai` 和 `tools`。
+5. 篡改测试：`printf '\x00' | dd of=/tmp/demo.forest bs=1 seek=1000 conv=notrunc`，再导入到一个新文件夹，提示「解不开」。
+
+### 命令行版（同一套代码，方便在没有界面的机器上用）
+
+```
+PYTHONPATH=src python3 -B -m forest.vaultcrypt export /tmp/forest-demo /tmp/demo2.forest
+PYTHONPATH=src python3 -B -m forest.vaultcrypt check /tmp/demo2.forest
+PYTHONPATH=src python3 -B -m forest.vaultcrypt import /tmp/demo2.forest /tmp/forest-restored2
+```
+
+口令都从终端读，不回显。预期依次看到 `已导出：4 人，共 5 个文件 …`、`口令正确，文件完好：4 人，共 5 个文件。`、`已导入：4 人，共 5 个文件 …`。口令不对时退出码 1，口令太短或两次不一致时退出码 2。`check` 只在内存里解密，不写任何文件。
+
+试完删掉：`rm -rf /tmp/forest-demo /tmp/forest-restored /tmp/forest-restored2 /tmp/demo.forest /tmp/demo2.forest`。
+
 ## 数据层的行为
 
 - **只改你动过的那一行。** frontmatter 按行保存原文；改一个字段只重新生成那一行，行尾注释、字段顺序、未知字段、空行和注释行都原样保留。新字段加在 frontmatter 末尾。
@@ -149,9 +264,10 @@ scripts/          install-desktop.sh
 data/             菜单项模板和图标
 src/forest/
 ├── __main__.py   入口（先关闭核心转储，再启动界面）
-├── gui/          main_window.py  editor.py  dialogs.py  widgets.py  preview.py
+├── gui/          main_window.py  editor.py  dialogs.py  vault_dialogs.py  widgets.py  preview.py
 ├── vault/        frontmatter.py  body.py  person.py  library.py  naming.py  check.py
 ├── search/       tokenize.py  retrieve.py  filter.py  stopwords_*.txt
+├── vaultcrypt.py 加密导出和导入（gui/vault_dialogs.py 是它的对话框）
 ├── settings.py   paths.py  harden.py
 └── reminders.py
 tests/            pytest 测试和虚构的测试库
@@ -160,7 +276,8 @@ docs/DESIGN.md    设计说明
 
 ## 已知限制
 
-- 还没有提醒视图、AI 助手和加密导出（第 3 到第 6 阶段）。
+- 还没有 AI 助手（第 5 阶段）。
+- 加密导出是整库一次性加密，没有增量备份，也不能只导出部分人物；导入不会和已有的库合并，要合并请自己用文件管理器挪文件。
 - 多行写法的字段只读；如果想在界面里编辑，需要先手动改成单行 `[a, b]`。
 - 保存前的比对和 rename 之间有极短的时间窗，期间若有别的程序写入同一文件，可能被覆盖。界面会监视文件并在窗口切回来时再检查一次，能发现的外部修改都会提示。
 - 文件名不能在界面里改；要改名请在文件管理器里改，应用会自动刷新列表。

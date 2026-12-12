@@ -1,0 +1,392 @@
+"""The 本地模型 page: pick and download a model, start and stop llama-server,
+and see whether it is sandboxed.
+
+All the work happens in ``ModelController``; this page only shows its state
+and forwards clicks.  Nothing from the notes is ever sent from here: the
+only question this page can ask the model is a fixed test sentence.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
+    QPushButton, QRadioButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+)
+
+from ..llm.presets import BACKENDS
+from .dialogs import human_size
+from .editor import _Card, _centered, _label, _Segmented
+from .llm_control import TEST_PROMPT, ModelController, Status
+from .widgets import Switch
+
+PHASE_TONE = {"idle": "neutral", "checking": "soon", "verifying": "soon", "loading": "soon",
+              "ready": "ready", "stopping": "soon", "exited": "overdue", "failed": "overdue"}
+BACKEND_LABELS = {"ROCm0": "ROCm", "Vulkan0": "Vulkan"}
+
+
+def _button(text: str, primary: bool = False, flat: bool = False) -> QPushButton:
+    b = QPushButton(text)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    if primary:
+        b.setProperty("primary", True)
+    if flat:
+        b.setProperty("flat", True)
+    return b
+
+
+class _ModelRow(QFrame):
+    def __init__(self, page: "ModelPage", name: str):
+        super().__init__()
+        self.setObjectName("ModelRow")
+        self.name = name
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 2, 0, 2)
+        h.setSpacing(12)
+        self.radio = QRadioButton()
+        self.radio.setCursor(Qt.CursorShape.PointingHandCursor)
+        v = QVBoxLayout()
+        v.setSpacing(1)
+        self.title = _label("", "ReminderTitle")
+        self.detail = _label("", "ReminderDetail")
+        self.detail.setWordWrap(True)
+        v.addWidget(self.title)
+        v.addWidget(self.detail)
+        self.bar = QProgressBar()
+        self.bar.setObjectName("ThinProgress")
+        self.bar.setTextVisible(False)
+        self.bar.setFixedWidth(120)
+        self.bar.setRange(0, 1000)
+        self.action = _button("")
+        h.addWidget(self.radio, 0, Qt.AlignmentFlag.AlignVCenter)
+        h.addLayout(v, 1)
+        h.addWidget(self.bar, 0, Qt.AlignmentFlag.AlignVCenter)
+        h.addWidget(self.action, 0, Qt.AlignmentFlag.AlignVCenter)
+
+
+class ModelPage(QWidget):
+    def __init__(self, ctl: ModelController, parent=None):
+        super().__init__(parent)
+        self.ctl = ctl
+        self.rows: dict[str, _ModelRow] = {}
+
+        self.title = _label("本地模型", "Display")
+        self.subtitle = _label("llama-server 只在这台电脑上运行：关在沙箱里，不联网，"
+                               "只通过一个本机的 socket 和 forest 说话。", "Subtitle")
+        self.subtitle.setWordWrap(True)
+        head = QWidget()
+        hl = QVBoxLayout(head)
+        hl.setContentsMargins(4, 28, 0, 12)
+        hl.setSpacing(2)
+        hl.addWidget(self.title)
+        hl.addWidget(self.subtitle)
+
+        # ---- status
+        self.pill = _label("", "Pill")
+        self.state = _label("", "StatusTitle")
+        self.model_label = _label("", "ReminderDetail")
+        self.verify_bar = QProgressBar()
+        self.verify_bar.setObjectName("ThinProgress")
+        self.verify_bar.setTextVisible(False)
+        self.verify_bar.setRange(0, 100)
+        self.btn_start = _button("启动", primary=True)
+        self.btn_stop = _button("停止")
+        self.btn_start.clicked.connect(self._start_clicked)
+        self.btn_stop.clicked.connect(lambda: self.ctl.stop())
+        top = QWidget()
+        th = QHBoxLayout(top)
+        th.setContentsMargins(0, 6, 0, 6)
+        th.setSpacing(12)
+        sv = QVBoxLayout()
+        sv.setSpacing(2)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        line.addWidget(self.state)
+        line.addWidget(self.pill)
+        line.addStretch(1)
+        sv.addLayout(line)
+        sv.addWidget(self.model_label)
+        th.addLayout(sv, 1)
+        th.addWidget(self.btn_stop, 0, Qt.AlignmentFlag.AlignVCenter)
+        th.addWidget(self.btn_start, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.hint = _label("", "Hint")
+        self.hint.setWordWrap(True)
+        self.status_card = _Card()
+        self.status_card.add_row(None, top)
+        self.status_card.lay.addWidget(self.verify_bar)
+        self.verify_bar.setContentsMargins(18, 0, 18, 0)
+        self.hint_row = QWidget()
+        hr = QHBoxLayout(self.hint_row)
+        hr.setContentsMargins(18, 0, 18, 8)
+        hr.addWidget(self.hint)
+        self.status_card.lay.addWidget(self.hint_row)
+
+        self.banner = QFrame()
+        self.banner.setObjectName("Banner")
+        bl = QHBoxLayout(self.banner)
+        bl.setContentsMargins(0, 0, 0, 0)
+        self.banner_text = QLabel("这次没有加沙箱：llama-server 可以联网，也能读你主目录里的文件。"
+                                  "停止后再启动，会重新检查沙箱。")
+        self.banner_text.setWordWrap(True)
+        bl.addWidget(self.banner_text)
+
+        # ---- test sentence
+        self.btn_test = _button("试一句", flat=True)
+        self.btn_test.clicked.connect(self._test_clicked)
+        self.test_q = _label(f"问：{TEST_PROMPT}", "ReminderDetail")
+        self.test_a = _label("", "ReminderTitle")
+        self.test_a.setWordWrap(True)
+        tw = QWidget()
+        tv = QVBoxLayout(tw)
+        tv.setContentsMargins(0, 6, 0, 6)
+        tv.setSpacing(3)
+        tl = QHBoxLayout()
+        tl.addWidget(self.test_q, 1)
+        tl.addWidget(self.btn_test)
+        tv.addLayout(tl)
+        tv.addWidget(self.test_a)
+        self.test_card = _Card()
+        self.test_card.add_row(None, tw)
+
+        # ---- models
+        self.models_card = _Card()
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.folder = _label("", "Hint")
+        self.folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        # ---- options
+        self.backend = _Segmented([BACKEND_LABELS[b] for b in BACKENDS])
+        self.backend.setFixedWidth(200)
+        self.backend.group.idClicked.connect(lambda i: self.ctl.set_option(backend=BACKENDS[i]))
+        self.ctx = QSpinBox()
+        self.ctx.setRange(0, 131072)
+        self.ctx.setSingleStep(1024)
+        self.ctx.setSpecialValueText("按模型默认")
+        self.ctx.setSuffix(" token")
+        self.ctx.setFixedWidth(160)
+        self.ctx.valueChanged.connect(self._ctx_changed)
+        self.kv = Switch()
+        self.kv.toggled.connect(lambda on: self.ctl.set_option(kv_q8=on))
+        kv_row = QWidget()
+        kh = QHBoxLayout(kv_row)
+        kh.setContentsMargins(0, 4, 0, 4)
+        kh.setSpacing(10)
+        kh.addWidget(self.kv)
+        kh.addWidget(_label("KV 缓存用 q8_0，省显存，回答质量略有下降", "ReminderDetail"), 1)
+        self.server_path = QLineEdit()
+        self.server_path.editingFinished.connect(self._path_changed)
+        self.options_card = _Card()
+        self.options_card.add_row("后端", _left(self.backend))
+        self.options_card.add_row("上下文", _left(self.ctx))
+        self.options_card.add_row("省显存", kv_row)
+        self.options_card.add_row("程序", self.server_path)
+        self.options_hint = _label("改动在下次启动时生效。沙箱一直开着，用不了时每次都会先问你。", "Hint")
+
+        col = QWidget()
+        cl = QVBoxLayout(col)
+        cl.setContentsMargins(0, 0, 0, 28)
+        cl.setSpacing(8)
+        cl.addWidget(self.status_card)
+        cl.addWidget(self.banner)
+        cl.addWidget(self.test_card)
+        cl.addSpacing(10)
+        cl.addWidget(_section("模型"))
+        cl.addWidget(self.models_card)
+        cl.addWidget(_indent(self.folder))
+        cl.addSpacing(10)
+        cl.addWidget(_section("运行方式"))
+        cl.addWidget(self.options_card)
+        cl.addWidget(_indent(self.options_hint))
+        holder = QWidget()
+        hv = QVBoxLayout(holder)
+        hv.setContentsMargins(0, 0, 0, 0)
+        hv.setSpacing(0)
+        hv.addWidget(_centered(head))
+        hv.addWidget(_centered(col))
+        hv.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(holder)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(scroll)
+
+        ctl.status_changed.connect(self.show_status)
+        ctl.models_changed.connect(self.refresh_models)
+        ctl.download_progress.connect(self._on_download_progress)
+        ctl.download_finished.connect(self._on_download_finished)
+        ctl.trust_finished.connect(self._on_trust_finished)
+        ctl.test_piece.connect(lambda p: self.test_a.setText(self.test_a.text() + p))
+        ctl.test_finished.connect(self._on_test_finished)
+        self.load_options()
+        self.refresh_models()
+        self.show_status(ctl.status)
+
+    # ---------------------------------------------------------------- state
+    def show_status(self, st: Status) -> None:
+        self.state.setText(st.text)
+        names = {"idle": "未启动", "checking": "检查中", "verifying": f"核对 {max(st.progress, 0)}%",
+                 "loading": "加载中", "ready": "就绪", "stopping": "停止中", "exited": "已退出",
+                 "failed": "没启动"}
+        self.pill.setText(names.get(st.phase, ""))
+        self.pill.setProperty("tone", PHASE_TONE.get(st.phase, "neutral"))
+        self.pill.style().unpolish(self.pill)
+        self.pill.style().polish(self.pill)
+        m = self.ctl.current_model()
+        where = "沙箱里" if st.sandboxed else "没有沙箱"
+        detail = m.label
+        if self.ctl.running() or st.phase == "stopping":
+            detail += f" · {BACKEND_LABELS.get(self.ctl.server.backend, self.ctl.server.backend)} · {where}"
+        self.model_label.setText(detail)
+        self.verify_bar.setVisible(st.phase == "verifying")
+        self.verify_bar.setValue(max(st.progress, 0))
+        self.hint.setText(st.hint)
+        self.hint_row.setVisible(bool(st.hint))
+        busy = self.ctl.busy()
+        running = self.ctl.running()
+        self.btn_start.setText("重新启动" if st.phase == "exited" else "启动")
+        self.btn_start.setEnabled(not busy and not running)
+        self.btn_stop.setEnabled(running or st.phase in ("checking", "verifying"))
+        self.btn_stop.setText("取消" if st.phase == "verifying" else "停止")
+        self.banner.setVisible(running and not st.sandboxed)
+        self.btn_test.setEnabled(st.phase == "ready")
+        for row in self.rows.values():
+            row.radio.setEnabled(not busy and not running)
+
+    def load_options(self) -> None:
+        s = self.ctl.settings
+        self.backend.buttons[BACKENDS.index(s.backend) if s.backend in BACKENDS else 0].setChecked(True)
+        self.ctx.blockSignals(True)
+        self.ctx.setValue(s.ctx)
+        self.ctx.blockSignals(False)
+        self.kv.blockSignals(True)
+        self.kv.setChecked(s.kv_q8)
+        self.kv.blockSignals(False)
+        self.server_path.setText(s.server_path)
+
+    def refresh_models(self) -> None:
+        # rebuild the card's rows
+        _clear_layout(self.models_card.lay)
+        self.models_card._rows = 0
+        for b in self.group.buttons():
+            self.group.removeButton(b)
+        self.rows.clear()
+        current = self.ctl.current_model().name
+        for m in self.ctl.store.list():
+            row = _ModelRow(self, m.name)
+            row.title.setText(m.label)
+            parts = []
+            if m.preset:
+                parts.append(m.preset.note)
+                parts.append(human_size(m.preset.size))
+            elif m.size is not None:
+                parts.append(human_size(m.size))
+            if self.ctl.downloading(m.name):
+                parts.append("正在下载")
+            elif not m.present:
+                parts.append("未下载")
+            elif m.expected is None:
+                parts.append("还没记录哈希")
+            else:
+                parts.append("已下载")
+            row.detail.setText(" · ".join(parts))
+            row.radio.setChecked(m.name == current)
+            row.radio.toggled.connect(lambda on, n=m.name: on and self.ctl.choose(n))
+            self.group.addButton(row.radio)
+            row.bar.setVisible(self.ctl.downloading(m.name))
+            if self.ctl.downloading(m.name):
+                row.action.setText("取消")
+                row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.cancel_download(n))
+            elif m.preset and not m.present:
+                row.action.setText("下载")
+                row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.download(n))
+            elif not m.preset and m.expected is None:
+                row.action.setText("信任…")
+                row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.trust(n))
+            else:
+                row.action.setVisible(False)
+            self.rows[m.name] = row
+            self.models_card.add_row(None, row, inset=18 + 28)
+        self.folder.setText(f"模型文件夹：{self.ctl.store.dir}　自己的 .gguf 文件放进去就会出现在这里。")
+        self.show_status(self.ctl.status)
+
+    # --------------------------------------------------------------- events
+    def _start_clicked(self) -> None:
+        if self.ctl.status.phase == "exited":
+            self.ctl.restart()
+        else:
+            self.ctl.start()
+
+    def _test_clicked(self) -> None:
+        self.test_a.setText("")
+        self.btn_test.setEnabled(False)
+        self.ctl.test_line()
+
+    def _on_test_finished(self, err: str) -> None:
+        if err:
+            self.test_a.setText(err)
+        self.btn_test.setEnabled(self.ctl.status.phase == "ready")
+
+    def _ctx_changed(self, v: int) -> None:
+        if v and v < 1024:
+            v = 1024
+        self.ctl.set_option(ctx=v)
+
+    def _path_changed(self) -> None:
+        p = self.server_path.text().strip()
+        if p.startswith("/") and p.endswith("llama-server"):
+            self.ctl.set_option(server_path=p)
+        else:
+            self.server_path.setText(self.ctl.settings.server_path)
+
+    def _on_download_progress(self, name: str, done: int, total: int) -> None:
+        row = self.rows.get(name)
+        if row:
+            row.bar.setValue(int(done * 1000 / max(total, 1)))
+            p = row.detail.text().split(" · 正在下载")[0]
+            row.detail.setText(f"{p} · 正在下载 {human_size(done)} / {human_size(total)}")
+
+    def _on_download_finished(self, name: str, err: str) -> None:
+        if err and err != "已取消":
+            self.ctl.prompter.info(self, "下载没有完成", err)
+
+    def _on_trust_finished(self, name: str, err: str) -> None:
+        if err:
+            self.ctl.prompter.info(self, "没有记录", err)
+
+
+def _section(text: str) -> QWidget:
+    return _indent(_label(text, "CardTitle"))
+
+
+def _indent(w: QWidget) -> QWidget:
+    holder = QWidget()
+    h = QHBoxLayout(holder)
+    h.setContentsMargins(18, 0, 18, 0)
+    h.addWidget(w)
+    return holder
+
+
+def _left(w: QWidget) -> QWidget:
+    holder = QWidget()
+    h = QHBoxLayout(holder)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.addWidget(w)
+    h.addStretch(1)
+    return holder
+
+
+def _clear_layout(lay) -> None:
+    while lay.count():
+        item = lay.takeAt(0)
+        w = item.widget()
+        if w is not None:
+            w.hide()
+            w.setParent(None)
+            w.deleteLater()
+        elif item.layout() is not None:
+            _clear_layout(item.layout())
+            item.layout().deleteLater()
