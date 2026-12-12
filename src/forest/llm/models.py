@@ -1,0 +1,154 @@
+"""Model files on disk and their SHA-256 values.
+
+Presets have pinned hashes.  A model file you copy into the models folder
+yourself is trusted on first use: its hash is recorded when you confirm it
+(or you type the official value), and every later start re-checks the whole
+file against that record (spec 4.4, decision 8).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from .. import paths
+from ..vault.library import atomic_create, atomic_replace
+from .presets import PRESETS, Preset, by_filename
+
+HASH_FILE = "model-hashes.json"
+CHUNK = 4 * 1024 * 1024
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+class HashMismatch(RuntimeError):
+    def __init__(self, expected: str, actual: str):
+        super().__init__("模型文件的 SHA-256 和记录的不一致，拒绝加载")
+        self.expected = expected
+        self.actual = actual
+
+
+class UnknownModel(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class ModelFile:
+    name: str               # file name in the models folder
+    path: Path
+    preset: Preset | None
+    expected: str | None    # pinned or recorded SHA-256, None = not trusted yet
+    size: int | None        # None when the file is missing
+
+    @property
+    def present(self) -> bool:
+        return self.size is not None
+
+    @property
+    def label(self) -> str:
+        return self.preset.label if self.preset else self.name
+
+
+def is_sha256(s: str) -> bool:
+    return bool(_HEX64.match(s.strip().lower()))
+
+
+def sha256_file(path: Path, progress: Callable[[int, int], None] | None = None,
+                cancelled: Callable[[], bool] | None = None) -> str:
+    h = hashlib.sha256()
+    total = path.stat().st_size
+    done = 0
+    with open(path, "rb") as f:
+        while True:
+            if cancelled and cancelled():
+                raise InterruptedError
+            b = f.read(CHUNK)
+            if not b:
+                break
+            h.update(b)
+            done += len(b)
+            if progress:
+                progress(done, total)
+    return h.hexdigest()
+
+
+class ModelStore:
+    def __init__(self, models_dir: Path | None = None, hash_file: Path | None = None):
+        self.dir = models_dir or paths.models_dir()
+        self.hash_file = hash_file or (paths.data_dir() / HASH_FILE)
+
+    # ------------------------------------------------------- recorded hashes
+    def recorded(self) -> dict[str, str]:
+        try:
+            raw = json.loads(self.hash_file.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError, OSError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {k: v for k, v in raw.items()
+                if isinstance(k, str) and isinstance(v, str) and is_sha256(v)}
+
+    def record(self, name: str, digest: str) -> None:
+        if by_filename(name):
+            raise ValueError("预设模型的哈希写在程序里，不能改")
+        if not is_sha256(digest) or "/" in name or name.startswith("."):
+            raise ValueError("哈希要是 64 位十六进制")
+        data = self.recorded()
+        data[name] = digest.strip().lower()
+        blob = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode()
+        self.hash_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self.hash_file.exists():
+            atomic_replace(self.hash_file, blob, 0o600)
+        else:
+            atomic_create(self.hash_file, blob, 0o600)
+
+    def forget(self, name: str) -> None:
+        data = self.recorded()
+        if data.pop(name, None) is not None:
+            atomic_replace(self.hash_file, (json.dumps(data, indent=2, sort_keys=True) + "\n").encode(), 0o600)
+
+    # ----------------------------------------------------------------- files
+    def _file(self, name: str, recorded: dict[str, str]) -> ModelFile:
+        path = self.dir / name
+        preset = by_filename(name)
+        try:
+            st = path.lstat()
+            size = st.st_size if os.path.isfile(path) and not path.is_symlink() else None
+        except OSError:
+            size = None
+        expected = preset.sha256 if preset else recorded.get(name)
+        return ModelFile(name, path, preset, expected, size)
+
+    def list(self) -> list[ModelFile]:
+        """Presets first (present or not), then other .gguf files in the folder."""
+        rec = self.recorded()
+        out = [self._file(p.filename, rec) for p in PRESETS]
+        try:
+            others = sorted(e.name for e in os.scandir(self.dir)
+                            if e.name.endswith(".gguf") and not by_filename(e.name)
+                            and e.is_file(follow_symlinks=False))
+        except OSError:
+            others = []
+        out += [self._file(n, rec) for n in others]
+        return out
+
+    def get(self, name: str) -> ModelFile:
+        if "/" in name or name.startswith("."):
+            raise UnknownModel(name)
+        return self._file(name, self.recorded())
+
+    def verify(self, m: ModelFile, progress=None, cancelled=None) -> None:
+        """Hash the whole file; raise unless it matches the pinned/recorded value."""
+        if not m.present:
+            raise UnknownModel("模型文件不存在")
+        if m.expected is None:
+            raise UnknownModel("这个模型文件还没有记录哈希")
+        if m.preset and m.size != m.preset.size:
+            raise HashMismatch(m.expected, f"大小不对：{m.size} 字节")
+        actual = sha256_file(m.path, progress, cancelled)
+        if actual != m.expected:
+            raise HashMismatch(m.expected, actual)

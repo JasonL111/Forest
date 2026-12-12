@@ -12,7 +12,7 @@
 | 1 | 数据层和测试：frontmatter 解析与写回、正文分节操作、原子保存、外部修改检测、检索、提醒 | 完成 |
 | 2 | 人物管理界面：库、人物列表、搜索和标签筛选、表单与正文编辑、快捷操作、保存冲突处理、启动脚本和菜单项 | 完成 |
 | 3 | 提醒视图：该联系了、很久没联系、还没联系过、答应过的事、日期写错的字段 | 完成 |
-| 4 | 推理进程和沙箱 | 未开始 |
+| 4 | 推理进程和沙箱：「本地模型」页，下载预设模型、信任自己的模型、在 bwrap 沙箱里启动和停止 llama-server | 完成 |
 | 5 | AI 助手 | 未开始 |
 | 6 | 加密导出 | 未开始 |
 
@@ -34,7 +34,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `164 passed`（第一阶段 112 个，之后的 52 个）；没装 PySide6 时是 `120 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `258 passed`（第一阶段 112 个，之后的 146 个）；没装 PySide6 时是 `206 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -126,6 +126,75 @@ scripts/install-desktop.sh
 - 设置只有 `~/.config/forest/settings.json` 一个文件（权限 0600），里面只有库路径、最近打开的库和提醒天数，没有人名、文件名或正文。
 - `bin/forest` 设置了 `PYTHONDONTWRITEBYTECODE=1`，运行时不会在仓库里生成 `__pycache__`。
 - 不写日志，不联网。预览用 `QTextBrowser`，不带浏览器引擎。
+
+## 第四阶段：本地模型
+
+左边栏「提醒」下面多了「本地模型」。这一页管 llama-server：选模型、下载、启动、停止、看它是不是在沙箱里。这一阶段还不会把笔记交给模型，页面上唯一能问的是一句固定的「用一句话介绍你自己。」。
+
+先跑测试。装了 PySide6 时预期 `258 passed`。里面有一组测试真的用 bwrap 起沙箱（检查断网、看不到笔记和主目录、密钥文件只读），本机没有 bwrap 时这几项会跳过。
+
+### 用真模型试
+
+需要 `llamacpp` 包里的 `/usr/bin/llama-server`，路径不同时在页面最下面的「程序」里改。
+
+1. `bin/forest`，点「本地模型」。三个预设模型都显示「未下载」。
+2. 点 Gemma 4 12B QAT 的「下载」，确认后开始下载，约 6.7 GB，进度条和已下载的大小会动；可以点「取消」。下载完会核对大小和 SHA-256，不对就删掉。已经有这个文件的话，直接放进 `~/.local/share/forest/models/`，文件名不变。
+3. 选中它，点「启动」。依次显示「检查中」「核对 N%」「加载中」，然后是「就绪」，下面一行写着 `ROCm · 沙箱里`。左边栏「本地模型」右侧也显示「就绪」。
+4. 点「试一句」，回答会一个字一个字地出来。
+5. 点「停止」，几秒内回到「未启动」。关掉 forest 时也会先停掉 llama-server。
+
+要用 Vulkan 就在「后端」里换，显存不够加载失败时会提示把上下文调小或者打开「省显存」。
+
+### 运行中的安全检查
+
+模型「就绪」时，在另一个终端整段贴进去：
+
+```
+p=$(pgrep -x llama-server | head -1); echo "llama-server pid: $p"
+echo "--- 1. TCP/UDP 监听（应为空）"; ss -tulpn 2>/dev/null | grep -i llama
+echo "--- 2. 网络命名空间（两行应不同）"; readlink /proc/$p/ns/net /proc/self/ns/net
+echo "--- 3. 沙箱里挂了什么（不应出现 /home）"; awk '{print $5}' /proc/$p/mountinfo | sort -u | tr '\n' ' '; echo
+echo "--- 4. 环境变量（应只有 PATH HOME LANG）"; tr '\0' '\n' < /proc/$p/environ | cut -d= -f1 | tr '\n' ' '; echo
+echo "--- 5. socket 目录（应只有 llama.sock，没有密钥文件）"; ls -la "$XDG_RUNTIME_DIR/forest/run"
+echo "--- 6. 显存占用（MiB）"; for f in /sys/class/drm/card*/device/mem_info_vram_used; do echo "$f $(( $(cat $f) / 1048576 ))"; done
+```
+
+第 6 项和启动前比，涨了几 GB 说明模型确实在显卡上。
+
+### 篡改和崩溃
+
+篡改：放一个随便的文件，信任它，再改一个字节，启动应被拒绝。用完删掉：
+
+```
+head -c 1M /dev/urandom > ~/.local/share/forest/models/tamper-test.gguf
+```
+
+在页面上点它的「信任…」→「信任」，然后：
+
+```
+printf x >> ~/.local/share/forest/models/tamper-test.gguf
+```
+
+选中它点「启动」，应显示「模型文件和记录的不一致，没有加载」。最后 `rm ~/.local/share/forest/models/tamper-test.gguf`。
+
+崩溃：模型「就绪」时执行下面这段。页面应变成「已退出」，提示「推理进程崩溃了（信号 SIGSEGV）」，按钮变成「重新启动」。最后一行看 systemd-coredump 有没有存下 llama-server 的内存转储，结果请告诉我（设计说明里的问题 Q12）：
+
+```
+kill -SEGV $(pgrep -x llama-server); sleep 3; coredumpctl list --since -2min --no-pager 2>&1 | tail -3
+```
+
+### 沙箱用不了时
+
+沙箱检查不过（没有 bwrap，或者沙箱里看不到选的后端）时，每次启动都会弹窗问「这次不加沙箱启动」还是「不启动」，默认是不启动，没有「记住」。选了不加沙箱时，页面上会一直显示黄色提示，直到停止。可以把「后端」换成这台机器没有的那个，看看这个对话框。
+
+### 这一阶段的安全细节
+
+- llama-server 的参数由一个函数生成，再按白名单逐项检查；`--sleep-idle-seconds`、`--slot-save-path`、RPC、`-hf` 系列、`-ngl`、`--port` 等都生成不出来。固定带 `--no-webui`、`-np 1`、`--no-slots`、`--cache-ram 0`、`-rea off`，后端用 `--device` 明确指定。
+- 沙箱：`--unshare-all --unshare-net --unshare-user --disable-userns --cap-drop ALL --clearenv --die-with-parent`。只读挂 `/usr`、模型文件和几处 `/sys`，显卡只有 `/dev/dri` 和 `/dev/kfd`，可写的只有 socket 目录。笔记目录和主目录都不挂。
+- 每次启动生成新密钥，经管道传进沙箱，变成 `/run/secrets/api-key`（只读），不落盘。没有沙箱时从 `/dev/fd/N` 读。
+- 每次启动前完整算一遍模型的 SHA-256。预设模型的值写在程序里；自己的模型第一次「信任」时记下（`~/.local/share/forest/model-hashes.json`，0600），可以贴官方的值比对。
+- 下载只在你点「下载」时发生，只下三个预设文件，只跟随到 `huggingface.co` 和 `us.aws.cdn.hf.co` 的跳转，不用系统代理设置。这是 forest 里唯一联网的代码（`src/forest/llm/download.py`），测试会扫源码确认。
+- llama-server 的输出只在内存里留最后 200 行，用来解释它为什么退出，不写文件。`~/.local/state/forest/forest.log`（0600）只记事件名和后端、退出码这类短值，记录函数会拒绝其他内容。
 
 ## 数据层的行为
 
