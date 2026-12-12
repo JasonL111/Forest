@@ -792,6 +792,38 @@ def test_download_needs_confirmation(win, app, model_env, monkeypatch):
     assert wait_for(app, lambda: "已下载" in page.rows[first].detail.text())
 
 
+def test_download_progress_for_big_files(win, app, model_env, monkeypatch):
+    # Real model files are over 2 GiB; the byte counts must not wrap around on
+    # the way to the progress bar (that flooded OverflowError on a real machine).
+    import threading
+    import forest.gui.llm_control as lc
+    from forest.gui.model_page import permille
+    ctl, _ = model_env
+    go = threading.Event()
+
+    def fake_download(preset, models_dir, progress=None, cancelled=None):
+        assert preset.size > 2**31
+        progress(675282944, preset.size)
+        go.wait(10)
+        progress(preset.size, preset.size)
+        (models_dir / preset.filename).write_bytes(b"x")
+        return models_dir / preset.filename
+    monkeypatch.setattr(lc.download, "download", fake_download)
+    win.show_model()
+    page = win.model_page
+    first = next(n for n in page.rows if ctl.store.get(n).preset)
+    size = ctl.store.get(first).preset.size
+    win.prompter.queue("confirm_download", True)
+    page.rows[first].action.click()
+    want = 675282944 * 1000 // size
+    assert wait_for(app, lambda: page.rows[first].bar.value() == want)
+    assert page.rows[first].bar.maximum() == 1000
+    assert "正在下载 675 MB / 6.7 GB" in page.rows[first].detail.text()
+    go.set()
+    assert wait_for(app, lambda: not ctl.downloading(first))
+    assert permille(5, 0) is None and permille(-1, 10) == 0 and permille(20, 10) == 1000
+
+
 def test_model_options_saved(win, app):
     win.show_model()
     page = win.model_page

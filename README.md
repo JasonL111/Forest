@@ -34,7 +34,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `341 passed`（第一到第四阶段 258 个，第五阶段 22 个，第六阶段 61 个）；没装 PySide6 时是 `260 passed, 2 skipped`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。bwrap 建不起沙箱的机器上（比如云端容器），有 3 个沙箱测试会显示为 skipped。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `345 passed`（第一到第四阶段 262 个，第五阶段 22 个，第六阶段 61 个）；没装 PySide6 时是 `263 passed, 2 skipped`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。bwrap 建不起沙箱的机器上（比如云端容器），有 3 个沙箱测试会显示为 skipped。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 

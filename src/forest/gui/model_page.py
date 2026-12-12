@@ -344,10 +344,20 @@ class ModelPage(QWidget):
 
     def _on_download_progress(self, name: str, done: int, total: int) -> None:
         row = self.rows.get(name)
-        if row:
-            row.bar.setValue(int(done * 1000 / max(total, 1)))
-            p = row.detail.text().split(" · 正在下载")[0]
-            row.detail.setText(f"{p} · 正在下载 {human_size(done)} / {human_size(total)}")
+        if not row:
+            return
+        if total <= 0:                       # the server or caller gave no size
+            m = self.ctl.store.get(name)
+            total = m.preset.size if m and m.preset else 0
+        value = permille(done, total)
+        if value is None:
+            row.bar.setRange(0, 0)           # size unknown: busy bar
+        else:
+            row.bar.setRange(0, 1000)
+            row.bar.setValue(value)
+        p = row.detail.text().split(" · 正在下载")[0]
+        of = f" / {human_size(total)}" if total > 0 else ""
+        row.detail.setText(f"{p} · 正在下载 {human_size(max(done, 0))}{of}")
 
     def _on_download_finished(self, name: str, err: str) -> None:
         if err and err != "已取消":
@@ -356,6 +366,13 @@ class ModelPage(QWidget):
     def _on_trust_finished(self, name: str, err: str) -> None:
         if err:
             self.ctl.prompter.info(self, "没有记录", err)
+
+
+def permille(done: int, total: int) -> int | None:
+    """Download progress as 0..1000 for the bar, or None when the size is unknown."""
+    if total <= 0:
+        return None
+    return max(0, min(1000, done * 1000 // total))
 
 
 def _section(text: str) -> QWidget:

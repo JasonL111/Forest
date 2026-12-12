@@ -3,7 +3,9 @@
 It runs only when you click 下载, only for the three preset files, and only
 follows redirects to Hugging Face's own hosts.  The file is written to
 ``<name>.part``, checked against the pinned size and SHA-256, and only then
-renamed into place.  Anything unexpected deletes the partial file.
+renamed into place.  Any failure, expected or not, deletes the partial file.
+The size always comes from the pinned value, so a server that sends no
+Content-Length still gets a real progress bar.
 """
 
 from __future__ import annotations
@@ -82,7 +84,10 @@ def download(preset: Preset, models_dir: Path,
                     h.update(b)
                     out.write(b)
                     if progress:
-                        progress(done, preset.size)
+                        try:
+                            progress(done, preset.size)
+                        except Exception:
+                            progress = None      # a broken progress display never stops the download
                 out.flush()
                 os.fsync(out.fileno())
         if done != preset.size:
@@ -97,3 +102,6 @@ def download(preset: Preset, models_dir: Path,
     except (urllib.error.URLError, OSError, TimeoutError) as e:
         part.unlink(missing_ok=True)
         raise DownloadError(f"下载失败（{type(e).__name__}）") from None
+    except BaseException:
+        part.unlink(missing_ok=True)             # nothing unexpected leaves a partial file
+        raise
