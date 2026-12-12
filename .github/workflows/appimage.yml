@@ -86,7 +86,7 @@ jobs:
           QT_QPA_PLATFORM=offscreen python/bin/python3.13 -I -c "import PySide6.QtWidgets, yaml, cryptography, forest; print('imports ok')"
           # the bundled llama-server starts inside the bundled bwrap
           libexec/bwrap --unshare-all --unshare-user --die-with-parent \
-            --ro-bind /usr /usr --symlink usr/lib64 /lib64 --symlink usr/lib /lib \
+            --ro-bind /usr /usr --symlink usr/lib64 /lib64 --symlink usr/lib /lib --proc /proc --dev /dev \
             --ro-bind "$PWD/llama" /llama -- /llama/llama-server --version
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
