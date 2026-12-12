@@ -19,7 +19,7 @@ _SAFE_VALUE = re.compile(r"^[A-Za-z0-9_.:+-]{0,64}$")
 EVENTS = frozenset({
     "app_start", "app_exit",
     "model_download_start", "model_download_done", "model_download_failed",
-    "model_verify_ok", "model_verify_failed", "model_trusted",
+    "model_verify_ok", "model_verify_failed", "model_trusted", "model_deleted",
     "sandbox_check_failed", "sandbox_declined", "sandbox_off_accepted",
     "server_start", "server_ready", "server_stop", "server_exit",
     "assistant_request", "assistant_done", "assistant_stopped", "assistant_error",

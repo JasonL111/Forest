@@ -34,7 +34,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `374 passed`（第一到第四阶段 264 个，第五阶段 22 个，第六阶段 61 个，卸载和输出语言 27 个）；没装 PySide6 时是 `288 passed, 2 skipped`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。bwrap 建不起沙箱的机器上（比如云端容器），有 3 个沙箱测试会显示为 skipped。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `378 passed`（第一到第四阶段 264 个，第五阶段 22 个，第六阶段 61 个，卸载、单独删模型和输出语言 31 个）；没装 PySide6 时是 `290 passed, 2 skipped`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。bwrap 建不起沙箱的机器上（比如云端容器），有 3 个沙箱测试会显示为 skipped。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -144,6 +144,12 @@ scripts/install-desktop.sh
 5. 点「停止」，几秒内回到「未启动」。关掉 forest 时也会先停掉 llama-server。
 
 要用 Vulkan 就在「后端」里换，显存不够加载失败时会提示把上下文调小或者打开「省显存」。
+
+### 单独删一个模型
+
+模型最占地方，所以每个已经下载（或者你自己放进去）的模型右边都有红色的「删除」。点了先弹确认，写着文件名和能腾出多少空间；正在运行的就是这个模型时，会说明要先停掉它，确认后先停再删。删完预设模型那一行回到「未下载」，可以再下；你自己放的 `.gguf` 连同记下的哈希一起去掉，以后同名的新文件要重新「信任」。只删模型文件夹里那一个普通文件：链接、文件夹、带斜杠或以点开头的名字一律不删，也不会跟着链接去删别处的文件。日志里只记一行 `model_deleted`，写明是哪个预设，自己放的只写 `custom`，不记文件名。
+
+试的时候可以先在模型文件夹里放一个假的：`truncate -s 1G ~/.local/share/forest/models/test-model.gguf`，打开「设置 › 本地模型…」，点它的「删除」，确认后这个文件没了，别的模型都还在。
 
 ### 运行中的安全检查
 

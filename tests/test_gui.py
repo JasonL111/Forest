@@ -80,6 +80,10 @@ class FakePrompter:
         self.asked.append(("confirm_download", preset.key))
         return self._next("confirm_download", False)
 
+    def delete_model(self, parent, label, name, size, running):
+        self.asked.append(("delete_model", name, size, running))
+        return self._next("delete_model", False)
+
     def trust_model(self, parent, name, size):
         self.asked.append(("trust_model", name, size))
         return self._next("trust_model")
@@ -839,6 +843,50 @@ def test_trust_custom_model(win, app, model_env):
     page.rows["new.gguf"].action.click()
     assert wait_for(app, lambda: ctl.store.get("new.gguf").expected is not None)
     assert wait_for(app, lambda: "已下载" in page.rows["new.gguf"].detail.text())
+
+
+def test_delete_model_from_its_row(win, app, model_env):
+    ctl, add = model_env
+    add("mine.gguf")
+    add("other.gguf")
+    preset = ctl.store.list()[0].name
+    (ctl.store.dir / preset).write_bytes(b"pretend preset")
+    ctl.models_changed.emit()
+    win.show_model()
+    page = win.model_page
+    assert not page.rows[ctl.store.list()[1].name].delete.isVisibleTo(page)   # not downloaded: no button
+    row = page.rows["mine.gguf"]
+    assert row.delete.isVisibleTo(page) and row.delete.text() == "删除"
+    row.delete.click()                                   # the dialog answers no
+    assert win.prompter.asked[-1] == ("delete_model", "mine.gguf", 12, False)
+    assert (ctl.store.dir / "mine.gguf").exists()
+    win.prompter.queue("delete_model", True)
+    page.rows["mine.gguf"].delete.click()
+    assert not (ctl.store.dir / "mine.gguf").exists() and (ctl.store.dir / "other.gguf").exists()
+    assert "mine.gguf" not in page.rows and "mine.gguf" not in ctl.store.recorded()
+    win.prompter.queue("delete_model", True)
+    page.rows[preset].delete.click()
+    assert "未下载" in page.rows[preset].detail.text() and page.rows[preset].action.text() == "下载"
+    log = (Path(os.environ["XDG_STATE_HOME"]) / "forest" / "forest.log").read_text()
+    assert log.count("model_deleted") == 2
+
+
+def test_delete_running_model_stops_it_first(win, app, model_env):
+    ctl, add = model_env
+    add("mine.gguf")
+    ctl.choose("mine.gguf")
+    ctl.settings.backend = "Vulkan0"          # skip the real sandbox: the check fails, we accept
+    win.prompter.queue("sandbox_failed", True)
+    win.show_model()
+    page = win.model_page
+    page.btn_start.click()
+    assert wait_for(app, lambda: ctl.status.phase == "ready")
+    win.prompter.queue("delete_model", True)
+    page.rows["mine.gguf"].delete.click()
+    assert win.prompter.asked[-1] == ("delete_model", "mine.gguf", 12, True)
+    assert ctl.status.phase == "idle" and ctl.server.returncode is not None
+    assert not (ctl.store.dir / "mine.gguf").exists()
+    assert ctl.settings.model == ""
 
 
 def test_download_needs_confirmation(win, app, model_env, monkeypatch):

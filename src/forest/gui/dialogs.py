@@ -364,5 +364,16 @@ class Prompter:
         dlg = TrustDialog(parent, name, size)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
+    def delete_model(self, parent, label: str, name: str, size: int, running: bool) -> bool:
+        if label != name:
+            text = f"会从模型文件夹里删掉 {name}，腾出 {human_size(size)}。以后要用，再点「下载」就行。"
+        else:
+            text = (f"会从模型文件夹里删掉你放进去的这个文件，腾出 {human_size(size)}，"
+                    "记录的哈希也一起去掉。文件直接删除，不进回收站。")
+        if running:
+            text += "\n\n这个模型正在运行，会先把它停掉。"
+        return ChoiceDialog(parent, f"删除 {label}？", text,
+                            [("cancel", "取消", ""), ("delete", "删除", "danger")]).exec_choice() == "delete"
+
     def uninstall(self, parent, items, keep: list[tuple[str, str]]) -> bool:
         return UninstallDialog(parent, items, keep).exec() == QDialog.DialogCode.Accepted

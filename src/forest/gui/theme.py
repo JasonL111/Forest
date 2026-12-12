@@ -372,6 +372,7 @@ QPushButton[pill="true"] {{ border-radius: 15px; padding: 6px 16px; }}
 QPushButton[danger="true"] {{ color: {t.danger}; }}
 QPushButton[flat="true"] {{ background: transparent; border: none; color: {t.accent}; }}
 QPushButton[flat="true"]:hover {{ background: {t.field}; }}
+QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
 
 /* segmented control */
 #Segmented {{ background: {t.field if not t.dark else "#1f1f21"}; border-radius: 9px; }}
