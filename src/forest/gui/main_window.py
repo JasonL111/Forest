@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 
 from .. import reminders as reminders_mod
 from .. import settings as settings_mod
-from .. import uninstall
+from .. import bundle, uninstall
 from .. import vaultcrypt
 from ..search.filter import all_tags, filter_people
 from ..vault import ConflictError, Library, ReadOnlyError
@@ -121,6 +121,7 @@ class MainWindow(QMainWindow):
         self.view = "reminders"           # what to show when nobody is selected
         self.reminders: reminders_mod.Reminders | None = None
         self._reminders_day: dt.date | None = None
+        self.appimage: Path | None = bundle.appimage()   # the AppImage file, when run from one
 
         self.setWindowTitle("forest")
         self.resize(1200, 800)
@@ -326,6 +327,12 @@ class MainWindow(QMainWindow):
         self.act_reminder_settings = QAction("提醒设置…", self)
         self.act_reminder_settings.triggered.connect(self.action_reminder_settings)
         s.addAction(self.act_reminder_settings)
+        # Only in the AppImage: an optional menu entry pointing at its file.
+        self.act_menu_entry = QAction("添加到应用菜单", self)
+        self.act_menu_entry.triggered.connect(self.action_add_to_menu)
+        s.addAction(self.act_menu_entry)
+        s.aboutToShow.connect(self._update_menu_entry_action)
+        self._update_menu_entry_action()
         s.addSeparator()
         self.act_uninstall = QAction("卸载 forest…", self)
         self.act_uninstall.triggered.connect(self.action_uninstall)
@@ -808,6 +815,31 @@ class MainWindow(QMainWindow):
         if r:
             self.editor.record_contact(*r)
             self.notify("已记在往来记录里，检查后保存。")
+    # ------------------------------------------------------ menu entry
+    def _update_menu_entry_action(self) -> None:
+        image = self.appimage
+        self.act_menu_entry.setVisible(image is not None)
+        here = image is not None and bundle.menu_state(image) == "this"
+        self.act_menu_entry.setText("已在应用菜单里" if here else "添加到应用菜单")
+        self.act_menu_entry.setEnabled(not here)
+
+    def action_add_to_menu(self) -> bool:
+        """Optional: a menu entry and icon that start this AppImage file."""
+        image = self.appimage
+        if image is None:
+            return False
+        try:
+            bundle.add_to_menu(image)
+        except OSError as e:
+            self.prompter.info(self, "没能添加到应用菜单", str(e) or type(e).__name__)
+            return False
+        self._update_menu_entry_action()
+        self.prompter.info(self, "已添加到应用菜单",
+                           f"在应用菜单的「办公」里能找到 forest，它启动的是 {image}。"
+                           "以后把这个文件挪了位置或换了新版本，再点一次「添加到应用菜单」就行。"
+                           "「卸载 forest…」会把菜单项一起删掉。")
+        return True
+
     # ------------------------------------------------------------ uninstall
     def action_uninstall(self) -> bool:
         """设置 › 卸载 forest…: list what forest put here, remove it after 卸载, quit."""
@@ -821,9 +853,12 @@ class MainWindow(QMainWindow):
             self.prompter.info(self, "没有要删的", "没有找到 forest 在这台电脑上放的东西。")
             return False
         libs = sorted({str(p) for p, why in uninstall.protected(libraries) if why == "笔记库"})
-        keep = [("笔记库", "\n".join(libs) or "（还没打开过）"),
-                ("程序", f"{uninstall.REPO}\n不需要的话，退出后自己删掉这个文件夹"),
-                ("软件包", "用 zypper 装的 PySide6、llama.cpp 等，要卸的话用 zypper 自己卸")]
+        keep = [("笔记库", "\n".join(libs) or "（还没打开过）")]
+        if self.appimage is not None:
+            keep += [("程序文件", f"{self.appimage}\n这是 forest 的 AppImage，退出后自己删掉它，forest 就完全没了")]
+        elif not uninstall.running_bundle():
+            keep += [("程序", f"{uninstall.REPO}\n不需要的话，退出后自己删掉这个文件夹"),
+                     ("软件包", "用 zypper 装的 PySide6、llama.cpp 等，要卸的话用 zypper 自己卸")]
         if not self.prompter.uninstall(self, items, keep):
             return False
         # Stop everything that could write into those folders first.
@@ -839,6 +874,11 @@ class MainWindow(QMainWindow):
         if failed:
             lines = "\n".join(f"{it.path}（{err}）" for it, err in failed)
             self.prompter.info(self, "有几项没删掉", f"下面这些没能删除，可以退出后自己删：\n{lines}")
+        elif self.appimage is not None:
+            self.prompter.info(self, "已卸载", "forest 放的东西都删掉了，笔记库没有动。"
+                               f"最后一步：退出后删掉 AppImage 文件 {self.appimage}。")
+        elif uninstall.running_bundle():
+            self.prompter.info(self, "已卸载", "forest 放的东西都删掉了。笔记库没有动。")
         else:
             self.prompter.info(self, "已卸载", "forest 放的东西都删掉了。笔记库没有动。"
                                f"程序文件夹 {uninstall.REPO} 还在，不需要的话自己删掉。")

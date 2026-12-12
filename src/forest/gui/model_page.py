@@ -1,5 +1,5 @@
 """The 本地模型 page (设置 › 本地模型… in the menu bar): pick and download a model, start and stop llama-server,
-and see whether it is sandboxed.
+and see that it runs in the sandbox.
 
 All the work happens in ``ModelController``; this page only shows its state
 and forwards clicks.  Nothing from the notes is ever sent from here: the
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QPushButton, QRadioButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
+from .. import bundle
 from ..llm.presets import BACKENDS
 from .dialogs import human_size
 from .editor import _Card, _centered, _label, _Segmented
@@ -127,15 +128,6 @@ class ModelPage(QWidget):
         hr.addWidget(self.hint)
         self.status_card.lay.addWidget(self.hint_row)
 
-        self.banner = QFrame()
-        self.banner.setObjectName("Banner")
-        bl = QHBoxLayout(self.banner)
-        bl.setContentsMargins(0, 0, 0, 0)
-        self.banner_text = QLabel("这次没有加沙箱：llama-server 可以联网，也能读你主目录里的文件。"
-                                  "停止后再启动，会重新检查沙箱。")
-        self.banner_text.setWordWrap(True)
-        bl.addWidget(self.banner_text)
-
         # ---- test sentence
         self.btn_test = _button("试一句", flat=True)
         self.btn_test.clicked.connect(self._test_clicked)
@@ -164,7 +156,7 @@ class ModelPage(QWidget):
         # ---- options
         self.backend = _Segmented([BACKEND_LABELS[b] for b in BACKENDS])
         self.backend.setFixedWidth(200)
-        self.backend.group.idClicked.connect(lambda i: self.ctl.set_option(backend=BACKENDS[i]))
+        self.backend.group.idClicked.connect(self._backend_clicked)
         self.ctx = QSpinBox()
         self.ctx.setRange(0, 131072)
         self.ctx.setSingleStep(1024)
@@ -181,20 +173,40 @@ class ModelPage(QWidget):
         kh.addWidget(self.kv)
         kh.addWidget(_label("KV 缓存用 q8_0，省显存，回答质量略有下降", "ReminderDetail"), 1)
         self.server_path = QLineEdit()
+        self.server_path.setPlaceholderText("/usr/bin/llama-server")
         self.server_path.editingFinished.connect(self._path_changed)
+        # All-in-one bundle: its own llama-server (Vulkan), or one given by path
+        # (for example the system's ROCm build from the llamacpp package).
+        self.server_kind = _Segmented(["内置", "指定路径"])
+        self.server_kind.setFixedWidth(200)
+        self.server_kind.group.idClicked.connect(self._server_kind_clicked)
+        self.server_note = _label("", "ReminderDetail")
+        self.server_note.setWordWrap(True)
+        server_box = QWidget()
+        sb = QVBoxLayout(server_box)
+        sb.setContentsMargins(0, 4, 0, 4)
+        sb.setSpacing(8)
+        sb.addWidget(self.server_path)
+        sb.addWidget(self.server_note)
+        bundled = self.ctl.is_bundle()
+        self.server_kind.setVisible(bundled)
+        self.server_note.setVisible(bundled)
         self.options_card = _Card()
         self.options_card.add_row("后端", _left(self.backend))
         self.options_card.add_row("上下文", _left(self.ctx))
         self.options_card.add_row("省显存", kv_row)
-        self.options_card.add_row("程序", self.server_path)
-        self.options_hint = _label("改动在下次启动时生效。沙箱一直开着，用不了时每次都会先问你。", "Hint")
+        if bundled:          # 程序: 内置 | 指定路径, then the path and a note under it
+            self.options_card.add_row("程序", _left(self.server_kind))
+            self.options_card.add_row("", server_box)
+        else:
+            self.options_card.add_row("程序", server_box)
+        self.options_hint = _label("改动在下次启动时生效。模型只在沙箱里运行，沙箱建不起来就不启动。", "Hint")
 
         col = QWidget()
         cl = QVBoxLayout(col)
         cl.setContentsMargins(0, 0, 0, 28)
         cl.setSpacing(8)
         cl.addWidget(self.status_card)
-        cl.addWidget(self.banner)
         cl.addWidget(self.test_card)
         cl.addSpacing(10)
         cl.addWidget(_section("模型"))
@@ -242,10 +254,9 @@ class ModelPage(QWidget):
         self.pill.style().unpolish(self.pill)
         self.pill.style().polish(self.pill)
         m = self.ctl.current_model()
-        where = "沙箱里" if st.sandboxed else "没有沙箱"
         detail = m.label
         if self.ctl.running() or st.phase == "stopping":
-            detail += f" · {BACKEND_LABELS.get(self.ctl.server.backend, self.ctl.server.backend)} · {where}"
+            detail += f" · {BACKEND_LABELS.get(self.ctl.server.backend, self.ctl.server.backend)} · 沙箱里"
         self.model_label.setText(detail)
         self.verify_bar.setVisible(st.phase == "verifying")
         self.verify_bar.setValue(max(st.progress, 0))
@@ -257,21 +268,37 @@ class ModelPage(QWidget):
         self.btn_start.setEnabled(not busy and not running)
         self.btn_stop.setEnabled(running or st.phase in ("checking", "verifying"))
         self.btn_stop.setText("取消" if st.phase == "verifying" else "停止")
-        self.banner.setVisible(running and not st.sandboxed)
         self.btn_test.setEnabled(st.phase == "ready")
         for row in self.rows.values():
             row.radio.setEnabled(not busy and not running)
 
     def load_options(self) -> None:
         s = self.ctl.settings
-        self.backend.buttons[BACKENDS.index(s.backend) if s.backend in BACKENDS else 0].setChecked(True)
+        choice = self.ctl.server_choice()
+        backend = self.ctl.effective_backend()
+        self.backend.buttons[BACKENDS.index(backend) if backend in BACKENDS else 0].setChecked(True)
+        for b, button in zip(BACKENDS, self.backend.buttons):
+            button.setEnabled(not choice.builtin or b in bundle.BUILTIN_BACKENDS)
         self.ctx.blockSignals(True)
         self.ctx.setValue(s.ctx)
         self.ctx.blockSignals(False)
         self.kv.blockSignals(True)
         self.kv.setChecked(s.kv_q8)
         self.kv.blockSignals(False)
-        self.server_path.setText(s.server_path)
+        self.server_path.setText("" if s.server_path == bundle.BUILTIN else s.server_path)
+        if self.ctl.is_bundle():
+            by_path = s.server_path != bundle.BUILTIN
+            self.server_kind.buttons[1 if by_path else 0].setChecked(True)
+            self.server_path.setVisible(by_path)
+            if choice.builtin and s.server_path != bundle.BUILTIN:
+                note = (f"{s.server_path} 不存在，先用内置的。内置的 llama-server 只有 Vulkan；"
+                        "要用 ROCm，装上系统的 llamacpp 后选「指定路径」。")
+            elif choice.builtin:
+                note = ("用 forest 自带的 llama-server，只有 Vulkan。要用 ROCm，装上系统的 llamacpp "
+                        "（sudo zypper install llamacpp）后选「指定路径」，填 /usr/bin/llama-server。")
+            else:
+                note = "用这个路径上的 llama-server，后端 ROCm 和 Vulkan 都能选（看它支持哪个）。"
+            self.server_note.setText(note)
 
     def refresh_models(self) -> None:
         # rebuild the card's rows
@@ -348,9 +375,22 @@ class ModelPage(QWidget):
     def _path_changed(self) -> None:
         p = self.server_path.text().strip()
         if p.startswith("/") and p.endswith("llama-server"):
-            self.ctl.set_option(server_path=p)
+            if p != self.ctl.settings.server_path:
+                self.ctl.set_option(server_path=p)
+                self.load_options()
         else:
-            self.server_path.setText(self.ctl.settings.server_path)
+            cur = self.ctl.settings.server_path
+            self.server_path.setText("" if cur == bundle.BUILTIN else cur)
+
+    def _server_kind_clicked(self, i: int) -> None:
+        if i == 0:
+            self.ctl.set_option(server_path=bundle.BUILTIN)
+        else:
+            self.ctl.set_option(server_path="/usr/bin/llama-server")
+        self.load_options()
+
+    def _backend_clicked(self, i: int) -> None:
+        self.ctl.set_option(backend=BACKENDS[i])
 
     def _on_download_progress(self, name: str, done: int, total: int) -> None:
         row = self.rows.get(name)

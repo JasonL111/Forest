@@ -68,10 +68,6 @@ class FakePrompter:
         self.asked.append(("contact", today) if not occasion else ("contact", today, occasion))
         return self._next("contact")
 
-    def sandbox_failed(self, parent, reason):
-        self.asked.append(("sandbox_failed", reason))
-        return self._next("sandbox_failed", False)
-
     def uninstall(self, parent, items, keep):
         self.asked.append(("uninstall", [it.label for it in items], keep))
         return self._next("uninstall", False)
@@ -108,6 +104,7 @@ class FakePrompter:
 
     def info(self, parent, title, text):
         self.asked.append(("info", title))
+        self.info_text = text
 
     def kinds(self):
         return [a[0] for a in self.asked]
@@ -641,7 +638,7 @@ def wait_for(app, cond, timeout=20.0):
 
 
 @pytest.fixture()
-def model_env(win, tmp_path):
+def model_env(win, tmp_path, stand_in_bwrap):
     """A fake llama-server and one trusted custom model."""
     bindir = tmp_path / "bin"
     bindir.mkdir()
@@ -678,7 +675,8 @@ def test_model_lives_in_settings_menu(win, app):
     menus = {a.text(): a.menu() for a in win.menuBar().actions()}
     assert list(menus) == ["库", "人物", "查看", "设置"]
     items = [a.text() for a in menus["设置"].actions() if not a.isSeparator()]
-    assert items == ["本地模型…", "提醒设置…", "卸载 forest…"]
+    assert items == ["本地模型…", "提醒设置…", "添加到应用菜单", "卸载 forest…"]
+    assert not win.act_menu_entry.isVisible()       # only in the AppImage
     assert win.act_model.shortcut().toString() == "Ctrl+,"
     win.act_model.trigger()
     assert win.content.currentWidget() is win.model_page
@@ -742,6 +740,32 @@ def test_uninstall_from_settings_menu(win, app, lib, tmp_path, monkeypatch):
     assert not win.settings_path.exists()
 
 
+def test_appimage_menu_entry_and_uninstall(win, app, lib, tmp_path, monkeypatch):
+    """Run from an AppImage: adding to the menu is optional, uninstall takes
+    the entry away again and says to delete the AppImage file itself."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    image = tmp_path / "Apps" / "forest-0.1.0-x86_64.AppImage"
+    image.parent.mkdir()
+    image.write_bytes(b"fake")
+    win.appimage = image
+    entry = Path(os.environ["XDG_DATA_HOME"]) / "applications" / "forest.desktop"
+    assert not entry.exists()                            # nothing is added on its own
+    win._update_menu_entry_action()
+    assert win.act_menu_entry.isVisible() and win.act_menu_entry.text() == "添加到应用菜单"
+    win.act_menu_entry.trigger()
+    assert win.prompter.asked[-1] == ("info", "已添加到应用菜单") and str(image) in win.prompter.info_text
+    assert f'Exec="{image}"' in entry.read_text()
+    assert win.act_menu_entry.text() == "已在应用菜单里" and not win.act_menu_entry.isEnabled()
+    win.prompter.queue("uninstall", True)
+    assert win.action_uninstall()
+    kind, labels, keep = next(a for a in win.prompter.asked if a[0] == "uninstall")
+    assert "菜单项" in labels and "图标" in labels
+    assert str(image) in dict(keep)["程序文件"] and "软件包" not in dict(keep)
+    assert not entry.exists() and image.exists()
+    assert win.prompter.asked[-1] == ("info", "已卸载") and str(image) in win.prompter.info_text
+    assert "删掉 AppImage 文件" in win.prompter.info_text
+
+
 def test_model_page_lists_presets(win, app):
     assert win.show_model()
     assert win.content.currentWidget() is win.model_page and not hasattr(win, "nav_model")
@@ -765,9 +789,8 @@ def test_model_start_in_sandbox_test_line_and_stop(win, app, model_env):
     page.btn_start.click()
     assert wait_for(app, lambda: ctl.status.phase == "ready"), (ctl.status, ctl.server.tail())
     assert page.pill.text() == "就绪"
-    assert "沙箱里" in page.model_label.text() and page.banner.isHidden()
+    assert "沙箱里" in page.model_label.text()
     assert not page.btn_start.isEnabled() and page.btn_stop.isEnabled()
-    assert ("sandbox_failed",) not in [a[:1] for a in win.prompter.asked]
     page.btn_test.click()
     assert wait_for(app, lambda: page.test_a.text().endswith("。") and page.btn_test.isEnabled())
     assert page.test_a.text() == "这是一个测试回答。" * 3
@@ -778,36 +801,40 @@ def test_model_start_in_sandbox_test_line_and_stop(win, app, model_env):
     assert saved["model"] == "mine.gguf"
 
 
-def test_sandbox_failure_is_asked_every_time(win, app, model_env):
+def test_sandbox_failure_never_starts_the_model(win, app, model_env, stand_in_bwrap):
+    """No sandbox, no model: nothing is asked, nothing runs, notes still work."""
     ctl, add = model_env
     add("mine.gguf")
     ctl.choose("mine.gguf")
-    ctl.settings.backend = "Vulkan0"          # the fake only offers ROCm0, so the check fails
     win.show_model()
     page = win.model_page
-    win.prompter.queue("sandbox_failed", False)
+    for kind in ("broken", "missing"):
+        stand_in_bwrap(kind)
+        page.btn_start.click()
+        assert wait_for(app, lambda: ctl.status.phase == "failed")
+        assert ctl.server.proc is None
+        assert page.state.text() == "沙箱建不起来，模型没有启动" and page.pill.text() == "没启动"
+        assert "只在沙箱里运行模型" in page.hint.text() and "笔记" in page.hint.text()
+        assert page.btn_start.isEnabled()
+    assert "uid map" not in page.hint.text() and "bwrap" in page.hint.text()
+    assert win.prompter.asked == []
+    # the backend not showing up inside the sandbox is a failure too
+    stand_in_bwrap("fake")
+    ctl.settings.backend = "Vulkan0"          # the fake server only offers ROCm0
     page.btn_start.click()
     assert wait_for(app, lambda: ctl.status.phase == "failed")
-    assert ctl.server.proc is None
-    win.prompter.queue("sandbox_failed", True)
-    page.btn_start.click()
-    assert wait_for(app, lambda: ctl.status.phase == "ready")
-    assert not page.banner.isHidden() and "没有沙箱" in page.model_label.text()
-    assert not ctl.server.sandboxed
-    page.btn_stop.click()
-    assert wait_for(app, lambda: ctl.status.phase == "idle")
-    page.btn_start.click()                    # asked again; the default answer is no
-    assert wait_for(app, lambda: ctl.status.phase == "failed")
-    assert [a[0] for a in win.prompter.asked].count("sandbox_failed") == 3
+    assert ctl.server.proc is None and "Vulkan0" in page.hint.text()
     log = (Path(os.environ["XDG_STATE_HOME"]) / "forest" / "forest.log").read_text()
-    assert "sandbox_off_accepted" in log and "sandbox_declined" in log
+    assert log.count("sandbox_check_failed") == 3 and "server_start" not in log
+    assert win.select("lena-fischer")         # notes still open and save as usual
+    win.editor.binding("role").widget.setText("Senior GIS analyst")
+    assert win.save_current()
 
 
 def test_crash_on_load_offers_restart(win, app, model_env):
     ctl, add = model_env
     add("big.gguf", b"crash-on-load")
     ctl.choose("big.gguf")
-    win.prompter.queue("sandbox_failed", True, True)
     win.show_model()
     page = win.model_page
     page.btn_start.click()
@@ -821,7 +848,6 @@ def test_tampered_model_is_not_loaded(win, app, model_env):
     add("mine.gguf")
     ctl.choose("mine.gguf")
     (ctl.store.dir / "mine.gguf").write_bytes(b"changed")
-    win.prompter.queue("sandbox_failed", True)
     win.show_model()
     win.model_page.btn_start.click()
     assert wait_for(app, lambda: ctl.status.phase == "failed")
@@ -875,8 +901,6 @@ def test_delete_running_model_stops_it_first(win, app, model_env):
     ctl, add = model_env
     add("mine.gguf")
     ctl.choose("mine.gguf")
-    ctl.settings.backend = "Vulkan0"          # skip the real sandbox: the check fails, we accept
-    win.prompter.queue("sandbox_failed", True)
     win.show_model()
     page = win.model_page
     page.btn_start.click()
@@ -954,7 +978,8 @@ def test_model_options_saved(win, app):
     assert saved["backend"] == "Vulkan0" and saved["ctx"] == 4096 and saved["kv_q8"] is True
     page.server_path.setText("/tmp/not-it")
     page.server_path.editingFinished.emit()
-    assert page.server_path.text() == "/usr/bin/llama-server"
+    assert page.server_path.text() == ""            # still the default (builtin)
+    assert win.settings.server_path == "builtin"
 
 
 # ------------------------------------------------------------------ stage 5
@@ -970,14 +995,12 @@ def test_people_menu_has_no_quick_actions(win):
     assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次送礼"
 
 
-def ready_unsandboxed(win, app, model_env, content=b"normal model"):
-    """Start a trusted fake model without the sandbox (the fake offers only
-    ROCm0, so choosing Vulkan0 fails the check and we answer 'go on')."""
+def ready_model(win, app, model_env, content=b"normal model"):
+    """Start a trusted fake model in the sandbox (the stand-in bwrap where
+    the real one can't run)."""
     ctl, add = model_env
     add("mine.gguf", content)
     ctl.choose("mine.gguf")
-    ctl.settings.backend = "Vulkan0"
-    win.prompter.queue("sandbox_failed", True)
     assert win.show_assistant()
     assert wait_for(app, lambda: ctl.status.phase == "ready"), (ctl.status, ctl.server.tail())
     return win.assistant_page
@@ -1007,23 +1030,23 @@ def test_assistant_waits_for_model(win, app):
     assert win.show_reminders() and not win.nav_assistant.isChecked()
 
 
-def test_assistant_starts_model_on_first_visit(win, app, model_env):
+def test_assistant_starts_model_on_first_visit(win, app, model_env, stand_in_bwrap):
     ctl, add = model_env
     add("mine.gguf")
     ctl.choose("mine.gguf")
-    ctl.settings.backend = "Vulkan0"
-    win.prompter.queue("sandbox_failed", False)
+    stand_in_bwrap("broken")
     win.show_assistant()
     assert wait_for(app, lambda: ctl.status.phase == "failed")
-    assert win.prompter.kinds().count("sandbox_failed") == 1
+    assert ctl.server.proc is None and win.prompter.asked == []
     win.show_reminders()
     win.show_assistant()                          # only once per session
     app.processEvents()
-    assert win.prompter.kinds().count("sandbox_failed") == 1
+    log = (Path(os.environ["XDG_STATE_HOME"]) / "forest" / "forest.log").read_text()
+    assert log.count("sandbox_check_failed") == 1
 
 
 def test_assistant_lists_notes_and_respects_switches(win, app, model_env):
-    page = ready_unsandboxed(win, app, model_env)
+    page = ready_model(win, app, model_env)
     assert page.model_card.isHidden()
     ask(page, app, "ECHO-NOTES forestry 王晓")
     stems = [c.person.stem for c in page.retrieval.selected]
@@ -1042,7 +1065,7 @@ def test_assistant_lists_notes_and_respects_switches(win, app, model_env):
 
 
 def test_assistant_not_in_notes_and_log(win, app, model_env, tmp_path):
-    page = ready_unsandboxed(win, app, model_env)
+    page = ready_model(win, app, model_env)
     ask(page, app, "王晓的生日是哪天？")
     page.btn_send.click()
     assert answer_done(app, win) == "笔记里没有。"
@@ -1056,7 +1079,7 @@ def test_assistant_not_in_notes_and_log(win, app, model_env, tmp_path):
 
 def test_assistant_draft_uses_only_picked_people_and_copy(win, app, model_env, lib):
     before = snapshot(lib)
-    page = ready_unsandboxed(win, app, model_env)
+    page = ready_model(win, app, model_env)
     ask(page, app, "提到 forestry 和 ECHO-NOTES", task=prompts.DRAFT, who=["lena-fischer"])
     assert [c.person.stem for c in page.notes_to_send()] == ["lena-fischer"]
     page.channel.buttons[prompts.CHANNELS.index("email")].click()
@@ -1077,7 +1100,7 @@ def test_assistant_draft_uses_only_picked_people_and_copy(win, app, model_env, l
 
 
 def test_assistant_draft_language_is_free_text(win, app, model_env):
-    page = ready_unsandboxed(win, app, model_env)
+    page = ready_model(win, app, model_env)
     ask(page, app, "", task=prompts.DRAFT, who=["lena-fischer"])
     assert not page.lang_row.isHidden() and page.language.text() == "English"
     sent = []
@@ -1102,7 +1125,7 @@ def test_assistant_draft_language_is_free_text(win, app, model_env):
 
 
 def test_assistant_topics_need_a_person(win, app, model_env):
-    page = ready_unsandboxed(win, app, model_env)
+    page = ready_model(win, app, model_env)
     ask(page, app, "", task=prompts.TOPICS)
     assert not page.btn_send.isEnabled() and "关于谁" in page.send_hint.text()
     page.who._add_text("小王")                     # alias
@@ -1111,7 +1134,7 @@ def test_assistant_topics_need_a_person(win, app, model_env):
 
 
 def test_assistant_stop_and_too_long(win, app, model_env):
-    page = ready_unsandboxed(win, app, model_env)
+    page = ready_model(win, app, model_env)
     ask(page, app, "随便说点什么 forestry")
     page.btn_send.click()
     assert wait_for(app, lambda: len(page._answer) >= 2)
@@ -1132,7 +1155,6 @@ def test_assistant_in_sandbox(win, app, model_env):
     ctl.choose("mine.gguf")
     win.show_assistant()
     assert wait_for(app, lambda: ctl.status.phase == "ready"), (ctl.status, ctl.server.tail())
-    assert ctl.server.sandboxed
     page = win.assistant_page
     ask(page, app, "ECHO-NOTES 王晓")
     page.btn_send.click()

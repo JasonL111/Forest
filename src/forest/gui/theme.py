@@ -4,9 +4,12 @@ The design language is calm and spacious: a tinted sidebar, white (or dark
 grey) rounded cards on a soft background, a clear type scale and hairline
 separators.  Light and dark follow the desktop's colour scheme, and the
 accent colour is the desktop's own highlight colour.  No third-party
-artwork or fonts are bundled.  When they are installed, letters and digits
-use JetBrains Mono and Chinese uses Alibaba PuHuiTi (阿里巴巴普惠体); the
-system font covers everything else.  Avatars are drawn.
+artwork is used.  Letters and digits use JetBrains Mono and Chinese uses
+Alibaba PuHuiTi (阿里巴巴普惠体) when they are installed; the system font
+covers everything else.  The all-in-one bundle ships JetBrains Mono (SIL
+OFL) and loads it for this process only; PuHuiTi's licence does not allow
+passing the font file on, so it always comes from the system.  Avatars are
+drawn.
 """
 
 from __future__ import annotations
@@ -154,6 +157,18 @@ def font_families(system_family: str, installed) -> list[str]:
     return chosen + [f for f in [system_family] if f and f not in chosen]
 
 
+def load_bundled_fonts() -> list[str]:
+    """Register the bundle's font files with Qt (this process only, nothing
+    is installed).  Returns the families that were added."""
+    from .. import bundle
+    added: list[str] = []
+    for f in bundle.font_files():
+        fid = QFontDatabase.addApplicationFont(str(f))
+        if fid >= 0:
+            added += [n for n in QFontDatabase.applicationFontFamilies(fid) if n not in added]
+    return added
+
+
 def ui_font(base: QFont) -> QFont:
     """``base`` (the system UI font) with JetBrains Mono and Alibaba PuHuiTi
     in front when they are installed.  Size and weight stay as they were."""
@@ -174,6 +189,7 @@ class Theme:
 
     def __init__(self, app: QApplication):
         self.app = app
+        load_bundled_fonts()
         self.accent = system_accent(app)
         if "Fusion" in QStyleFactory.keys():
             app.setStyle("Fusion")

@@ -14,7 +14,7 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from .. import safelog
+from .. import bundle, safelog
 from .. import settings as settings_mod
 from ..llm import client, download
 from ..llm.models import HashMismatch, ModelFile, ModelStore, UnknownModel, sha256_file
@@ -35,7 +35,6 @@ class Status:
     text: str           # one line for the user
     progress: int = -1  # 0..100 while verifying, else -1
     hint: str = ""      # second line (why it stopped, what to try)
-    sandboxed: bool = True
 
 
 class ModelController(QObject):
@@ -64,6 +63,7 @@ class ModelController(QObject):
         self.server = server or LlamaServer(self.store)
         self.save_settings = save_settings
         self.extra_ro: tuple[Path, ...] = ()   # tests only
+        self.bundle_root: Path = bundle.ROOT    # tests point this at a fake bundle
         self.status = Status("idle", "未启动")
         self.running_ctx = 0          # context length the running server was started with
         self._downloads: dict[str, threading.Event] = {}
@@ -111,10 +111,20 @@ class ModelController(QObject):
         self.status = status
         self.status_changed.emit(status)
 
-    def _options(self, sandboxed: bool) -> LaunchOptions:
-        return LaunchOptions(server=self.settings.server_path, backend=self.settings.backend,
+    def server_choice(self) -> bundle.ServerChoice:
+        return bundle.resolve_server(self.settings.server_path, self.bundle_root)
+
+    def is_bundle(self) -> bool:
+        return bundle.active(self.bundle_root)
+
+    def effective_backend(self) -> str:
+        return bundle.backend_for(self.server_choice(), self.settings.backend)
+
+    def _options(self) -> LaunchOptions:
+        ch = self.server_choice()
+        return LaunchOptions(server=ch.path, backend=bundle.backend_for(ch, self.settings.backend),
                              ctx=self.ctx_for(self.current_model()), kv_q8=self.settings.kv_q8,
-                             sandbox=sandboxed, extra_ro=self.extra_ro)
+                             extra_ro=self.extra_ro, server_root=ch.root)
 
     # ---------------------------------------------------------------- start
     def start(self) -> None:
@@ -130,27 +140,24 @@ class ModelController(QObject):
         if self.server.proc is not None and self.server.returncode is not None:
             self.server.clear()
         self._set(Status("checking", "正在检查沙箱…"))
-        opts = self._options(True)
+        opts = self._options()
         threading.Thread(target=lambda: self._sandbox_result.emit(self.server.self_test(opts, m), m),
                          daemon=True).start()
 
     def _on_sandbox_result(self, result, m: ModelFile) -> None:
         if result.ok:
-            self._launch(m, sandboxed=True)
+            self._launch(m)
             return
+        # The model only ever runs in the sandbox: no sandbox, no model.
+        # Notes, reminders and export keep working without it.
         safelog.event("sandbox_check_failed", self.server.log)
-        # Asked every time; there is no way to remember the answer (spec 4.2).
-        if self.prompter.sandbox_failed(self.parent_widget(), result.reason):
-            safelog.event("sandbox_off_accepted", self.server.log)
-            self._launch(m, sandboxed=False)
-        else:
-            safelog.event("sandbox_declined", self.server.log)
-            self._set(Status("failed", "没有启动", hint=result.reason))
+        self._set(Status("failed", "沙箱建不起来，模型没有启动",
+                         hint=f"{result.reason}\nforest 只在沙箱里运行模型；笔记、提醒和导出照常能用。"))
 
-    def _launch(self, m: ModelFile, sandboxed: bool) -> None:
+    def _launch(self, m: ModelFile) -> None:
         self._cancel_verify.clear()
-        self._set(Status("verifying", "正在核对模型文件…", progress=0, sandboxed=sandboxed))
-        opts = self._options(sandboxed)
+        self._set(Status("verifying", "正在核对模型文件…", progress=0))
+        opts = self._options()
 
         self._pending = (m, opts)
 
@@ -171,10 +178,9 @@ class ModelController(QObject):
 
     def _on_verify_progress(self, pct: int) -> None:
         if self.status.phase == "verifying" and pct != self.status.progress:
-            self._set(Status("verifying", "正在核对模型文件…", progress=pct, sandboxed=self.status.sandboxed))
+            self._set(Status("verifying", "正在核对模型文件…", progress=pct))
 
     def _on_started(self, err: str) -> None:
-        sandboxed = self.status.sandboxed
         if err == "hash":
             self._set(Status("failed", "模型文件和记录的不一致，没有加载",
                              hint="文件可能下载不完整或被改过。删掉它重新下载，或者重新信任。"))
@@ -190,17 +196,16 @@ class ModelController(QObject):
                 self._set(Status("failed", "没能启动", hint=str(e) or type(e).__name__))
                 return
             self.running_ctx = opts.ctx
-            self._set(Status("loading", "正在加载模型…", sandboxed=sandboxed))
+            self._set(Status("loading", "正在加载模型…"))
             self._timer.start()
 
     def _poll(self) -> None:
         s = self.server.poll()
-        sandboxed = self.server.sandboxed
         if s is State.READY and self.status.phase != "ready":
-            self._set(Status("ready", "就绪", sandboxed=sandboxed))
+            self._set(Status("ready", "就绪"))
         elif s is State.EXITED:
             self._timer.stop()
-            self._set(Status("exited", "推理进程已退出", hint=self.server.exit_hint(), sandboxed=sandboxed))
+            self._set(Status("exited", "推理进程已退出", hint=self.server.exit_hint()))
         elif s is State.STOPPED:
             self._timer.stop()
 
@@ -215,7 +220,7 @@ class ModelController(QObject):
             self._set(Status("idle", "未启动"))
             return
         self._timer.stop()
-        self._set(Status("stopping", "正在停止…", sandboxed=self.server.sandboxed))
+        self._set(Status("stopping", "正在停止…"))
         if wait:
             self.server.stop()
             self._set(Status("idle", "未启动"))
