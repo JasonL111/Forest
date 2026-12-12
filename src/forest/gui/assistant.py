@@ -38,7 +38,7 @@ class AssistantController(QObject):
         return self.models.status.phase == "ready"
 
     def send(self, task: str, question: str, notes: list[prompts.Note], people: list[str] = (),
-             language: str = "zh", channel: str = "wechat") -> str:
+             language: str = prompts.DEFAULT_LANGUAGE, channel: str = "wechat") -> str:
         """Start a request.  Returns an error message, or "" once it has started."""
         if self._busy:
             return "上一个回答还没结束"

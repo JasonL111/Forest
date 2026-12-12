@@ -314,6 +314,7 @@ QPushButton#NavRow:checked {{ background: {t.accent}; }}
 #EmptyText {{ color: {t.tertiary}; font-size: 13px; }}
 #ReminderTitle {{ color: {t.text}; font-size: 14px; }}
 #ReminderDetail {{ color: {t.secondary}; font-size: 12px; }}
+#UninstallPath {{ color: {t.text}; font-size: 12px; }}
 #Pill {{ border-radius: 10px; padding: 2px 9px; font-size: 12px; font-weight: 600;
          background: {t.chip}; color: {t.secondary}; }}
 #Pill[tone="overdue"] {{ background: {_mix(t.card, t.danger, 0.16)}; color: {t.danger}; }}
@@ -343,6 +344,9 @@ QRadioButton::indicator:checked:disabled {{ border-color: {_mix(t.card, t.accent
 #Card QLineEdit:read-only {{ color: {t.secondary}; }}
 #Card QLineEdit:read-only:hover {{ background: transparent; }}
 QLineEdit[invalid="true"], #Card QLineEdit[invalid="true"] {{ border: 2px solid {t.danger}; padding: 4px 7px; }}
+#Card QLineEdit#LanguageEdit {{ background: {t.field}; padding: 4px 10px; }}
+#Card QLineEdit#LanguageEdit:focus {{ background: {t.card}; padding: 3px 9px; }}
+#Card QLineEdit#LanguageEdit[invalid="true"] {{ border: 2px solid {t.danger}; padding: 3px 9px; }}
 
 QToolButton[chip] {{ background: {t.chip}; color: {t.text}; border: none; border-radius: 11px;
                      padding: 3px 10px; }}
@@ -368,6 +372,7 @@ QPushButton[pill="true"] {{ border-radius: 15px; padding: 6px 16px; }}
 QPushButton[danger="true"] {{ color: {t.danger}; }}
 QPushButton[flat="true"] {{ background: transparent; border: none; color: {t.accent}; }}
 QPushButton[flat="true"]:hover {{ background: {t.field}; }}
+QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
 
 /* segmented control */
 #Segmented {{ background: {t.field if not t.dark else "#1f1f21"}; border-radius: 9px; }}

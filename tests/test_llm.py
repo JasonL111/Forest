@@ -360,6 +360,36 @@ def test_symlinked_model_is_not_present(store, tmp_path):
     assert "link.gguf" not in [m.name for m in store.list()]
 
 
+def test_delete_model(store, tmp_path):
+    (store.dir / "mine.gguf").write_bytes(b"abc")
+    (store.dir / "other.gguf").write_bytes(b"keep")
+    store.record("mine.gguf", hashlib.sha256(b"abc").hexdigest())
+    assert store.delete("mine.gguf") == 3
+    assert not (store.dir / "mine.gguf").exists() and (store.dir / "other.gguf").exists()
+    assert "mine.gguf" not in store.recorded()             # a new file with that name isn't trusted
+    p = PRESETS[0]
+    (store.dir / p.filename).write_bytes(b"preset")
+    store.delete(p.filename)
+    assert not store.get(p.filename).present
+
+
+def test_delete_model_refuses_links_and_odd_names(store, tmp_path):
+    outside = tmp_path / "outside.gguf"
+    outside.write_bytes(b"x")
+    (store.dir / "link.gguf").symlink_to(outside)
+    with pytest.raises(UnknownModel):
+        store.delete("link.gguf")
+    assert outside.exists() and (store.dir / "link.gguf").is_symlink()
+    (store.dir / "dir.gguf").mkdir()
+    (store.dir / "notes.txt").write_bytes(b"x")
+    for bad in ("dir.gguf", "notes.txt", "../outside.gguf", ".hidden.gguf", "", "a/b.gguf"):
+        with pytest.raises(UnknownModel):
+            store.delete(bad)
+    assert outside.exists() and (store.dir / "dir.gguf").is_dir() and (store.dir / "notes.txt").exists()
+    with pytest.raises(FileNotFoundError):
+        store.delete("missing.gguf")
+
+
 # ------------------------------------------------------------------- download
 @pytest.mark.parametrize("url, ok", [
     ("https://huggingface.co/a/b/resolve/main/c.gguf", True),

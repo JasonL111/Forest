@@ -252,6 +252,44 @@ class ChoiceDialog(_Shell):
         return self.choice
 
 
+class UninstallDialog(_Shell):
+    """List what forest put on this machine; remove it only on 卸载."""
+
+    def __init__(self, parent, items, keep: list[tuple[str, str]]):
+        super().__init__(parent, "卸载 forest？",
+                         "下面是 forest 在这台电脑上放的东西。点「卸载」会把它们一起删掉，"
+                         "删掉的模型要重新下载才能再用。删完 forest 会退出。", width=640)
+        card = _Card()
+        for it in items:
+            card.add_row(it.label, _item_label(it))
+        self.body.addWidget(card)
+        self.body.addSpacing(4)
+        self.body.addWidget(_label("不会动", "CardTitle"))
+        kept = _Card()
+        for label, text in keep:
+            kept.add_row(label, _label(text, "ReminderDetail"))
+        self.body.addWidget(kept)
+        self.add_button("取消", self.reject, primary=True)
+        self.remove_button = self.add_button("卸载", self.accept, danger=True)
+
+
+def _item_label(it) -> QWidget:
+    """Path on top, size or why it is kept underneath.  A long path breaks
+    after a slash instead of being cut off; the full path is in the tooltip."""
+    from ..uninstall import human_size
+    tail = it.blocked or " · ".join(x for x in (human_size(it.size) if it.kind != "link" else "",
+                                                it.detail) if x)
+    box = QWidget()
+    v = QVBoxLayout(box)
+    v.setContentsMargins(0, 2, 0, 2)
+    v.setSpacing(1)
+    path = _label(str(it.path).replace("/", "/\u200b"), "UninstallPath")
+    path.setToolTip(str(it.path))
+    v.addWidget(path)
+    v.addWidget(_label(tail, "ReminderDetail"))
+    return box
+
+
 class Prompter:
     """Real dialogs.  Tests replace this with an object that returns fixed answers."""
 
@@ -325,3 +363,17 @@ class Prompter:
     def trust_model(self, parent, name: str, size: int) -> str | None:
         dlg = TrustDialog(parent, name, size)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
+
+    def delete_model(self, parent, label: str, name: str, size: int, running: bool) -> bool:
+        if label != name:
+            text = f"会从模型文件夹里删掉 {name}，腾出 {human_size(size)}。以后要用，再点「下载」就行。"
+        else:
+            text = (f"会从模型文件夹里删掉你放进去的这个文件，腾出 {human_size(size)}，"
+                    "记录的哈希也一起去掉。文件直接删除，不进回收站。")
+        if running:
+            text += "\n\n这个模型正在运行，会先把它停掉。"
+        return ChoiceDialog(parent, f"删除 {label}？", text,
+                            [("cancel", "取消", ""), ("delete", "删除", "danger")]).exec_choice() == "delete"
+
+    def uninstall(self, parent, items, keep: list[tuple[str, str]]) -> bool:
+        return UninstallDialog(parent, items, keep).exec() == QDialog.DialogCode.Accepted

@@ -1,7 +1,7 @@
 """Settings in ~/.config/forest/settings.json.
 
-Only paths and numbers are stored; never names, file names of people or note
-text.  The file is written atomically with mode 0600.
+Only paths, numbers and a language name are stored; never names, file names
+of people or note text.  The file is written atomically with mode 0600.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ class Settings:
     ctx: int = 0                      # 0 = the preset's default
     kv_q8: bool = False
     server_path: str = "/usr/bin/llama-server"
+    # assistant (stage 5): the language drafts are written in
+    draft_language: str = "English"
 
     def remember_library(self, path: str | os.PathLike) -> None:
         p = str(Path(path).expanduser().resolve())
@@ -79,6 +81,10 @@ def load(path: Path | None = None) -> Settings:
     sp = raw.get("server_path")
     if isinstance(sp, str) and sp.startswith("/") and sp.endswith("llama-server"):
         s.server_path = sp
+    from .llm.prompts import clean_language
+    lang = raw.get("draft_language")
+    if isinstance(lang, str) and clean_language(lang):
+        s.draft_language = clean_language(lang)
     return s
 
 

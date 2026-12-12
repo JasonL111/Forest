@@ -299,6 +299,38 @@ class ModelController(QObject):
         if ev:
             ev.set()
 
+    # --------------------------------------------------------------- delete
+    def delete_model(self, filename: str) -> None:
+        """Delete one downloaded or added model file after asking.  A model
+        that is running is stopped first."""
+        try:
+            m = self.store.get(filename)
+        except UnknownModel:
+            return
+        if not m.present or self.downloading(filename):
+            return
+        parent = self.parent_widget()
+        if self.busy():
+            self.prompter.info(parent, "等一下再删", "模型正在检查、启动或停止，等它停下来再删。")
+            return
+        in_use = self.running() and self.server.model_name == filename
+        if not self.prompter.delete_model(parent, m.label, m.name, m.size or 0, in_use):
+            return
+        if in_use:
+            self.stop(wait=True)
+        try:
+            self.store.delete(filename)
+        except (OSError, UnknownModel) as e:
+            reason = str(e) if isinstance(e, UnknownModel) else type(e).__name__
+            self.prompter.info(parent, "没有删掉", f"{m.name}：{reason}")
+            self.models_changed.emit()
+            return
+        safelog.event("model_deleted", self.server.log, model=m.preset.key if m.preset else "custom")
+        if not m.preset and self.settings.model == filename:
+            self.settings.model = ""
+            self.save_settings()
+        self.models_changed.emit()
+
     # ---------------------------------------------------------------- trust
     def trust(self, filename: str) -> None:
         """Record the hash of a model file you put in the folder yourself,

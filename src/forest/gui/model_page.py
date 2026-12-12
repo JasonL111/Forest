@@ -1,4 +1,4 @@
-"""The 本地模型 page: pick and download a model, start and stop llama-server,
+"""The 本地模型 page (设置 › 本地模型… in the menu bar): pick and download a model, start and stop llama-server,
 and see whether it is sandboxed.
 
 All the work happens in ``ModelController``; this page only shows its state
@@ -58,10 +58,14 @@ class _ModelRow(QFrame):
         self.bar.setFixedWidth(120)
         self.bar.setRange(0, 1000)
         self.action = _button("")
+        self.delete = _button("删除", flat=True)
+        self.delete.setProperty("danger", True)
+        self.delete.setVisible(False)
         h.addWidget(self.radio, 0, Qt.AlignmentFlag.AlignVCenter)
         h.addLayout(v, 1)
         h.addWidget(self.bar, 0, Qt.AlignmentFlag.AlignVCenter)
         h.addWidget(self.action, 0, Qt.AlignmentFlag.AlignVCenter)
+        h.addWidget(self.delete, 0, Qt.AlignmentFlag.AlignVCenter)
 
 
 class ModelPage(QWidget):
@@ -70,6 +74,7 @@ class ModelPage(QWidget):
         self.ctl = ctl
         self.rows: dict[str, _ModelRow] = {}
 
+        self.eyebrow = _label("设置", "SectionLabel")
         self.title = _label("本地模型", "Display")
         self.subtitle = _label("llama-server 只在这台电脑上运行：关在沙箱里，不联网，"
                                "只通过一个本机的 socket 和 forest 说话。", "Subtitle")
@@ -78,6 +83,7 @@ class ModelPage(QWidget):
         hl = QVBoxLayout(head)
         hl.setContentsMargins(4, 28, 0, 12)
         hl.setSpacing(2)
+        hl.addWidget(self.eyebrow)
         hl.addWidget(self.title)
         hl.addWidget(self.subtitle)
 
@@ -308,6 +314,10 @@ class ModelPage(QWidget):
                 row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.trust(n))
             else:
                 row.action.setVisible(False)
+            if m.present and not self.ctl.downloading(m.name):
+                row.delete.setVisible(True)
+                row.delete.setToolTip(f"从模型文件夹删掉 {m.name}，腾出 {human_size(m.size or 0)}")
+                row.delete.clicked.connect(lambda _=False, n=m.name: self.ctl.delete_model(n))
             self.rows[m.name] = row
             self.models_card.add_row(None, row, inset=18 + 28)
         self.folder.setText(f"模型文件夹：{self.ctl.store.dir}　自己的 .gguf 文件放进去就会出现在这里。")

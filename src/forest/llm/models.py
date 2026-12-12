@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -140,6 +141,29 @@ class ModelStore:
         if "/" in name or name.startswith("."):
             raise UnknownModel(name)
         return self._file(name, self.recorded())
+
+    def delete(self, name: str) -> int:
+        """Remove one model file from the models folder and return its size.
+
+        Only a plain ``.gguf`` file directly inside the folder is removed: a
+        link, a folder, a path with a slash or a hidden name is refused, and a
+        link is never followed.  A file you added yourself also loses its
+        recorded hash, so a different file put there later under the same
+        name is not trusted by mistake.
+        """
+        if (not name or "/" in name or "\0" in name or name.startswith(".")
+                or not name.endswith(".gguf")):
+            raise UnknownModel("只能删模型文件夹里的 .gguf 文件")
+        path = self.dir / name
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode):
+            raise UnknownModel("这不是一个普通文件，不删")
+        if os.path.realpath(path) != os.path.join(os.path.realpath(self.dir), name):
+            raise UnknownModel("这个文件不在模型文件夹里，不删")
+        os.unlink(path)
+        if not by_filename(name):
+            self.forget(name)
+        return st.st_size
 
     def verify(self, m: ModelFile, progress=None, cancelled=None) -> None:
         """Hash the whole file; raise unless it matches the pinned/recorded value."""
