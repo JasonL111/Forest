@@ -216,8 +216,18 @@ class AssistantPage(QWidget):
         self.tag.addItem(NO_TAG)
         self.tag.setMinimumWidth(160)
         self.tag.currentIndexChanged.connect(self._schedule)
-        self.language = _Segmented([prompts.LANGUAGE_LABELS[k] for k in prompts.LANGUAGES])
-        self.language.setFixedWidth(170)
+        # Any language the user types; default English.  Only a cleaned
+        # language name ever reaches the prompt (prompts.clean_language).
+        self.language = QLineEdit()
+        self.language.setObjectName("LanguageEdit")
+        self.language.setPlaceholderText(prompts.DEFAULT_LANGUAGE)
+        self.language.setMaxLength(prompts.MAX_LANGUAGE_LEN)
+        self.language.setFixedWidth(150)
+        self.language.setToolTip("想用什么语言写都可以，比如 English、中文、日本語、Deutsch")
+        self.language.setText(prompts.clean_language(models.settings.draft_language)
+                              or prompts.DEFAULT_LANGUAGE)
+        self.language.textChanged.connect(self._language_edited)
+        self.language.editingFinished.connect(self._save_language)
         self.channel = _Segmented([prompts.CHANNEL_LABELS[k] for k in prompts.CHANNELS])
         self.channel.setFixedWidth(240)
         self.question = QPlainTextEdit()
@@ -363,7 +373,27 @@ class AssistantPage(QWidget):
         return prompts.TASKS[self.task.group.checkedId()]
 
     def current_language(self) -> str:
-        return prompts.LANGUAGES[self.language.group.checkedId()]
+        """The cleaned language name; English when the field holds something else."""
+        return prompts.clean_language(self.language.text()) or prompts.DEFAULT_LANGUAGE
+
+    def language_ok(self) -> bool:
+        return prompts.clean_language(self.language.text()) is not None
+
+    def _language_edited(self) -> None:
+        bad = bool(self.language.text().strip()) and not self.language_ok()
+        if bool(self.language.property("invalid")) != bad:
+            self.language.setProperty("invalid", bad)
+            self.language.style().unpolish(self.language)
+            self.language.style().polish(self.language)
+        self._update_buttons()
+        self._schedule()
+
+    def _save_language(self) -> None:
+        lang = prompts.clean_language(self.language.text())
+        st = self.models.settings
+        if lang and lang != st.draft_language:
+            st.draft_language = lang
+            self.models.save_settings()
 
     def current_channel(self) -> str:
         return prompts.CHANNELS[self.channel.group.checkedId()]
@@ -513,6 +543,10 @@ class AssistantPage(QWidget):
             return "先写下问题"
         if task != prompts.ASK and not self.who.stems():
             return "先在「关于谁」里选一个人"
+        if task == prompts.DRAFT and not self.language.text().strip():
+            return "写上用什么语言，比如 English"
+        if task == prompts.DRAFT and not self.language_ok():
+            return f"语言只写名字就好，比如 English、日本語，最多 {prompts.MAX_LANGUAGE_LEN} 个字"
         if not self.notes_to_send() and task != prompts.ASK:
             return "要选的人的笔记一篇也没有打开"
         return ""
@@ -535,6 +569,8 @@ class AssistantPage(QWidget):
         if self.why_not_send():
             return
         task = self.current_task()
+        if task == prompts.DRAFT:
+            self._save_language()
         send = self.notes_to_send()
         manual = self.who.stems()
         names = self._people_names(manual)

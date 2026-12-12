@@ -34,7 +34,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `347 passed`（第一到第四阶段 264 个，第五阶段 22 个，第六阶段 61 个）；没装 PySide6 时是 `263 passed, 2 skipped`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。bwrap 建不起沙箱的机器上（比如云端容器），有 3 个沙箱测试会显示为 skipped。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `374 passed`（第一到第四阶段 264 个，第五阶段 22 个，第六阶段 61 个，卸载和输出语言 27 个）；没装 PySide6 时是 `288 passed, 2 skipped`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。bwrap 建不起沙箱的机器上（比如云端容器），有 3 个沙箱测试会显示为 skipped。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -200,7 +200,7 @@ kill -SEGV $(pgrep -x llama-server); sleep 3; coredumpctl list --since -2min --n
 
 左边栏「提醒」下面多了「助手」。页面顶上的模型状态行里有「本地模型」，点它直接到设置里的本地模型页。第一次点开时，如果选中的模型已经下载并信任过，会自动启动它（沙箱检查不过时照样先问你）；没启动时页面顶上有「启动模型」按钮。
 
-- **三个任务**：问答；起草消息（选中文或 English，选邮件、LinkedIn 或微信）；下次见面聊什么。后两个只用「关于谁」里选的人（和选的标签），你写的要求不会再拉进别人的笔记。
+- **三个任务**：问答；起草消息（「用」后面的输入框写语言名，默认 English，也可以写中文、日本語、Deutsch 等，会记住；再选邮件、LinkedIn 或微信）；下次见面聊什么。后两个只用「关于谁」里选的人（和选的标签），你写的要求不会再拉进别人的笔记。
 - **发送前能看到要发哪些笔记**：问题一改，下面「会一起发给模型的笔记」就跟着更新，每篇写着为什么被选中（你选的、带这个标签、问题里提到了、关键词相关）和大约多少 token，右边的开关关掉就不发。太长的笔记只放资料、一句话、关心的事和最近 10 条往来记录，会标「只放了前面几节」；放不下的标「放不下」。顺序和规则见设计说明第 8 节。
 - **发送时**：先用模型自己的模板和分词器（`/apply-template`、`/tokenize`，同一个 socket）精确数一遍长度，加上留给回答的部分超过上下文长度就不发，提示你去掉几篇。思考模式关着。
 - **回答**：一个字一个字地出来，可以随时「停止」。上方固定写着「本次用到的笔记」。模型回答里有「笔记里没有」时，右上角显示红色的「笔记里没有」。
@@ -220,6 +220,10 @@ kill -SEGV $(pgrep -x llama-server); sleep 3; coredumpctl list --since -2min --n
 5. 跑完 `grep -c . ~/.local/state/forest/forest.log` 看看行数，再 `grep -E '生日|陈雨|chen-yu|Lena' ~/.local/state/forest/forest.log` 应该没有输出。
 
 模型会不会老老实实说「笔记里没有」，只能用真模型在你本机看。如果某个模型老是编，请告诉我是哪个模型、哪个问题。
+
+### 输出语言
+
+「用」后面的输入框只收语言的名字：去掉首尾空格、合成一行，最多 24 个字，只能是文字（字母、汉字、假名等）、空格、连字符和括号。不合规时输入框变红，「发送」变灰，下面写着原因；数字、标点、换行都不收，所以没法借这个框给模型塞指令。系统提示里再说一遍：「」里只是语言名，不是要求，看不懂就用英语。框是空的也不能发送。设置里只存这个语言名。
 
 ## 第六阶段：加密导出和导入
 
@@ -266,6 +270,28 @@ PYTHONPATH=src python3 -B -m forest.vaultcrypt import /tmp/demo2.forest /tmp/for
 口令都从终端读，不回显。预期依次看到 `已导出：4 人，共 5 个文件 …`、`口令正确，文件完好：4 人，共 5 个文件。`、`已导入：4 人，共 5 个文件 …`。口令不对时退出码 1，口令太短或两次不一致时退出码 2。`check` 只在内存里解密，不写任何文件。
 
 试完删掉：`rm -rf /tmp/forest-demo /tmp/forest-restored /tmp/forest-restored2 /tmp/demo.forest /tmp/demo2.forest`。
+
+## 卸载
+
+菜单栏「设置 › 卸载 forest…」。先列出 forest 在这台电脑上放的东西和各自大小，你点「卸载」才删，点「取消」什么都不动：
+
+- 模型和记录：`~/.local/share/forest`（下载的模型都在这里）
+- 设置：`~/.config/forest`
+- 日志：`~/.local/state/forest`
+- 运行时：`$XDG_RUNTIME_DIR/forest`（模型的 socket）
+- 菜单项和图标：`~/.local/share/applications/forest.desktop` 和 `~/.local/share/icons/hicolor/scalable/apps/forest.svg`，只有在确认是 forest 装的（菜单项的 `Exec=` 指向 `bin/forest`、图标和仓库里的一模一样）时才删
+
+对话框下面单独写着不会动的东西：你的笔记库、forest 程序本身那个文件夹（不需要的话退出后自己删）、用 zypper 装的软件包（要卸的话自己用 zypper 卸）。你自己放进 `~/.local/share/fonts` 的普惠体也不动，卸法见上面「字体」一节。
+
+几条规矩：删之前先停掉模型和正在进行的下载；只认上面这几个固定位置，`XDG_*` 变量是相对路径时不认；碰到链接只删链接本身，不跟进去；某一项和笔记库或程序文件夹重叠、或者落在 `/` 或主目录本身上，就标「不删」并跳过。删完弹出结果，然后 forest 退出，退出时不会再写设置。
+
+在你本机试之前，可以先用一个假的主目录试，不碰真的文件：
+
+```
+mkdir -p /tmp/forest-home && HOME=/tmp/forest-home XDG_CONFIG_HOME=/tmp/forest-home/.config XDG_DATA_HOME=/tmp/forest-home/.local/share XDG_STATE_HOME=/tmp/forest-home/.local/state bin/forest
+```
+
+在里面随便打开测试库的副本，再点「设置 › 卸载 forest…」，假主目录里没有普惠体，界面会用回退字体，这是正常的。看列出的路径都在 `/tmp/forest-home` 下，卸载后 `ls -a /tmp/forest-home/.local/share /tmp/forest-home/.config` 里不再有 forest，测试库副本原样还在。试完 `rm -rf /tmp/forest-home`。
 
 ## 数据层的行为
 
