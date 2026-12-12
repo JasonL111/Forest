@@ -47,6 +47,15 @@ cleanup:
 modules:
   - python3-deps.json
 
+  # The KDE SDK provides glslc but omits the SPIRV-Headers CMake package.
+  - name: spirv-headers
+    buildsystem: cmake-ninja
+    cleanup: ['*']
+    sources:
+      - type: archive
+        url: https://github.com/KhronosGroup/SPIRV-Headers/archive/refs/tags/vulkan-sdk-1.4.321.0.tar.gz
+        sha256: 5bbea925663d4cd2bab23efad53874f2718248a73dcaf9dd21dff8cb48e602fc
+
   # llama-server, built from source with the Vulkan backend.  The source is
   # the llama.cpp copy inside the llama-cpp-python 0.3.38 release on PyPI
   # (vendor/llama.cpp), the same llama.cpp the AppImage build uses.  Nothing

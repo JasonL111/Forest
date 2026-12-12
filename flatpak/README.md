@@ -115,7 +115,5 @@ Flatpak 把 XDG 目录指到 `~/.var/app/io.github.jasonl111.Forest/` 下，所�
   要求从源码编，那就要加 rust-stable SDK 扩展和 cargo 源。
 - llama.cpp 的源现在是 PyPI 上 llama-cpp-python 0.3.38 里带的那份，可以换成 llama.cpp
   官方的 git tag。
-- 清单假定 KDE SDK 里有 `glslc` 和 SPIRV-Headers（freedesktop SDK 有这两个组件），
-  这一点还没在真的 6.11 SDK 上验证过。
 - 截图链接指向 main 分支上的 `flatpak/screenshots/`，合并后才有效。
 - 应用 ID 用的是 `io.github.jasonl111`，提交时 Flathub 会让你用 GitHub 账号验证。
