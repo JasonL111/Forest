@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=forest
+GenericName=人脉笔记
+Comment=离线的人脉笔记管理
+Exec=@FOREST_BIN@
+Icon=forest
+Terminal=false
+Categories=Office;ContactManagement;Qt;
+StartupWMClass=forest

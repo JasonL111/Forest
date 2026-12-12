@@ -1,0 +1,597 @@
+"""The person page: a profile header, grouped field cards, promises, notes.
+
+The Person's Document is the single source of truth.  ``flush()`` copies only
+the widgets whose value differs from what was loaded into the Document, so a
+field you did not touch is never rewritten.  ``refresh()`` loads the widgets
+again from the Document.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+from typing import Callable
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
+    QStackedWidget, QVBoxLayout, QWidget,
+)
+
+from ..vault import body as bodyops
+from ..vault.frontmatter import _yaml_printable
+from ..vault.library import sha256
+from ..vault.person import Person
+from . import theme
+from .people import detail_line
+from .preview import SafeBrowser
+from .widgets import DateEdit, TagEdit, valid_date_text
+
+TEXT, LIST, DATE = "text", "list", "date"
+
+KNOWN_FIELDS: list[tuple[str, str, str]] = [
+    ("name", "姓名", TEXT),
+    ("aliases", "别名", LIST),
+    ("tags", "标签", LIST),
+    ("role", "职位", TEXT),
+    ("org", "单位", TEXT),
+    ("field", "领域", TEXT),
+    ("met", "认识日期", DATE),
+    ("met_via", "经过", TEXT),
+    ("introduced_by", "介绍人", TEXT),
+    ("timezone", "时区", TEXT),
+    ("language", "语言", TEXT),
+    ("last_contact", "上次联系", DATE),
+    ("next_contact", "下次联系", DATE),
+    ("next_reason", "理由", TEXT),
+]
+_KNOWN = {k for k, _, _ in KNOWN_FIELDS}
+
+GROUPS: list[tuple[str, list[str]]] = [
+    ("身份", ["name", "aliases", "tags"]),
+    ("工作", ["role", "org", "field"]),
+    ("相识", ["met", "met_via", "introduced_by"]),
+    ("其他", ["timezone", "language"]),        # unknown keys are appended here
+]
+PROMISES_AFTER = "身份"
+# last_contact / next_contact / next_reason are kept in the file untouched but
+# not shown as fields: contact is logged with 记一次联系, which sets last_contact.
+HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
+COLUMN_WIDTH = 720
+LABEL_WIDTH = 84
+
+
+def _as_list(v) -> list[str]:
+    if v is None or v == "":
+        return []
+    return list(v) if isinstance(v, list) else [v]
+
+
+def _single_line_ok(s: str) -> bool:
+    return all(_yaml_printable(c) for c in s)
+
+
+@dataclass
+class _Binding:
+    key: str
+    kind: str
+    widget: QWidget
+    original: object          # value as loaded (None if the key was absent)
+    editable: bool
+
+    def current(self):
+        if self.kind == LIST:
+            return self.widget.values()
+        return self.widget.text()
+
+    def unchanged(self) -> bool:
+        cur = self.current()
+        if self.kind == LIST:
+            return cur == _as_list(self.original)
+        return cur == ("" if self.original is None else self.original)
+
+
+def _label(text: str, name: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName(name)
+    return lab
+
+
+def _hairline() -> QFrame:
+    f = QFrame()
+    f.setObjectName("Hairline")
+    f.setFrameShape(QFrame.Shape.NoFrame)
+    return f
+
+
+class _Card(QFrame):
+    """A rounded card with rows separated by inset hairlines."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Card")
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(0, 6, 0, 6)
+        self.lay.setSpacing(0)
+        self._rows = 0
+
+    def add_row(self, label: str | None, widget: QWidget) -> None:
+        if self._rows:
+            sep = QHBoxLayout()
+            sep.setContentsMargins(18 + (LABEL_WIDTH + 12 if label is not None else 0), 0, 0, 0)
+            sep.addWidget(_hairline())
+            self.lay.addLayout(sep)
+        row = QHBoxLayout()
+        row.setContentsMargins(18, 5, 14, 5)
+        row.setSpacing(12)
+        if label is not None:
+            lab = _label(label, "FieldLabel")
+            lab.setFixedWidth(LABEL_WIDTH)
+            lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            row.addWidget(lab)
+        row.addWidget(widget, 1)
+        self.lay.addLayout(row)
+        self._rows += 1
+
+
+class _Segmented(QFrame):
+    def __init__(self, labels: list[str], parent=None):
+        super().__init__(parent)
+        self.setObjectName("Segmented")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(3, 3, 3, 3)
+        lay.setSpacing(2)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.buttons: list[QPushButton] = []
+        for i, text in enumerate(labels):
+            b = QPushButton(text)
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.group.addButton(b, i)
+            lay.addWidget(b)
+            self.buttons.append(b)
+        self.buttons[0].setChecked(True)
+
+
+def _centered(widget: QWidget) -> QWidget:
+    """Wrap ``widget`` so that it stays a readable column in the middle."""
+    outer = QWidget()
+    h = QHBoxLayout(outer)
+    h.setContentsMargins(28, 0, 28, 0)
+    h.addStretch(1)
+    widget.setMaximumWidth(COLUMN_WIDTH)
+    widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    h.addWidget(widget, 100)
+    h.addStretch(1)
+    return outer
+
+
+class PersonEditor(QWidget):
+    edited = Signal()                 # any widget edited by the user
+    message = Signal(str)             # short notice for the status bar
+
+    def __init__(self, parent=None, confirm_link: Callable[[str], bool] | None = None,
+                 today: Callable[[], dt.date] = dt.date.today):
+        super().__init__(parent)
+        self.setObjectName("Content")
+        self.person: Person | None = None
+        self._bindings: list[_Binding] = []
+        self._body_touched = False
+        self._loading = False
+        self._today = today
+        self._tasks: list[bodyops.Task] = []
+
+        # ---- header
+        self.avatar = QLabel()
+        self.avatar.setFixedSize(68, 68)
+        self.title = _label("", "Display")
+        self.subtitle = _label("", "Subtitle")
+        self.hint = _label("", "Hint")
+        for lab in (self.title, self.subtitle, self.hint):
+            lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        names = QVBoxLayout()
+        names.setSpacing(2)
+        names.addStretch(1)
+        names.addWidget(self.title)
+        names.addWidget(self.subtitle)
+        names.addWidget(self.hint)
+        names.addStretch(1)
+
+        self.btn_contact = QPushButton("记一次联系")
+        self.btn_gift = QPushButton("记一次送礼")
+        for b in (self.btn_contact, self.btn_gift):
+            b.setProperty("pill", True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        top.addWidget(self.avatar)
+        top.addLayout(names, 1)
+        top.addWidget(self.btn_contact, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.btn_gift, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.tabs = _Segmented(["资料", "笔记"])
+        self.btn_profile, self.btn_notes = self.tabs.buttons
+        self.save_state = _label("", "SaveState")
+        self.btn_save = QPushButton("保存")
+        self.btn_save.setProperty("primary", True)
+        self.btn_save.setToolTip("Ctrl+S")
+        self.btn_save.setEnabled(False)
+        bar = QHBoxLayout()
+        bar.addWidget(self.tabs)
+        bar.addStretch(1)
+        bar.addWidget(self.save_state)
+        bar.addSpacing(8)
+        bar.addWidget(self.btn_save)
+
+        self.banner = _label("", "Banner")
+        self.banner.setWordWrap(True)
+        self.banner.setVisible(False)
+
+        header = QWidget()
+        hv = QVBoxLayout(header)
+        hv.setContentsMargins(0, 26, 0, 10)
+        hv.setSpacing(14)
+        hv.addLayout(top)
+        hv.addWidget(self.banner)
+        hv.addLayout(bar)
+
+        # ---- profile page
+        self.column = QWidget()
+        self.column_lay = QVBoxLayout(self.column)
+        self.column_lay.setContentsMargins(0, 8, 0, 28)
+        self.column_lay.setSpacing(6)
+        self.tasks_list = QListWidget()
+        self.tasks_list.setObjectName("TaskList")
+        self.tasks_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.tasks_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.tasks_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.tasks_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self.tasks_list.itemChanged.connect(self._on_task_toggled)
+        self.tasks_empty = _label("还没有。在笔记的「答应过的事」一节写一行 - [ ]，就会出现在这里。", "Hint")
+        self.tasks_empty.setWordWrap(True)
+        profile = QScrollArea()
+        profile.setWidgetResizable(True)
+        profile.setFrameShape(QFrame.Shape.NoFrame)
+        profile.setWidget(_centered(self.column))
+
+        # ---- notes page
+        self.body_edit = QPlainTextEdit()
+        self.body_edit.setObjectName("BodyEdit")
+        self.body_edit.document().setDocumentMargin(20)
+        self.body_edit.textChanged.connect(self._on_body_changed)
+        self.preview = SafeBrowser(confirm=confirm_link)
+        self.preview.setObjectName("Preview")
+        self.preview.document().setDocumentMargin(20)
+        self.body_stack = QStackedWidget()
+        self.body_stack.addWidget(self.body_edit)
+        self.body_stack.addWidget(self.preview)
+        self.btn_preview = QPushButton("预览")
+        self.btn_preview.setCheckable(True)
+        self.btn_preview.setProperty("flat", True)
+        self.btn_preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_preview.toggled.connect(self._toggle_preview)
+        notes_col = QWidget()
+        nl = QVBoxLayout(notes_col)
+        nl.setContentsMargins(0, 4, 0, 24)
+        nl.setSpacing(6)
+        nrow = QHBoxLayout()
+        nrow.addWidget(_label("Markdown", "Hint"))
+        nrow.addStretch(1)
+        nrow.addWidget(self.btn_preview)
+        nl.addLayout(nrow)
+        nl.addWidget(self.body_stack, 1)
+        notes = _centered(notes_col)
+
+        self.pages = QStackedWidget()
+        self.pages.addWidget(profile)
+        self.pages.addWidget(notes)
+        self.tabs.group.idClicked.connect(self.pages.setCurrentIndex)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(_centered(header))
+        lay.addWidget(self.pages, 1)
+        self.set_person(None)
+
+    def show_page(self, index: int) -> None:
+        self.tabs.buttons[index].setChecked(True)
+        self.pages.setCurrentIndex(index)
+
+    # ------------------------------------------------------------- loading
+    def set_person(self, person: Person | None) -> None:
+        self.person = person
+        self.refresh()
+
+    def refresh(self) -> None:
+        self._loading = True
+        try:
+            self._build_form()
+            p = self.person
+            self.body_edit.setPlainText(p.body if p else "")
+            self._body_touched = False
+            self._refresh_tasks()
+            if self.btn_preview.isChecked():
+                self._render_preview()
+            ro = p is None or p.read_only_reason is not None
+            self.body_edit.setReadOnly(ro)
+            self.btn_contact.setEnabled(not ro)
+            self.btn_gift.setEnabled(not ro)
+            self.tasks_list.setEnabled(not ro)
+            if p is not None and p.read_only_reason:
+                reason = {"symlink": "这是一个软链接文件", "unclosed": "frontmatter 没有闭合的 ---"}
+                self.show_banner(f"只读：{reason.get(p.read_only_reason, p.read_only_reason)}，应用不会修改它。")
+            else:
+                self.hide_banner()
+            self._update_header()
+            self.set_dirty(False)
+        finally:
+            self._loading = False
+
+    def _clear_form(self) -> None:
+        self.tasks_list.setParent(None)
+        self.tasks_empty.setParent(None)
+        while self.column_lay.count():
+            item = self.column_lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        self._bindings = []
+
+    def _add_section(self, title: str, card: QWidget) -> None:
+        head = _label(title, "CardTitle")
+        head.setContentsMargins(18, 14, 0, 2)
+        self.column_lay.addWidget(head)
+        self.column_lay.addWidget(card)
+
+    def _build_form(self) -> None:
+        self._clear_form()
+        p = self.person
+        if p is None:
+            self.column_lay.addStretch(1)
+            return
+        doc = p.doc
+        read_only_person = p.read_only_reason is not None
+        promises_added = False
+        if not doc.has_frontmatter:
+            note = _Card()
+            note.add_row(None, _label("这个文件没有 frontmatter，只能在「笔记」里编辑正文。", "Hint"))
+            self._add_section("资料", note)
+        else:
+            labels = {k: (lab, kind) for k, lab, kind in KNOWN_FIELDS}
+            extras = [k for k in doc.keys() if k not in _KNOWN]
+            for title, keys in GROUPS:
+                if title == "其他":
+                    keys = keys + extras
+                card = _Card()
+                for key in keys:
+                    label, kind = labels.get(key, (key, None))
+                    present = doc.has(key)
+                    original = doc.get(key) if present else None
+                    editable = doc.is_editable(key) and not read_only_person
+                    if kind is None:
+                        kind = LIST if isinstance(original, list) else TEXT
+                    if kind in (DATE, TEXT) and isinstance(original, list):
+                        kind = LIST
+                    if isinstance(original, str) and not _single_line_ok(original):
+                        editable = False
+                    widget = self._make_widget(kind, original, editable, present, key)
+                    card.add_row(label, widget)
+                    self._bindings.append(_Binding(key, kind, widget, original,
+                                                   editable and widget.isEnabled()))
+                self._add_section(title, card)
+                if title == PROMISES_AFTER:
+                    self._add_promises()
+                    promises_added = True
+        if not promises_added:
+            self._add_promises()
+        self.column_lay.addStretch(1)
+
+    def _add_promises(self) -> None:
+        card = _Card()
+        holder = QWidget()
+        hv = QVBoxLayout(holder)
+        hv.setContentsMargins(0, 0, 0, 0)
+        hv.setSpacing(0)
+        hv.addWidget(self.tasks_list)
+        hv.addWidget(self.tasks_empty)
+        card.add_row(None, holder)
+        self._add_section("答应过的事", card)
+
+    def _make_widget(self, kind, original, editable, present, key) -> QWidget:
+        if present and not self.person.doc.is_editable(key) and original is None:
+            w = _label("多行或特殊写法，原样保留；请在文本编辑器里修改", "Verbatim")
+            w.setEnabled(False)
+            return w
+        if kind == LIST:
+            w = TagEdit(placeholder="添加…")
+            w.set_values(_as_list(original))
+            w.changed.connect(self._on_edited)
+        elif kind == DATE:
+            w = DateEdit()
+            w.setText(original or "")
+            w.changed.connect(self._on_edited)
+        else:
+            w = QLineEdit()
+            w.setText(original or "")
+            w.setPlaceholderText("未填写")
+            w.textEdited.connect(self._on_edited)
+        if not editable:
+            w.setReadOnly(True)
+            w.setToolTip("这个字段的写法在界面里只读，原样保留")
+        return w
+
+    def _refresh_tasks(self) -> None:
+        self.tasks_list.blockSignals(True)
+        self.tasks_list.clear()
+        self._tasks = self.person.tasks() if self.person else []
+        for t in self._tasks:
+            item = QListWidgetItem(t.text)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if t.done else Qt.CheckState.Unchecked)
+            self.tasks_list.addItem(item)
+        self.tasks_list.blockSignals(False)
+        rows = sum(self.tasks_list.sizeHintForRow(i) for i in range(self.tasks_list.count()))
+        self.tasks_list.setFixedHeight(max(0, rows + 4))
+        self.tasks_list.setVisible(bool(self._tasks))
+        self.tasks_empty.setVisible(not self._tasks)
+
+    # -------------------------------------------------------------- header
+    def _value(self, key: str) -> str:
+        b = self.binding(key)
+        if b is not None and b.kind != LIST and hasattr(b.widget, "text"):
+            return b.current().strip()
+        return self.person.field(key).strip() if self.person else ""
+
+    def _update_header(self) -> None:
+        p = self.person
+        if p is None:
+            self.avatar.clear()
+            for lab in (self.title, self.subtitle, self.hint):
+                lab.setText("")
+            return
+        name = self._value("name") or p.stem
+        self.title.setText(name)
+        self.avatar.setPixmap(theme.avatar_pixmap(name, p.stem, 68, max(2.0, self.devicePixelRatioF())))
+        role, org = self._value("role"), self._value("org")
+        sub = " · ".join(x for x in (role, org) if x) or detail_line(p)
+        self.subtitle.setText(sub)
+        self.subtitle.setVisible(bool(sub))
+        nxt, why, last = self._value("next_contact"), self._value("next_reason"), self._value("last_contact")
+        if nxt:
+            hint = f"下次联系 {nxt}" + (f"，{why}" if why else "")
+        elif last:
+            hint = f"上次联系 {last}"
+        else:
+            hint = "还没有联系记录"
+        self.hint.setText(hint)
+
+    def set_dirty(self, dirty: bool) -> None:
+        p = self.person
+        editable = p is not None and p.read_only_reason is None
+        self.btn_save.setEnabled(dirty and editable)
+        if p is None:
+            text = ""
+        elif not editable:
+            text = "只读"
+        else:
+            text = "有未保存的修改" if dirty else "已保存"
+        self.save_state.setText(text)
+        self.save_state.setProperty("dirty", bool(dirty and editable))
+        theme.repolish(self.save_state)
+
+    # ------------------------------------------------------------ editing
+    def binding(self, key: str) -> _Binding | None:
+        return next((b for b in self._bindings if b.key == key), None)
+
+    def _on_edited(self, *_a) -> None:
+        if not self._loading:
+            self._update_header()
+            self.edited.emit()
+
+    def _on_body_changed(self) -> None:
+        if not self._loading:
+            self._body_touched = True
+            self.edited.emit()
+
+    def validate(self) -> list[str]:
+        """Labels of fields that cannot be saved as they are."""
+        bad = []
+        for b in self._bindings:
+            if b.editable and b.kind == DATE and not b.unchanged() and not valid_date_text(b.current()):
+                bad.append(b.key)
+        return bad
+
+    def flush(self) -> list[str]:
+        """Copy changed widgets into the Document.  Returns fields that were invalid."""
+        p = self.person
+        if p is None or p.read_only_reason:
+            return []
+        bad = self.validate()
+        for b in self._bindings:
+            if not b.editable or b.key in bad or b.unchanged():
+                continue
+            value = b.current()
+            if b.kind == DATE:
+                value = value.strip()
+            if b.original is None and value in ("", []):
+                continue
+            p.set(b.key, value)
+            b.original = p.doc.get(b.key)
+        if self._body_touched:
+            text = self.body_edit.toPlainText()
+            orig = p.body.replace("\r\n", "\n").replace("\r", "\n")
+            if text != orig:
+                nl = p.doc.newline
+                p.set_body(text.replace("\n", nl) if nl != "\n" else text)
+            self._body_touched = False
+        return bad
+
+    def has_changes(self) -> bool:
+        """True if the Document (after flushing) differs from the file as loaded."""
+        p = self.person
+        if p is None or p.read_only_reason:
+            return False
+        self.flush()
+        return sha256(p.doc.to_bytes()) != p.disk_hash or bool(self.validate())
+
+    # ------------------------------------------------------- quick actions
+    def record_contact(self, day: dt.date, occasion: str, content: str) -> None:
+        self.flush()
+        self.person.record_contact(day, occasion, content)
+        self.refresh()
+        self.edited.emit()
+
+    def record_gift(self, day: dt.date, item: str, occasion: str, reaction: str) -> None:
+        self.flush()
+        self.person.record_gift(day, item, occasion, reaction)
+        self.refresh()
+        self.edited.emit()
+
+    def toggle_task(self, index: int, done: bool) -> None:
+        self.flush()
+        fresh = self.person.tasks()
+        old = self._tasks[index]
+        match = next((t for t in fresh if t.line == old.line and t.raw == old.raw), None)
+        if match is None:
+            self.message.emit("正文已改动，任务列表已刷新，请再勾一次。")
+            self.refresh()
+            return
+        try:
+            self.person.set_task(match, done)
+        except bodyops.LineMismatch:
+            self.message.emit("正文已改动，任务列表已刷新，请再勾一次。")
+        self.refresh()
+        self.edited.emit()
+
+    def _on_task_toggled(self, item: QListWidgetItem) -> None:
+        if self._loading:
+            return
+        row = self.tasks_list.row(item)
+        self.toggle_task(row, item.checkState() == Qt.CheckState.Checked)
+
+    # ------------------------------------------------------------ preview
+    def _toggle_preview(self, on: bool) -> None:
+        if on:
+            self._render_preview()
+            self.body_stack.setCurrentWidget(self.preview)
+            self.btn_preview.setText("编辑")
+        else:
+            self.body_stack.setCurrentWidget(self.body_edit)
+            self.btn_preview.setText("预览")
+
+    def _render_preview(self) -> None:
+        base = self.person.path.parent if self.person else None
+        self.preview.show_markdown(self.body_edit.toPlainText(), base)
+
+    # ------------------------------------------------------------- banner
+    def show_banner(self, text: str) -> None:
+        self.banner.setText(text)
+        self.banner.setVisible(True)
+
+    def hide_banner(self) -> None:
+        self.banner.setVisible(False)

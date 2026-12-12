@@ -1,0 +1,71 @@
+"""Settings file, process hardening and list filtering (no Qt needed)."""
+
+from __future__ import annotations
+
+import json
+import resource
+import shutil
+import stat
+from pathlib import Path
+
+from forest import harden, settings
+from forest.search.filter import all_tags, filter_people
+from forest.vault import Library
+
+FIXTURES = Path(__file__).parent / "fixtures" / "library"
+
+
+def test_settings_roundtrip(tmp_path):
+    path = tmp_path / "forest" / "settings.json"
+    s = settings.load(path)
+    assert s == settings.Settings()
+    for i in range(10):
+        (tmp_path / f"lib{i}").mkdir()
+        s.remember_library(tmp_path / f"lib{i}")
+    s.remember_library(tmp_path / "lib3")
+    settings.save(s, path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    again = settings.load(path)
+    assert again.library == str(tmp_path / "lib3")
+    assert again.recent_libraries[0] == str(tmp_path / "lib3")
+    assert len(again.recent_libraries) == settings.MAX_RECENT
+    settings.save(again, path)                 # overwrite keeps 0600
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert [p.name for p in path.parent.iterdir()] == ["settings.json"]
+
+
+def test_settings_bad_content_falls_back(tmp_path):
+    path = tmp_path / "settings.json"
+    for content in ["not json", "[1, 2]", '{"library": 5, "stale_days": "x", "due_days": -1}']:
+        path.write_text(content)
+        assert settings.load(path) == settings.Settings()
+    path.write_text(json.dumps({"stale_days": 30, "recent_libraries": ["/a", 3]}))
+    s = settings.load(path)
+    assert s.stale_days == 30 and s.recent_libraries == ["/a"]
+
+
+def test_harden_disables_core_dumps():
+    # Run in a child so the test process itself keeps its limits.
+    import subprocess
+    import sys
+    code = ("import resource, json; from forest import harden; r = harden.disable_core_dumps();"
+            "print(json.dumps([r, resource.getrlimit(resource.RLIMIT_CORE)]))")
+    src = str(Path(__file__).parents[1] / "src")
+    out = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True,
+                         env={"PYTHONPATH": src, "PATH": "/usr/bin:/bin"}, check=True)
+    result, limit = json.loads(out.stdout)
+    assert result == {"rlimit_core": True, "not_dumpable": True}
+    assert limit == [0, 0]
+    assert callable(harden.disable_core_dumps) and resource.RLIMIT_CORE >= 0
+
+
+def test_filter_people(tmp_path):
+    root = tmp_path / "lib"
+    shutil.copytree(FIXTURES, root)
+    people = Library(root).scan().people
+    assert all_tags(people)[:3] == ["faculty", "forestry", "gis"]
+    stems = lambda q, t=None: [p.stem for p in filter_people(people, q, t)]
+    assert stems("", "FORESTRY") == ["alex-morgan", "wang-xiao"]
+    assert stems("morgan") == ["alex-morgan"]
+    assert stems("gis 实习") == ["lena-fischer", "wang-xiao"]
+    assert stems("没有这个词") == []

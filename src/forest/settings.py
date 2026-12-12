@@ -1,0 +1,73 @@
+"""Settings in ~/.config/forest/settings.json.
+
+Only paths and numbers are stored; never names, file names of people or note
+text.  The file is written atomically with mode 0600.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from . import paths
+from .vault.library import atomic_replace
+
+MAX_RECENT = 8
+FILE_NAME = "settings.json"
+
+
+@dataclass
+class Settings:
+    library: str = ""
+    recent_libraries: list[str] = field(default_factory=list)
+    stale_days: int = 60
+    due_days: int = 7
+
+    def remember_library(self, path: str | os.PathLike) -> None:
+        p = str(Path(path).expanduser().resolve())
+        self.library = p
+        self.recent_libraries = [p] + [r for r in self.recent_libraries if r != p]
+        del self.recent_libraries[MAX_RECENT:]
+
+    def forget_library(self, path: str) -> None:
+        self.recent_libraries = [r for r in self.recent_libraries if r != path]
+        if self.library == path:
+            self.library = ""
+
+
+def settings_path() -> Path:
+    return paths.config_dir() / FILE_NAME
+
+
+def load(path: Path | None = None) -> Settings:
+    path = path or settings_path()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError, OSError):
+        return Settings()
+    if not isinstance(raw, dict):
+        return Settings()
+    s = Settings()
+    if isinstance(raw.get("library"), str):
+        s.library = raw["library"]
+    rec = raw.get("recent_libraries")
+    if isinstance(rec, list):
+        s.recent_libraries = [r for r in rec if isinstance(r, str)][:MAX_RECENT]
+    for key in ("stale_days", "due_days"):
+        v = raw.get(key)
+        if isinstance(v, int) and 0 < v < 10000:
+            setattr(s, key, v)
+    return s
+
+
+def save(s: Settings, path: Path | None = None) -> None:
+    path = path or settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    data = (json.dumps(asdict(s), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if path.exists():
+        atomic_replace(path, data, 0o600)
+    else:
+        from .vault.library import atomic_create
+        atomic_create(path, data, 0o600)

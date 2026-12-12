@@ -1,0 +1,189 @@
+"""Small input widgets: tag chips and a date field that may be empty."""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+from PySide6.QtCore import QDate, Qt, Signal
+from PySide6.QtWidgets import (
+    QCalendarWidget, QDialog, QHBoxLayout, QLineEdit, QToolButton, QVBoxLayout,
+    QWidget, QDialogButtonBox, QSizePolicy, QLayout,
+)
+
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def valid_date_text(text: str) -> bool:
+    text = text.strip()
+    if text == "":
+        return True
+    if not _DATE_RE.match(text):
+        return False
+    try:
+        dt.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+class TagEdit(QWidget):
+    """Removable chips plus an input box.  Enter or a comma adds a tag."""
+
+    changed = Signal()
+
+    def __init__(self, parent=None, placeholder: str = "输入后回车添加"):
+        super().__init__(parent)
+        self._values: list[str] = []
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(6)
+        self._layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        self.input = QLineEdit(self)
+        self.input.setPlaceholderText(placeholder)
+        self.input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.input.returnPressed.connect(self._commit_input)
+        self.input.textEdited.connect(self._on_edited)
+        self._layout.addWidget(self.input)
+
+    def values(self) -> list[str]:
+        pending = self._split(self.input.text())
+        return self._values + [p for p in pending if p not in self._values]
+
+    def set_values(self, values: list[str]) -> None:
+        self._values = list(values)
+        self.input.clear()
+        self._rebuild()
+
+    def add(self, text: str) -> None:
+        for part in self._split(text):
+            if part not in self._values:
+                self._values.append(part)
+        self._rebuild()
+        self.changed.emit()
+
+    def remove(self, text: str) -> None:
+        if text in self._values:
+            self._values.remove(text)
+            self._rebuild()
+            self.changed.emit()
+
+    def chips(self) -> list[QToolButton]:
+        return [w for w in self.findChildren(QToolButton) if w.property("chip") is not None]
+
+    def setReadOnly(self, ro: bool) -> None:
+        self.input.setReadOnly(ro)
+        for c in self.chips():
+            c.setEnabled(not ro)
+
+    # -- internals
+    @staticmethod
+    def _split(text: str) -> list[str]:
+        return [p.strip() for p in re.split(r"[,，、]", text) if p.strip()]
+
+    def _commit_input(self) -> None:
+        text = self.input.text()
+        self.input.clear()
+        if text.strip():
+            self.add(text)
+
+    def _on_edited(self, text: str) -> None:
+        if re.search(r"[,，、]$", text):
+            self._commit_input()
+        else:
+            self.changed.emit()
+
+    def _rebuild(self) -> None:
+        for c in self.chips():
+            self._layout.removeWidget(c)
+            c.deleteLater()
+        for i, v in enumerate(self._values):
+            b = QToolButton(self)
+            b.setText(f"{v}  ×")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setProperty("chip", v)
+            b.setToolTip("点击删除")
+            b.setAutoRaise(False)
+            b.clicked.connect(lambda _=False, v=v: self.remove(v))
+            self._layout.insertWidget(i, b)
+
+
+class DateEdit(QWidget):
+    """A YYYY-MM-DD text box with a calendar button.  Empty is allowed."""
+
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.line = QLineEdit(self)
+        self.line.setPlaceholderText("YYYY-MM-DD")
+        self.line.textEdited.connect(self._on_edited)
+        self.button = QToolButton(self)
+        self.button.setObjectName("CalendarButton")
+        self.button.setText("日历")
+        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.button.clicked.connect(self.pick)
+        lay.addWidget(self.line)
+        lay.addWidget(self.button)
+
+    def text(self) -> str:
+        return self.line.text()
+
+    def setText(self, text: str) -> None:
+        self.line.setText(text)
+        self._style()
+
+    def is_valid(self) -> bool:
+        return valid_date_text(self.line.text())
+
+    def setReadOnly(self, ro: bool) -> None:
+        self.line.setReadOnly(ro)
+        self.button.setEnabled(not ro)
+
+    def set_date(self, day: dt.date | None) -> None:
+        self.line.setText(day.isoformat() if day else "")
+        self._style()
+        self.changed.emit()
+
+    def pick(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("选择日期")
+        cal = QCalendarWidget(dlg)
+        cal.setFirstDayOfWeek(Qt.DayOfWeek.Monday)
+        if self.is_valid() and self.line.text().strip():
+            d = dt.date.fromisoformat(self.line.text().strip())
+            cal.setSelectedDate(QDate(d.year, d.month, d.day))
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dlg)
+        box.button(QDialogButtonBox.StandardButton.Ok).setText("选定")
+        box.button(QDialogButtonBox.StandardButton.Ok).setProperty("primary", True)
+        box.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        clear = box.addButton("清空", QDialogButtonBox.ButtonRole.ResetRole)
+        box.accepted.connect(dlg.accept)
+        box.rejected.connect(dlg.reject)
+        clear.clicked.connect(lambda: dlg.done(2))
+        cal.activated.connect(lambda _d: dlg.accept())
+        cal.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+        cal.setGridVisible(False)
+        v = QVBoxLayout(dlg)
+        v.setContentsMargins(16, 16, 16, 14)
+        v.setSpacing(12)
+        v.addWidget(cal)
+        v.addWidget(box)
+        r = dlg.exec()
+        if r == QDialog.DialogCode.Accepted:
+            q = cal.selectedDate()
+            self.set_date(dt.date(q.year(), q.month(), q.day()))
+        elif r == 2:
+            self.set_date(None)
+
+    def _on_edited(self, _text: str) -> None:
+        self._style()
+        self.changed.emit()
+
+    def _style(self) -> None:
+        self.line.setProperty("invalid", not self.is_valid())
+        self.line.style().unpolish(self.line)
+        self.line.style().polish(self.line)
+        self.line.setToolTip("" if self.is_valid() else "日期要写成 YYYY-MM-DD，或者留空")

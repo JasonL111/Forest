@@ -1,0 +1,376 @@
+"""Look and feel: colour tokens, one style sheet, avatars.
+
+The design language is calm and spacious: a tinted sidebar, white (or dark
+grey) rounded cards on a soft background, a clear type scale and hairline
+separators.  Light and dark follow the desktop's colour scheme, and the
+accent colour is the desktop's own highlight colour.  No third-party
+artwork or fonts are bundled: text uses the system font, avatars are drawn.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+import zlib
+from dataclasses import dataclass
+
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import (
+    QColor, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath,
+    QPalette, QPixmap,
+)
+from PySide6.QtWidgets import QApplication, QStyleFactory, QWidget
+
+DEFAULT_ACCENT = "#2f7de1"
+
+
+@dataclass(frozen=True)
+class Tokens:
+    dark: bool
+    window: str
+    sidebar: str
+    card: str
+    field: str          # input background on hover / focus
+    hairline: str
+    border: str
+    text: str
+    secondary: str
+    tertiary: str
+    accent: str
+    accent_text: str
+    accent_soft: str
+    danger: str
+    warn_bg: str
+    warn_text: str
+    chip: str
+
+
+def _mix(a: str, b: str, t: float) -> str:
+    ca, cb = QColor(a), QColor(b)
+    r = round(ca.red() + (cb.red() - ca.red()) * t)
+    g = round(ca.green() + (cb.green() - ca.green()) * t)
+    bl = round(ca.blue() + (cb.blue() - ca.blue()) * t)
+    return QColor(r, g, bl).name()
+
+
+def tokens(dark: bool, accent: str = DEFAULT_ACCENT) -> Tokens:
+    if dark:
+        return Tokens(
+            dark=True, window="#1c1c1e", sidebar="#232325", card="#2a2a2d",
+            field="#333337", hairline="#38383b", border="#46464a",
+            text="#f2f2f4", secondary="#a1a1a6", tertiary="#6c6c71",
+            accent=accent, accent_text="#ffffff", accent_soft=_mix("#2a2a2d", accent, 0.28),
+            danger="#ff6b61", warn_bg="#3a3020", warn_text="#f3cf8a", chip="#3a3a3e",
+        )
+    return Tokens(
+        dark=False, window="#f6f6f8", sidebar="#ececf0", card="#ffffff",
+        field="#f2f2f5", hairline="#e7e7ec", border="#d6d6dc",
+        text="#1d1d1f", secondary="#6e6e73", tertiary="#a5a5aa",
+        accent=accent, accent_text="#ffffff", accent_soft=_mix("#ffffff", accent, 0.14),
+        danger="#d93b30", warn_bg="#fff4dc", warn_text="#7a5310", chip="#eeeef2",
+    )
+
+
+# ------------------------------------------------------------- detection
+def system_is_dark(app: QGuiApplication | None = None) -> bool:
+    app = app or QGuiApplication.instance()
+    try:
+        scheme = app.styleHints().colorScheme()
+        if scheme == Qt.ColorScheme.Dark:
+            return True
+        if scheme == Qt.ColorScheme.Light:
+            return False
+    except AttributeError:
+        pass
+    return app.palette().color(QPalette.ColorRole.Window).lightness() < 128
+
+
+def system_accent(app: QGuiApplication | None = None) -> str:
+    app = app or QGuiApplication.instance()
+    c = app.palette().color(QPalette.ColorRole.Accent) if hasattr(QPalette.ColorRole, "Accent") \
+        else app.palette().color(QPalette.ColorRole.Highlight)
+    # Ignore greys and near-black/near-white highlights: they make poor accents.
+    if c.hsvSaturation() < 60 or not 60 < c.value() <= 255:
+        return DEFAULT_ACCENT
+    return c.name()
+
+
+# ----------------------------------------------------------------- apply
+class Theme:
+    """Applies tokens to the application and keeps following the system scheme."""
+
+    def __init__(self, app: QApplication):
+        self.app = app
+        self.accent = system_accent(app)
+        if "Fusion" in QStyleFactory.keys():
+            app.setStyle("Fusion")
+        base = app.font()
+        if base.pointSizeF() < 10.5:
+            base.setPointSizeF(10.5)
+        app.setFont(base)
+        self.t = tokens(system_is_dark(app), self.accent)
+        self.apply()
+        try:
+            app.styleHints().colorSchemeChanged.connect(self._on_scheme)
+        except AttributeError:
+            pass
+
+    def _on_scheme(self, *_a) -> None:
+        dark = system_is_dark(self.app)
+        if dark != self.t.dark:
+            self.t = tokens(dark, self.accent)
+            self.apply()
+
+    def apply(self) -> None:
+        self.app.setPalette(palette(self.t))
+        self.app.setStyleSheet(stylesheet(self.t))
+        for w in self.app.topLevelWidgets():
+            w.update()
+
+
+def current() -> Tokens:
+    app = QApplication.instance()
+    th = getattr(app, "_forest_theme", None) if app else None
+    if th is not None:
+        return th.t
+    return tokens(system_is_dark(app) if app else False)
+
+
+def install(app: QApplication) -> Theme:
+    th = Theme(app)
+    app._forest_theme = th
+    return th
+
+
+def palette(t: Tokens) -> QPalette:
+    p = QPalette()
+    R = QPalette.ColorRole
+    p.setColor(R.Window, QColor(t.window))
+    p.setColor(R.WindowText, QColor(t.text))
+    p.setColor(R.Base, QColor(t.card))
+    p.setColor(R.AlternateBase, QColor(t.field))
+    p.setColor(R.Text, QColor(t.text))
+    p.setColor(R.Button, QColor(t.card))
+    p.setColor(R.ButtonText, QColor(t.text))
+    p.setColor(R.Highlight, QColor(t.accent))
+    p.setColor(R.HighlightedText, QColor(t.accent_text))
+    p.setColor(R.ToolTipBase, QColor(t.card))
+    p.setColor(R.ToolTipText, QColor(t.text))
+    p.setColor(R.PlaceholderText, QColor(t.tertiary))
+    p.setColor(R.Link, QColor(t.accent))
+    p.setColor(R.Mid, QColor(t.border))
+    p.setColor(R.Midlight, QColor(t.hairline))
+    if hasattr(R, "Accent"):
+        p.setColor(R.Accent, QColor(t.accent))
+    for role in (R.WindowText, R.Text, R.ButtonText):
+        p.setColor(QPalette.ColorGroup.Disabled, role, QColor(t.tertiary))
+    return p
+
+
+def stylesheet(t: Tokens) -> str:
+    return f"""
+* {{ outline: 0; }}
+QMainWindow, QDialog {{ background: {t.window}; }}
+QToolTip {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
+            border-radius: 6px; padding: 4px 8px; }}
+
+QMenuBar {{ background: {t.window}; color: {t.text}; border: none; padding: 2px 6px; }}
+QMenuBar::item {{ padding: 4px 10px; border-radius: 6px; background: transparent; }}
+QMenuBar::item:selected {{ background: {t.field}; }}
+QMenu {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
+         border-radius: 10px; padding: 6px; }}
+QMenu::item {{ padding: 6px 22px 6px 14px; border-radius: 6px; }}
+QMenu::item:selected {{ background: {t.accent}; color: {t.accent_text}; }}
+QMenu::item:disabled {{ color: {t.tertiary}; }}
+QMenu::separator {{ height: 1px; background: {t.hairline}; margin: 5px 8px; }}
+QStatusBar {{ background: {t.window}; color: {t.secondary}; border: none; }}
+QStatusBar::item {{ border: none; }}
+QSplitter::handle {{ background: {t.hairline}; }}
+QSplitter::handle:horizontal {{ width: 1px; }}
+
+/* sidebar */
+#Sidebar {{ background: {t.sidebar}; }}
+#SearchField {{ background: {t.field if t.dark else "#ffffff"}; border: 1px solid {t.hairline};
+               border-radius: 9px; padding: 6px 10px; color: {t.text};
+               selection-background-color: {t.accent}; }}
+#SearchField:focus {{ border: 2px solid {t.accent}; padding: 5px 9px; }}
+#TagFilter {{ background: transparent; border: none; color: {t.secondary};
+             padding: 3px 6px; font-weight: 600; }}
+#TagFilter:hover {{ color: {t.text}; }}
+#TagFilter QAbstractItemView {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
+                               border-radius: 8px; padding: 4px; outline: 0;
+                               selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
+#PeopleList {{ background: transparent; border: none; }}
+#SidebarFooter {{ color: {t.tertiary}; font-size: 11px; }}
+#SidebarTitle {{ color: {t.text}; font-size: 15px; font-weight: 700; }}
+QPushButton#AddButton {{ background: transparent; border: none; color: {t.secondary};
+                         font-size: 18px; padding: 0 6px; min-height: 0; border-radius: 6px; }}
+QPushButton#AddButton:hover {{ background: {t.field if not t.dark else t.chip}; color: {t.text}; }}
+#SectionLabel {{ color: {t.tertiary}; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; }}
+
+/* content */
+#Content {{ background: {t.window}; }}
+#Card {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 14px; }}
+#CardTitle {{ color: {t.secondary}; font-size: 12px; font-weight: 600; }}
+#Hairline {{ background: {t.hairline}; border: none; max-height: 1px; min-height: 1px; }}
+#FieldLabel {{ color: {t.secondary}; }}
+#Display {{ color: {t.text}; font-size: 26px; font-weight: 600; }}
+#Subtitle {{ color: {t.secondary}; font-size: 14px; }}
+#Hint {{ color: {t.secondary}; font-size: 12px; }}
+#EmptyTitle {{ color: {t.secondary}; font-size: 20px; font-weight: 600; }}
+#EmptyText {{ color: {t.tertiary}; font-size: 13px; }}
+#Verbatim {{ color: {t.tertiary}; font-style: italic; }}
+
+#Card QLineEdit {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
+                   padding: 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
+#Card QLineEdit:hover {{ background: {t.field}; }}
+#Card QLineEdit:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 4px 7px; }}
+#Card QLineEdit:read-only {{ color: {t.secondary}; }}
+#Card QLineEdit:read-only:hover {{ background: transparent; }}
+QLineEdit[invalid="true"], #Card QLineEdit[invalid="true"] {{ border: 2px solid {t.danger}; padding: 4px 7px; }}
+
+QToolButton[chip] {{ background: {t.chip}; color: {t.text}; border: none; border-radius: 11px;
+                     padding: 3px 10px; }}
+QToolButton[chip]:hover {{ background: {t.accent_soft}; }}
+QToolButton[chip]:disabled {{ color: {t.secondary}; }}
+QToolButton#CalendarButton {{ background: transparent; border: none; color: {t.accent};
+                              padding: 4px 6px; border-radius: 6px; }}
+QToolButton#CalendarButton:hover {{ background: {t.field}; }}
+QToolButton#CalendarButton:disabled {{ color: {t.tertiary}; }}
+
+/* buttons */
+QPushButton {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
+               border-radius: 8px; padding: 6px 14px; min-height: 18px; }}
+QPushButton:hover {{ background: {t.field}; }}
+QPushButton:pressed {{ background: {t.hairline}; }}
+QPushButton:disabled {{ color: {t.tertiary}; border-color: {t.hairline}; }}
+QPushButton[primary="true"] {{ background: {t.accent}; color: {t.accent_text}; border: 1px solid {t.accent};
+                               font-weight: 600; }}
+QPushButton[primary="true"]:hover {{ background: {_mix(t.accent, "#000000", 0.08)}; }}
+QPushButton[primary="true"]:disabled {{ background: {t.accent_soft}; border-color: {t.accent_soft};
+                                        color: {t.card if not t.dark else t.tertiary}; }}
+QPushButton[pill="true"] {{ border-radius: 15px; padding: 6px 16px; }}
+QPushButton[danger="true"] {{ color: {t.danger}; }}
+QPushButton[flat="true"] {{ background: transparent; border: none; color: {t.accent}; }}
+QPushButton[flat="true"]:hover {{ background: {t.field}; }}
+
+/* segmented control */
+#Segmented {{ background: {t.field if not t.dark else "#1f1f21"}; border-radius: 9px; }}
+#Segmented QPushButton {{ background: transparent; border: none; border-radius: 7px;
+                          padding: 5px 18px; color: {t.secondary}; font-weight: 600; }}
+#Segmented QPushButton:checked {{ background: {t.card if not t.dark else t.chip}; color: {t.text};
+                                  border: 1px solid {t.hairline}; }}
+
+/* body */
+#BodyEdit, #Preview {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 14px;
+                       color: {t.text}; selection-background-color: {t.accent};
+                       selection-color: {t.accent_text}; }}
+#TaskList {{ background: transparent; border: none; color: {t.text}; }}
+#TaskList::item {{ padding: 6px 2px; }}
+#TaskList::item:selected {{ background: transparent; color: {t.text}; }}
+#TaskList::indicator {{ width: 16px; height: 16px; border-radius: 8px; border: 1.5px solid {t.border};
+                        background: {t.card}; }}
+#TaskList::indicator:checked {{ background: {t.accent}; border-color: {t.accent}; }}
+
+#Banner {{ background: {t.warn_bg}; color: {t.warn_text}; border-radius: 10px; padding: 9px 14px; }}
+#Banner QLabel {{ color: {t.warn_text}; background: transparent; }}
+#Banner QPushButton {{ background: transparent; border: 1px solid {t.warn_text}; color: {t.warn_text};
+                      border-radius: 7px; padding: 3px 12px; }}
+#SaveState {{ color: {t.tertiary}; font-size: 12px; }}
+#SaveState[dirty="true"] {{ color: {t.accent}; font-weight: 600; }}
+
+/* dialogs */
+#DialogTitle {{ color: {t.text}; font-size: 17px; font-weight: 600; }}
+#DialogText {{ color: {t.secondary}; }}
+#DialogError {{ color: {t.danger}; }}
+#DialogCard {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 12px; }}
+#DialogCard QLineEdit {{ background: transparent; border: none; padding: 7px 4px; color: {t.text};
+                         selection-background-color: {t.accent}; }}
+QPlainTextEdit#DiffView {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px;
+                           color: {t.text}; font-family: monospace; }}
+QCalendarWidget QWidget {{ alternate-background-color: {t.field}; }}
+QCalendarWidget QToolButton {{ color: {t.text}; background: transparent; border: none;
+                               padding: 4px 8px; border-radius: 6px; font-weight: 600; }}
+QCalendarWidget QToolButton:hover {{ background: {t.field}; }}
+QCalendarWidget #qt_calendar_navigationbar {{ background: {t.card}; }}
+QCalendarWidget QAbstractItemView {{ background: {t.card}; color: {t.text};
+                                     selection-background-color: {t.accent};
+                                     selection-color: {t.accent_text}; border: none; }}
+
+QScrollArea {{ background: transparent; border: none; }}
+QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {t.border}; border-radius: 3px; min-height: 30px; margin: 0 2px; }}
+QScrollBar::handle:vertical:hover {{ background: {t.tertiary}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {t.border}; border-radius: 3px; min-width: 30px; margin: 2px 0; }}
+QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text}; }}
+"""
+
+
+# --------------------------------------------------------------- avatars
+_AVATAR_COLOURS = [
+    ("#8fb8ff", "#4f7fe0"), ("#ffb38a", "#e8743b"), ("#9ad9a8", "#3f9d5a"),
+    ("#c9a8ff", "#8a5ad6"), ("#ff9fb2", "#d9506d"), ("#8ed7d9", "#2f9aa0"),
+    ("#ffd27a", "#d39a1f"), ("#a9b4f5", "#5f6fd9"), ("#a8c5a0", "#5e8a55"),
+    ("#e6b3a3", "#b4685a"),
+]
+
+
+def _is_cjk(ch: str) -> bool:
+    return unicodedata.east_asian_width(ch) in ("W", "F") and ch.isalpha()
+
+
+def initials(name: str) -> str:
+    name = name.strip()
+    if not name:
+        return "?"
+    if _is_cjk(name[0]):
+        return name[0]
+    words = [w for w in name.replace("-", " ").split() if w[:1].isalnum()]
+    if not words:
+        return name[0].upper()
+    if len(words) == 1:
+        return words[0][0].upper()
+    return (words[0][0] + words[-1][0]).upper()
+
+
+def avatar_colours(key: str) -> tuple[str, str]:
+    return _AVATAR_COLOURS[zlib.crc32(key.encode("utf-8")) % len(_AVATAR_COLOURS)]
+
+
+def paint_avatar(p: QPainter, rect: QRectF, name: str, key: str) -> None:
+    top, bottom = avatar_colours(key)
+    g = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+    g.setColorAt(0, QColor(top))
+    g.setColorAt(1, QColor(bottom))
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    path = QPainterPath()
+    path.addEllipse(rect)
+    p.fillPath(path, g)
+    f = QFont(p.font())
+    text = initials(name)
+    f.setPixelSize(max(9, int(rect.height() * (0.42 if len(text) == 1 else 0.36))))
+    f.setWeight(QFont.Weight.Bold)
+    p.setFont(f)
+    p.setPen(QColor("#ffffff"))
+    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+    p.restore()
+
+
+def avatar_pixmap(name: str, key: str, size: int, dpr: float = 2.0) -> QPixmap:
+    pm = QPixmap(int(size * dpr), int(size * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    paint_avatar(p, QRectF(0, 0, size, size), name, key)
+    p.end()
+    return pm
+
+
+def repolish(w: QWidget) -> None:
+    w.style().unpolish(w)
+    w.style().polish(w)
+    w.update()
