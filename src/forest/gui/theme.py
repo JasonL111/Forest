@@ -298,6 +298,17 @@ QPushButton#NavRow:checked {{ background: {t.accent}; }}
 #FieldLabel {{ color: {t.secondary}; }}
 #Display {{ color: {t.text}; font-size: 26px; font-weight: 600; }}
 #Subtitle {{ color: {t.secondary}; font-size: 14px; }}
+#QuestionEdit {{ background: {t.field}; border: 1px solid transparent; border-radius: 10px;
+                 padding: 6px 8px; color: {t.text}; font-size: 14px; }}
+#QuestionEdit:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 5px 7px; }}
+#AnswerText {{ color: {t.text}; font-size: 14px; background: transparent; }}
+#Card QComboBox {{ background: {t.field}; border: 1px solid transparent; border-radius: 7px;
+                  padding: 4px 10px; color: {t.text}; }}
+#Card QComboBox:hover {{ border: 1px solid {t.hairline}; }}
+#Card QComboBox::drop-down {{ border: none; width: 22px; }}
+#Card QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
+                                    border-radius: 8px; padding: 4px; outline: 0;
+                                    selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
 #Hint {{ color: {t.secondary}; font-size: 12px; }}
 #EmptyTitle {{ color: {t.secondary}; font-size: 20px; font-weight: 600; }}
 #EmptyText {{ color: {t.tertiary}; font-size: 13px; }}

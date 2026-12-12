@@ -1,14 +1,15 @@
-"""Small input widgets: tag chips and a date field that may be empty."""
+"""Small input widgets: tag chips, a date field that may be empty, a switch
+and a combo box with its own chevron."""
 
 from __future__ import annotations
 
 import datetime as dt
 import re
 
-from PySide6.QtCore import QDate, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QDate, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
-    QAbstractButton,
+    QAbstractButton, QComboBox,
     QCalendarWidget, QDialog, QHBoxLayout, QLineEdit, QToolButton, QVBoxLayout,
     QWidget, QDialogButtonBox, QSizePolicy, QLayout,
 )
@@ -218,4 +219,23 @@ class Switch(QAbstractButton):
         p.setBrush(QColor("#ffffff"))
         x = 18 if on else 2
         p.drawEllipse(QRectF(x, 2, 18, 18))
+        p.end()
+
+
+class ChevronCombo(QComboBox):
+    """A combo box that draws its own small chevron, since the styled
+    drop-down in the theme hides the native arrow."""
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        from . import theme
+        t = theme.current()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(t.secondary), 1.6)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        x, y = self.width() - 15.0, self.height() / 2.0
+        p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
         p.end()

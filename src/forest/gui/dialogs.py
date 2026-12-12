@@ -94,18 +94,18 @@ class _FormDialog(_Shell):
 class ContactDialog(_FormDialog):
     """Log a contact. The date defaults to today and can be changed."""
 
-    def __init__(self, parent, today: dt.date):
+    def __init__(self, parent, today: dt.date, occasion: str = ""):
         super().__init__(parent, "记一次联系", "会写在「往来记录」最上面，并把上次联系改成这一天。", "记下")
         self.date = DateEdit(self)
         self.date.setText(today.isoformat())
-        self.occasion = QLineEdit(self)
+        self.occasion = QLineEdit(occasion, self)
         self.occasion.setPlaceholderText("微信、office hour、校友聚餐…")
         self.content = QLineEdit(self)
         self.content.setPlaceholderText("聊了什么")
         self.add_row("日期", self.date)
         self.add_row("场合", self.occasion)
         self.add_row("内容", self.content)
-        self.occasion.setFocus()
+        (self.content if occasion else self.occasion).setFocus()
 
     def validate(self) -> str:
         if not self.date.text().strip() or not self.date.is_valid():
@@ -285,8 +285,8 @@ class Prompter:
         return ChoiceDialog(parent, "打开这个链接？", f"会用系统默认程序打开：\n{url}",
                             [("cancel", "取消", ""), ("open", "打开", "primary")]).exec_choice() == "open"
 
-    def contact(self, parent, today: dt.date):
-        dlg = ContactDialog(parent, today)
+    def contact(self, parent, today: dt.date, occasion: str = ""):
+        dlg = ContactDialog(parent, today, occasion)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def reminder_settings(self, parent, due_days: int, stale_days: int):

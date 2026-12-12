@@ -7,11 +7,19 @@ content of the "model" file:
 
     crash-on-load   prints an out-of-memory line and exits 1
     slow-load       answers /health with 503 for one second first
+    answers\n<json> normal, and answers with the first [keyword, text] pair
+                    of the JSON list whose keyword is in the last message
+                    (used for screenshots)
     anything else   normal
 A chat whose last message is "CRASH" makes it kill itself with SIGSEGV.
+A question that mentions 生日 gets 笔记里没有; one containing ECHO-NOTES gets
+back the file names of the notes it was sent.  /apply-template joins the
+messages, and /tokenize counts one token per two characters, or 100000 when
+the text contains HUGE-PROMPT.
 """
 
 import json
+import re
 import os
 import signal
 import socketserver
@@ -35,7 +43,9 @@ def main():
     print("fake llama-server " + " ".join(a for a in args), flush=True)
     model, sock, keyfile = opt(args, "-m"), opt(args, "--host"), opt(args, "--api-key-file")
     with open(model, "rb") as f:
-        kind = f.read(32)
+        whole = f.read(1 << 20)
+    kind = whole[:32]
+    scripted = json.loads(whole[8:].decode()) if kind.startswith(b"answers\n") else []
     with open(keyfile) as f:
         key = f.read().strip()
     print(f"key length {len(key)}", flush=True)
@@ -75,7 +85,25 @@ def main():
             if self.headers.get("Authorization") != f"Bearer {key}":
                 self._send(401, b'{"error":{"message":"Invalid API Key"}}')
                 return
+            if self.path == "/apply-template":
+                text = "".join(f"<{m.get('role')}>{m.get('content')}" for m in body.get("messages", []))
+                self._send(200, json.dumps({"prompt": text}, ensure_ascii=False).encode())
+                return
+            if self.path == "/tokenize":
+                content = body.get("content", "")
+                n = 100000 if "HUGE-PROMPT" in content else (len(content) + 1) // 2
+                self._send(200, json.dumps({"tokens": list(range(n))}).encode())
+                return
             msgs = body.get("messages", [])
+            last = msgs[-1].get("content", "") if msgs else ""
+            pieces = PIECES
+            hit = next((text for k, text in scripted if k in last), None)
+            if hit is not None:
+                pieces = [hit[i:i + 2] for i in range(0, len(hit), 2)]
+            elif "ECHO-NOTES" in last:
+                pieces = [" ".join(re.findall(r'<笔记 文件="([^"]+)">', last)) or "none"]
+            elif "生日" in last:
+                pieces = ["笔记", "里", "没有", "。"]
             if msgs and msgs[-1].get("content") == "CRASH":
                 os.kill(os.getpid(), signal.SIGSEGV)
                 time.sleep(10)
@@ -89,7 +117,7 @@ def main():
                 self.wfile.flush()
 
             try:
-                for p in PIECES[: body.get("max_tokens") or len(PIECES)]:
+                for p in pieces[: body.get("max_tokens") or len(pieces)]:
                     d = {"choices": [{"delta": {"content": p}}]}
                     chunk(b"data: " + json.dumps(d, ensure_ascii=False).encode() + b"\n\n")
                     time.sleep(0.03)
