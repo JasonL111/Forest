@@ -45,6 +45,24 @@ packaging/build.sh
 
 先在本机下载 `packaging/sources.txt` 里固定版本的 wheel 和 llama.cpp 源码并核对 sha256（放在 `packaging/cache/`，不进 git），然后在固定摘要的 Ubuntu 24.04 和 python:3.13.18 镜像里编译 llama-server 和 AppImage 运行时（`packaging/runtime/runtime.c`，静态链接 libfuse3 和 squashfuse），装配好再打成 squashfs。时间戳取最后一次提交的时间。输出在 `dist/`：AppImage、它的 `.sha256`，和列出每个组件版本与许可证的 `BUNDLE.json`。第一次要编译 llama.cpp，十几分钟；之后有缓存，一两分钟。
 
+### 用 GitHub Actions 发布
+
+每次推送和 PR 都会在 GitHub 上跑全部测试（`.github/workflows/ci.yml`，界面测试无窗口运行，沙箱测试用真的 bwrap；有测试被跳过就算失败）。改了 `packaging/` 的推送会顺便试打一次包，文件留在那次运行的 artifact 里。
+
+发布一个版本：先把 `pyproject.toml` 里的 `version` 改好并合并进 main，然后在 main 上打 tag 推上去：
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`.github/workflows/appimage.yml` 会先跑测试，再从源码打包（tag 和版本号对不上会直接停），记录构建来源证明，最后建一个 Release，挂上 AppImage、`.sha256` 和 `BUNDLE.json`。带 `-` 的 tag（比如 `v0.2.0-rc1`）标成预发布。下载的人可以这样核对：
+
+```sh
+sha256sum -c forest-0.1.0-x86_64.AppImage.sha256
+gh attestation verify forest-0.1.0-x86_64.AppImage --repo JasonL111/forest
+```
+
 ### 在你本机验收 AppImage
 
 1. `sha256sum -c forest-0.1.0-x86_64.AppImage.sha256`：应显示 `OK`。

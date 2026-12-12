@@ -1,0 +1,148 @@
+# Builds the AppImage from source with packaging/build.sh.
+#
+# - A pushed version tag (v0.1.0, matching pyproject.toml) runs the tests,
+#   builds, records build provenance (who built it, from which commit, with
+#   which workflow) and publishes a GitHub Release with the AppImage, its
+#   .sha256 and BUNDLE.json.  Check a download with:
+#     sha256sum -c forest-<version>-x86_64.AppImage.sha256
+#     gh attestation verify forest-<version>-x86_64.AppImage --repo JasonL111/forest
+# - A push that changes packaging/ or this file, or a manual run, builds it
+#   as a test and keeps the files as a run artifact.  No release, no provenance.
+#
+# Every download build.sh makes is pinned by SHA-256 and checked before use.
+# Only those downloads are cached between runs; llama.cpp is compiled fresh
+# every time, so no cache that another run wrote can end up in a release.
+name: appimage
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["**"]
+    paths:
+      - "packaging/**"
+      - ".github/workflows/appimage.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: appimage-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  tests:
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: tests
+    # runs after the tests on a tag; on its own for test builds
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      name: ${{ steps.build.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag matches the version in pyproject.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
+            exit 1
+          fi
+
+      - name: Cache the pinned downloads (build.sh checks every SHA-256 again)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packaging/cache
+          key: sources-${{ hashFiles('packaging/sources.txt') }}
+
+      - name: Build
+        id: build
+        run: |
+          CONTAINER_ENGINE=docker packaging/build.sh
+          name=$(cd dist && ls *.AppImage)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Check the AppImage
+        run: |
+          cd dist
+          sha256sum -c "$(ls *.sha256)"
+          sudo apt-get install -y -q --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          mkdir /tmp/x && cp ./*.AppImage /tmp/x/ && cd /tmp/x
+          ./*.AppImage --appimage-extract >/dev/null
+          cd squashfs-root
+          sha256sum -c --quiet MANIFEST.sha256
+          QT_QPA_PLATFORM=offscreen python/bin/python3.13 -I -c "import PySide6.QtWidgets, yaml, cryptography, forest; print('imports ok')"
+          # the bundled llama-server starts inside the bundled bwrap
+          libexec/bwrap --unshare-all --unshare-user --die-with-parent \
+            --ro-bind /usr /usr --symlink usr/lib64 /lib64 --symlink usr/lib /lib \
+            --ro-bind "$PWD/llama" /llama -- /llama/llama-server --version
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  provenance:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/${{ needs.build.outputs.name }}
+
+  release:
+    needs: [build, provenance]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ needs.build.outputs.name }}
+        run: |
+          cd dist
+          sha256sum -c "$NAME.sha256"
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          cat > notes.md <<EOF
+          Built by GitHub Actions from commit $GITHUB_SHA ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)).
+
+          SHA-256: \`$(cut -d' ' -f1 "$NAME.sha256")\`
+
+          \`\`\`
+          sha256sum -c $NAME.sha256
+          gh attestation verify $NAME --repo $GITHUB_REPOSITORY
+          \`\`\`
+          EOF
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag $prerelease \
+            --title "forest $GITHUB_REF_NAME" --notes-file notes.md \
+            "$NAME" "$NAME.sha256" BUNDLE.json
