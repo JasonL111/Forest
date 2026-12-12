@@ -35,7 +35,7 @@ jobs:
       - name: Build from the manifest
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak-builder --disable-debug-info --user --install-deps-from=flathub --force-clean --repo="$RUNNER_TEMP/repo" \
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo="$RUNNER_TEMP/repo" \
             "$RUNNER_TEMP/build-dir" "flatpak/$APP.yml"
           mkdir dist
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
