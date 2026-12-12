@@ -28,14 +28,14 @@ jobs:
       - name: Install Flatpak and SVG support
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder librsvg2-common dbus-x11
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder librsvg2-common dbus-x11 elfutils
           flatpak --version
           flatpak-builder --version
           df -h /
       - name: Build from the manifest
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak-builder --user --install-deps-from=flathub --force-clean --repo="$RUNNER_TEMP/repo" \
+          flatpak-builder --disable-debug-info --user --install-deps-from=flathub --force-clean --repo="$RUNNER_TEMP/repo" \
             "$RUNNER_TEMP/build-dir" "flatpak/$APP.yml"
           mkdir dist
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
