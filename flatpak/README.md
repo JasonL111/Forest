@@ -71,7 +71,7 @@ bubblewrap 不能在 Flatpak 里面再套一层，所以用 Flatpak 自己的子
 
 - `--no-network`：没有网络；
 - 没有任何文件夹，只给两样：模型文件只读（`--sandbox-expose-path-ro`），
-  socket 文件夹可写（`--sandbox-expose-path`，在 `$XDG_RUNTIME_DIR/app/<应用 ID>/forest/run`）；
+  socket 文件夹可写（`--sandbox-expose-path`，在 `~/.var/app/<应用 ID>/.runtime/run`）；
 - 只给显卡（`--sandbox-flag=share-gpu`），没有窗口、声音、D-Bus；
 - API 密钥走管道（`--forward-fd`），不落盘；
 - 环境变量清空（`--clear-env`）；
@@ -94,7 +94,7 @@ Flatpak 把 XDG 目录指到 `~/.var/app/io.github.jasonl111.Forest/` 下，所�
 | 模型和哈希记录 | `~/.var/app/io.github.jasonl111.Forest/data/forest/` |
 | 事件日志（不含笔记内容） | `~/.var/app/io.github.jasonl111.Forest/.local/state/forest/` |
 | Qt 的字体和着色器缓存 | `~/.var/app/io.github.jasonl111.Forest/cache/` |
-| socket | `$XDG_RUNTIME_DIR/app/io.github.jasonl111.Forest/forest/` |
+| socket | `~/.var/app/io.github.jasonl111.Forest/.runtime/run/` |
 
 「设置 › 卸载 forest…」删掉上面这些。应用本身用软件中心卸载，或者
 `flatpak uninstall --delete-data io.github.jasonl111.Forest`；笔记库的访问授权用

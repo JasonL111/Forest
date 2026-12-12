@@ -4,6 +4,9 @@ on:
     branches: ["**"]
     paths:
       - "flatpak/**"
+      - "src/forest/flatpak.py"
+      - "src/forest/llm/flatpak*.py"
+      - "src/forest/llm/subsandbox_guard.py"
       - ".github/workflows/flatpak.yml"
   workflow_dispatch:
   workflow_call:
