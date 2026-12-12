@@ -10,7 +10,7 @@
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | 1 | 数据层和测试：frontmatter 解析与写回、正文分节操作、原子保存、外部修改检测、检索、提醒 | 完成 |
-| 2 | 人物管理界面 | 未开始 |
+| 2 | 人物管理界面：库、人物列表、搜索和标签筛选、表单与正文编辑、快捷操作、保存冲突处理、启动脚本和菜单项 | 完成 |
 | 3 | 提醒视图 | 未开始 |
 | 4 | 推理进程和沙箱 | 未开始 |
 | 5 | AI 助手 | 未开始 |
@@ -18,13 +18,15 @@
 
 ## 安装依赖
 
-第一阶段只需要 PyYAML，跑测试需要 pytest，都用官方源的包，不用 pip：
+都用官方源的包，不用 pip。界面需要 PySide6，数据层需要 PyYAML，跑测试需要 pytest：
 
 ```
-sudo zypper install python313-PyYAML python313-pytest
+sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 ```
 
-## 第一阶段怎么测试
+界面测试不需要 pytest-qt。没装 PySide6 时界面测试会自动跳过，其余测试照常运行。
+
+## 怎么测试
 
 在仓库根目录运行：
 
@@ -32,7 +34,7 @@ sudo zypper install python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-预期最后一行是 `112 passed`。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `143 passed`（第一阶段 112 个，加上第二阶段 31 个）；没装 PySide6 时是 `116 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -49,6 +51,42 @@ PYTHONPATH=src python3 -B -m forest.vault.check ~/你的库目录
 ```
 
 加 `--show-names` 会列出需要注意的文件名和字段名（比如写成多行的 `aliases`），但从不显示字段的值或正文。
+
+## 第二阶段：试用界面
+
+先用测试库的副本试，不要直接拿真实的库：
+
+```
+cp -r tests/fixtures/library /tmp/forest-demo
+bin/forest /tmp/forest-demo
+```
+
+预期看到：左边 4 个虚构人物（Alex Morgan、Lena Fischer、王晓、陈雨），点一个人，右边上方是表单，下方是正文。可以试这些：
+
+1. 搜索框输入「小王」只剩王晓，输入「LiDAR」只剩 Lena Fischer；标签下拉选 forestry 剩 2 人。
+2. 改一个字段，标题栏前面出现 `*`，按 Ctrl+S 保存。用 `diff` 或 `git diff --no-index tests/fixtures/library/people /tmp/forest-demo/people` 对比，应该只有那一行变了，行尾注释还在。
+3. 点「记一次联系」「记一次送礼」，或勾选「答应过的事」，保存后正文多出对应的一行，`last_contact` 变成今天。
+4. 应用开着时，用别的编辑器改同一个文件并保存：上方出现「这个文件在别处被修改了」和「重新加载」。如果你这边也有没保存的修改，按 Ctrl+S 会弹出选项：重新加载、查看差异、另存为副本、取消，不会覆盖那边的修改。
+5. 切换人物或关闭窗口时，如果有没保存的修改，会问你保存、放弃还是取消。
+6. 「人物 → 新建人物」：中文名要自己填拼音文件名，已存在的文件名会被拒绝。
+7. 点「预览」看渲染后的正文。点里面的链接会先问你；网络图片一律不加载。
+
+试完删掉副本：`rm -r /tmp/forest-demo`。之后在「库 → 打开库」里选你自己的库目录，应用会记住它。
+
+### 安装到菜单
+
+```
+scripts/install-desktop.sh
+```
+
+只写两个文件：`~/.local/share/applications/forest.desktop` 和 `~/.local/share/icons/hicolor/scalable/apps/forest.svg`。菜单项指向当前这个仓库的 `bin/forest`，所以仓库目录不要移动；路径里有空格时脚本会拒绝安装。卸载：`scripts/install-desktop.sh --uninstall`。
+
+### 界面阶段的安全细节
+
+- 启动时先关闭核心转储（`RLIMIT_CORE=0`）并设置 `PR_SET_DUMPABLE=0`，应用崩溃时内存里的笔记不会写进 core 文件，同一用户的其他进程也不能 ptrace 读它的内存。没能关闭时状态栏会提示。
+- 设置只有 `~/.config/forest/settings.json` 一个文件（权限 0600），里面只有库路径、最近打开的库和提醒天数，没有人名、文件名或正文。
+- `bin/forest` 设置了 `PYTHONDONTWRITEBYTECODE=1`，运行时不会在仓库里生成 `__pycache__`。
+- 不写日志，不联网。预览用 `QTextBrowser`，不带浏览器引擎。
 
 ## 数据层的行为
 
@@ -67,16 +105,24 @@ PYTHONPATH=src python3 -B -m forest.vault.check ~/你的库目录
 ## 目录
 
 ```
+bin/forest        启动脚本
+scripts/          install-desktop.sh
+data/             菜单项模板和图标
 src/forest/
+├── __main__.py   入口（先关闭核心转储，再启动界面）
+├── gui/          main_window.py  editor.py  dialogs.py  widgets.py  preview.py
 ├── vault/        frontmatter.py  body.py  person.py  library.py  naming.py  check.py
-├── search/       tokenize.py  retrieve.py  stopwords_*.txt
+├── search/       tokenize.py  retrieve.py  filter.py  stopwords_*.txt
+├── settings.py   paths.py  harden.py
 └── reminders.py
 tests/            pytest 测试和虚构的测试库
 docs/DESIGN.md    设计说明
 ```
 
-## 已知限制（第一阶段）
+## 已知限制
 
-- 还没有界面，只有数据层和测试。
+- 还没有提醒视图、AI 助手和加密导出（第 3 到第 6 阶段）。
 - 多行写法的字段只读；如果想在界面里编辑，需要先手动改成单行 `[a, b]`。
-- 保存前的比对和 rename 之间有极短的时间窗，期间若有别的程序写入同一文件，可能被覆盖。界面阶段会再加文件监视。
+- 保存前的比对和 rename 之间有极短的时间窗，期间若有别的程序写入同一文件，可能被覆盖。界面会监视文件并在窗口切回来时再检查一次，能发现的外部修改都会提示。
+- 文件名不能在界面里改；要改名请在文件管理器里改，应用会自动刷新列表。
+- 界面测试在云端用 PySide6 6.12.1 跑过；你本机的 6.12.0 请以本机结果为准。

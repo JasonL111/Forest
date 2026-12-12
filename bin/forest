@@ -1,0 +1,9 @@
+#!/bin/sh
+# Start forest from a git checkout.  Usage: bin/forest [library-dir]
+set -eu
+here=$(dirname "$(readlink -f "$0")")
+root=$(dirname "$here")
+PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}"
+PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH PYTHONDONTWRITEBYTECODE
+exec python3 -m forest "$@"

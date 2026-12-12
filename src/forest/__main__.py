@@ -1,0 +1,34 @@
+"""Start forest:  python3 -m forest [library-dir]"""
+
+from __future__ import annotations
+
+import sys
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv if argv is None else argv)
+    # First thing, before any note is read: no core dumps, not ptrace-able.
+    from .harden import disable_core_dumps
+    hardening = disable_core_dumps()
+
+    from PySide6.QtWidgets import QApplication
+
+    from . import settings as settings_mod
+    from .gui.main_window import MainWindow
+
+    app = QApplication(argv)
+    app.setApplicationName("forest")
+    app.setDesktopFileName("forest")
+    s = settings_mod.load()
+    win = MainWindow(s)
+    if not all(hardening.values()):
+        win.statusBar().showMessage("提示：没能完全关闭核心转储", 10000)
+    target = argv[1] if len(argv) > 1 else s.library
+    if target:
+        win.open_library(target)
+    win.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
