@@ -14,7 +14,7 @@
 | 3 | 提醒视图：该联系了、很久没联系、还没联系过、答应过的事、日期写错的字段 | 完成 |
 | 4 | 推理进程和沙箱 | 未开始 |
 | 5 | AI 助手 | 未开始 |
-| 6 | 加密导出 | 未开始 |
+| 6 | 加密导出和导入：整库打包，Argon2id + AES-256-GCM，导入只解到新的空文件夹 | 完成（和第 4 阶段并行开发） |
 
 ## 安装依赖
 
@@ -34,7 +34,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `164 passed`（第一阶段 112 个，之后的 52 个）；没装 PySide6 时是 `120 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `225 passed`（第一到第三阶段 164 个，第六阶段 61 个）；没装 PySide6 时是 `162 passed, 2 skipped`。第六阶段的测试需要 `python313-cryptography`（你本机已装）。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -127,6 +127,52 @@ scripts/install-desktop.sh
 - `bin/forest` 设置了 `PYTHONDONTWRITEBYTECODE=1`，运行时不会在仓库里生成 `__pycache__`。
 - 不写日志，不联网。预览用 `QTextBrowser`，不带浏览器引擎。
 
+## 第六阶段：加密导出和导入
+
+日常使用时库仍然是明文 md 文件，靠 LUKS 保护。要把库拷到 U 盘随身带时，用「库 → 加密导出…」打包成一个 `.forest` 文件；在别处用「库 → 从加密文件导入…」解开。
+
+- **导出什么**：只有 `_template.md` 和 `people/` 里的文件。`ai/`（里面有旧的 `llama.key`）和 `tools/` 不导出；隐藏文件（比如编辑器的 `.swp`）和软链接也不导出，导出完成时会告诉你跳过了几个。
+- **怎么加密**：口令（至少 12 个字符，中文也算）经 Argon2id 派生密钥（256 MiB 内存、3 轮、4 线程，一次大约 0.3 秒），再用 AES-256-GCM 加密整个包。两者都来自 `cryptography`，没有自己实现的算法。文件头里只有格式版本、KDF 参数、salt 和 nonce，没有人名、文件名或人数；文件头也在认证范围内，改一个字节就解不开。
+- **忘了口令就打不开**，没有找回办法。口令请另外记好，不要和导出文件放在一起。
+- **导出不改库里的任何文件**。默认不覆盖已有的同名文件，要覆盖会先问你。写完会读回来解密一遍，确认能用这个口令解开。导出文件权限 0600；写法不依赖硬链接和 chmod，FAT/exFAT 格式的 U 盘也能用。
+- **导入只解到一个新的空文件夹**，变成一个新的库，不会覆盖、也不会合并进任何已有的库。先在同级目录的隐藏临时文件夹里解开，全部写完才改名到位；目标文件夹在这期间被放进了东西，改名会失败，什么都不动。口令不对或文件被改动过时，什么文件都不写。包里的每一项都先检查：只允许 `_template.md` 和 `people/...`，只允许普通文件和目录，拒绝绝对路径、`..`、链接、设备文件和重复项。
+- 有没保存的修改时，导出前会问你先保存、不保存直接导出（导出磁盘上的版本），还是取消。
+- 口令只在对话框里，对话框关闭时清空；不写日志、不写设置，命令行版也只从终端读（不回显），不接受命令行参数或环境变量。Python 没法保证内存里的字符串被立即抹掉，这一点靠第二阶段已经关掉的核心转储和 ptrace 兜底。
+
+### 先确认本机的 cryptography 支持 Argon2id
+
+```
+python3 -c "from cryptography.hazmat.primitives.kdf.argon2 import Argon2id as A; import os; A(salt=os.urandom(16), length=32, iterations=3, lanes=4, memory_cost=262144).derive(b'x'*12); print('Argon2id OK')"
+```
+
+预期输出 `Argon2id OK`。不用装别的包：`python313-cryptography` 50.0.1 链接系统的 OpenSSL 3，Argon2id 在 OpenSSL 3.2 以后就有。如果报 `UnsupportedAlgorithm`，先 `sudo zypper dup` 更新 `libopenssl3` 和 `python313-cryptography`，界面里也会提示「没法加密」，不会悄悄换算法。
+
+### 在界面里试
+
+```
+rm -rf /tmp/forest-demo /tmp/forest-restored /tmp/demo.forest
+cp -r tests/fixtures/library /tmp/forest-demo
+bin/forest /tmp/forest-demo
+```
+
+1. 「库 → 加密导出…」：保存到改成 `/tmp/demo.forest`，口令输 11 个字符，提示「还差 1 个」，点「导出」被拒。输够 12 个、两次一致后导出，约一秒后显示「已导出 4 人」。
+2. 再导出一次到同一个文件名：先问你要不要替换。
+3. 「库 → 从加密文件导入…」：选 `/tmp/demo.forest`，解到 `/tmp/forest-demo`（已有的库），点导入，提示「这个文件夹已经有东西了」，不让继续。改成 `/tmp/forest-restored`，口令故意输错，提示「解不开」，`/tmp/forest-restored` 不会出现。输对口令，显示「已导入 4 人」，点「打开这个库」，左边是同样的 4 个人。
+4. 对比：`diff -r /tmp/forest-demo/people /tmp/forest-restored/people && diff /tmp/forest-demo/_template.md /tmp/forest-restored/_template.md` 没有输出；`ls /tmp/forest-restored` 只有 `_template.md` 和 `people`，没有 `ai` 和 `tools`。
+5. 篡改测试：`printf '\x00' | dd of=/tmp/demo.forest bs=1 seek=1000 conv=notrunc`，再导入到一个新文件夹，提示「解不开」。
+
+### 命令行版（同一套代码，方便在没有界面的机器上用）
+
+```
+PYTHONPATH=src python3 -B -m forest.vaultcrypt export /tmp/forest-demo /tmp/demo2.forest
+PYTHONPATH=src python3 -B -m forest.vaultcrypt check /tmp/demo2.forest
+PYTHONPATH=src python3 -B -m forest.vaultcrypt import /tmp/demo2.forest /tmp/forest-restored2
+```
+
+口令都从终端读，不回显。预期依次看到 `已导出：4 人，共 5 个文件 …`、`口令正确，文件完好：4 人，共 5 个文件。`、`已导入：4 人，共 5 个文件 …`。口令不对时退出码 1，口令太短或两次不一致时退出码 2。`check` 只在内存里解密，不写任何文件。
+
+试完删掉：`rm -rf /tmp/forest-demo /tmp/forest-restored /tmp/forest-restored2 /tmp/demo.forest /tmp/demo2.forest`。
+
 ## 数据层的行为
 
 - **只改你动过的那一行。** frontmatter 按行保存原文；改一个字段只重新生成那一行，行尾注释、字段顺序、未知字段、空行和注释行都原样保留。新字段加在 frontmatter 末尾。
@@ -149,9 +195,10 @@ scripts/          install-desktop.sh
 data/             菜单项模板和图标
 src/forest/
 ├── __main__.py   入口（先关闭核心转储，再启动界面）
-├── gui/          main_window.py  editor.py  dialogs.py  widgets.py  preview.py
+├── gui/          main_window.py  editor.py  dialogs.py  vault_dialogs.py  widgets.py  preview.py
 ├── vault/        frontmatter.py  body.py  person.py  library.py  naming.py  check.py
 ├── search/       tokenize.py  retrieve.py  filter.py  stopwords_*.txt
+├── vaultcrypt.py 加密导出和导入（gui/vault_dialogs.py 是它的对话框）
 ├── settings.py   paths.py  harden.py
 └── reminders.py
 tests/            pytest 测试和虚构的测试库
@@ -160,7 +207,8 @@ docs/DESIGN.md    设计说明
 
 ## 已知限制
 
-- 还没有提醒视图、AI 助手和加密导出（第 3 到第 6 阶段）。
+- 还没有 AI 助手（第 4、5 阶段）。
+- 加密导出是整库一次性加密，没有增量备份，也不能只导出部分人物；导入不会和已有的库合并，要合并请自己用文件管理器挪文件。
 - 多行写法的字段只读；如果想在界面里编辑，需要先手动改成单行 `[a, b]`。
 - 保存前的比对和 rename 之间有极短的时间窗，期间若有别的程序写入同一文件，可能被覆盖。界面会监视文件并在窗口切回来时再检查一次，能发现的外部修改都会提示。
 - 文件名不能在界面里改；要改名请在文件管理器里改，应用会自动刷新列表。
