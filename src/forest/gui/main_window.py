@@ -620,7 +620,7 @@ class MainWindow(QMainWindow):
         if self.current is None or self.current.read_only_reason:
             return
         p = self.current
-        r = self.prompter.contact(self, self.today(), p.field("next_contact"), p.field("next_reason"))
+        r = self.prompter.contact(self, self.today())
         if r:
             self.editor.record_contact(*r)
 

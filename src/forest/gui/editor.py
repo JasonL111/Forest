@@ -542,19 +542,9 @@ class PersonEditor(QWidget):
         return sha256(p.doc.to_bytes()) != p.disk_hash or bool(self.validate())
 
     # ------------------------------------------------------- quick actions
-    def record_contact(self, day: dt.date, occasion: str, content: str,
-                       next_contact: str | None = None, next_reason: str | None = None) -> None:
+    def record_contact(self, day: dt.date, occasion: str, content: str) -> None:
         self.flush()
-        p = self.person
-        p.record_contact(day, occasion, content)
-        # Only touch next_contact / next_reason when the dialog changed them.
-        for key, value in (("next_contact", next_contact), ("next_reason", next_reason)):
-            if value is None or value == p.field(key):
-                continue
-            if p.doc.has(key) and not p.doc.is_editable(key):
-                self.message.emit("下次联系的写法特殊，没有修改，请在文本编辑器里改。")
-                continue
-            p.set(key, value)
+        self.person.record_contact(day, occasion, content)
         self.refresh()
         self.edited.emit()
 
