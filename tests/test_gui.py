@@ -123,7 +123,7 @@ def diff_lines(before: bytes, after: bytes) -> list[str]:
 # ------------------------------------------------------------------ list
 def test_list_search_and_tags(win):
     assert sorted(win.visible_stems()) == ["alex-morgan", "chen-yu", "lena-fischer", "wang-xiao"]
-    assert win.count_label.text().startswith("4 / 4")
+    assert win.count_label.text() == "4 人"
     tags = [win.tag_filter.itemText(i) for i in range(win.tag_filter.count())]
     assert tags[0] == "全部标签" and "forestry" in tags and "校友" in tags
 

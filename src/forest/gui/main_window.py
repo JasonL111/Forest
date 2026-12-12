@@ -10,8 +10,8 @@ from typing import Callable
 from PySide6.QtCore import QEvent, QFileSystemWatcher, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QPushButton, QSplitter, QVBoxLayout, QWidget,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QMainWindow, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from .. import settings as settings_mod
@@ -22,9 +22,15 @@ from ..vault.library import atomic_create, sha256
 from ..vault.person import Person
 from .dialogs import Prompter
 from .editor import PersonEditor
+from .people import DETAIL_ROLE, STEM_ROLE, PersonDelegate, detail_line
 
 ALL_TAGS = "全部标签"
-STEM_ROLE = Qt.ItemDataRole.UserRole
+
+
+def _label(text: str, name: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName(name)
+    return lab
 
 
 class MainWindow(QMainWindow):
@@ -45,56 +51,123 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("forest")
         self.resize(1200, 800)
 
-        # left: search, tag filter, list
+        # ---- sidebar: title, search, tag filter, list
         self.search = QLineEdit()
-        self.search.setPlaceholderText("搜索姓名、别名、文件名或正文")
+        self.search.setObjectName("SearchField")
+        self.search.setPlaceholderText("搜索")
+        self.search.setToolTip("匹配姓名、别名、文件名和正文")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._refill_list)
         self.tag_filter = QComboBox()
+        self.tag_filter.setObjectName("TagFilter")
+        self.tag_filter.addItem(ALL_TAGS)
         self.tag_filter.currentIndexChanged.connect(self._refill_list)
         self.list = QListWidget()
+        self.list.setObjectName("PeopleList")
+        self.list.setItemDelegate(PersonDelegate(self.list))
+        self.list.setMouseTracking(True)
+        self.list.setUniformItemSizes(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.currentItemChanged.connect(self._on_select)
-        self.count_label = QLabel("")
+        self.count_label = _label("", "SidebarFooter")
+        self.btn_add = QPushButton("+")
+        self.btn_add.setObjectName("AddButton")
+        self.btn_add.setToolTip("新建联系人")
+        self.btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_add.clicked.connect(self.action_new_person)
+        self.sidebar_title = _label("联系人", "SidebarTitle")
+
         left = QWidget()
-        left.setMinimumWidth(200)
+        left.setObjectName("Sidebar")
+        left.setMinimumWidth(240)
+        left.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         ll = QVBoxLayout(left)
-        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setContentsMargins(12, 16, 12, 10)
+        ll.setSpacing(8)
+        head = QHBoxLayout()
+        head.setContentsMargins(6, 0, 0, 0)
+        head.addWidget(self.sidebar_title)
+        head.addStretch(1)
+        head.addWidget(self.btn_add)
+        ll.addLayout(head)
         ll.addWidget(self.search)
         ll.addWidget(self.tag_filter)
-        ll.addWidget(self.list)
-        ll.addWidget(self.count_label)
+        ll.addWidget(self.list, 1)
+        foot = QHBoxLayout()
+        foot.setContentsMargins(8, 0, 0, 0)
+        foot.addWidget(self.count_label)
+        foot.addStretch(1)
+        self.notice_label = _label("", "SidebarFooter")
+        foot.addWidget(self.notice_label)
+        ll.addLayout(foot)
 
-        # right: external-change bar + editor
-        self.ext_bar = QWidget()
+        # ---- content: external-change bar + person page, or an empty state
+        self.ext_bar = QFrame()
+        self.ext_bar.setObjectName("Banner")
         eb = QHBoxLayout(self.ext_bar)
-        eb.setContentsMargins(6, 4, 6, 4)
+        eb.setContentsMargins(14, 6, 8, 6)
         self.ext_label = QLabel("这个文件在别处被修改了。")
         self.ext_reload = QPushButton("重新加载")
+        self.ext_reload.setCursor(Qt.CursorShape.PointingHandCursor)
         self.ext_reload.clicked.connect(self.reload_current)
-        eb.addWidget(self.ext_label)
-        eb.addStretch(1)
+        eb.addWidget(self.ext_label, 1)
         eb.addWidget(self.ext_reload)
-        self.ext_bar.setStyleSheet("background: #fde2c8;")
-        self.ext_bar.setVisible(False)
+        self.ext_bar.hide()
+        ext_wrap = QWidget()
+        ew = QVBoxLayout(ext_wrap)
+        ew.setContentsMargins(28, 14, 28, 0)
+        ew.addWidget(self.ext_bar)
 
         self.editor = PersonEditor(confirm_link=lambda url: self.prompter.confirm_link(self, url),
                                    today=today)
         self.editor.edited.connect(self._update_title)
-        self.editor.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self.editor.message.connect(lambda m: self.notify(m, 8000))
         self.editor.btn_contact.clicked.connect(self.action_contact)
         self.editor.btn_gift.clicked.connect(self.action_gift)
+        self.editor.btn_save.clicked.connect(self.save_current)
+
+        self.empty = QWidget()
+        ev = QVBoxLayout(self.empty)
+        ev.addStretch(1)
+        self.empty_title = _label("", "EmptyTitle")
+        self.empty_text = _label("", "EmptyText")
+        self.empty_button = QPushButton("打开库…")
+        self.empty_button.setProperty("primary", True)
+        self.empty_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.empty_button.clicked.connect(self.action_open_library)
+        for w in (self.empty_title, self.empty_text):
+            w.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            ev.addWidget(w)
+        ev.addSpacing(10)
+        ev.addWidget(self.empty_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        ev.addStretch(2)
+
+        self.content = QStackedWidget()
+        self.content.addWidget(self.empty)
+        self.content.addWidget(self.editor)
         right = QWidget()
+        right.setObjectName("Content")
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(self.ext_bar)
-        rl.addWidget(self.editor)
+        rl.setSpacing(0)
+        rl.addWidget(ext_wrap)
+        rl.addWidget(self.content, 1)
+        self.ext_wrap = ext_wrap
+        ext_wrap.setVisible(False)
 
         split = QSplitter(Qt.Orientation.Horizontal)
+        split.setChildrenCollapsible(False)
+        split.setHandleWidth(1)
         split.addWidget(left)
         split.addWidget(right)
-        split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 3)
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 1)
+        split.setSizes([270, 1010])
         self.setCentralWidget(split)
+        self.statusBar().hide()
+        self._notice_timer = QTimer(self)
+        self._notice_timer.setSingleShot(True)
+        self._notice_timer.timeout.connect(lambda: self.notice_label.setText(""))
 
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(self._on_dir_changed)
@@ -161,16 +234,46 @@ class MainWindow(QMainWindow):
         title = "forest"
         if self.library:
             title += f" — {self.library.root.name}"
+        dirty = False
         if self.current:
             dirty = self.editor.has_changes()
             title = f"{'* ' if dirty else ''}{self.current.name} — {title}"
         self.setWindowTitle(title)
+        self.editor.set_dirty(dirty)
+        self._update_content()
+
+    def _update_content(self) -> None:
+        if self.current is not None:
+            self.content.setCurrentWidget(self.editor)
+            return
+        self.content.setCurrentWidget(self.empty)
+        if self.library is None:
+            self.empty_title.setText("欢迎使用 forest")
+            self.empty_text.setText("打开你的笔记库，就能看到里面的每一个人。")
+            self.empty_button.setVisible(True)
+        elif not self.people:
+            self.empty_title.setText("这个库里还没有人")
+            self.empty_text.setText("点左上角的 + 新建第一位联系人。")
+            self.empty_button.setVisible(False)
+        else:
+            self.empty_title.setText("选择一位联系人")
+            self.empty_text.setText(f"库里共有 {len(self.people)} 人。")
+            self.empty_button.setVisible(False)
+
+    def notify(self, text: str, ms: int = 5000) -> None:
+        """A short, quiet notice at the bottom of the sidebar."""
+        self.notice_label.setText(text)
+        self._notice_timer.start(ms)
+
+    def _show_ext(self, on: bool) -> None:
+        self.ext_bar.setVisible(on)
+        self.ext_wrap.setVisible(on)
 
     def _save_settings(self) -> None:
         try:
             settings_mod.save(self.settings, self.settings_path)
         except OSError:
-            self.statusBar().showMessage("设置没能保存", 8000)
+            self.notify("设置没能保存", 8000)
 
     # ------------------------------------------------------------- library
     def action_open_library(self) -> None:
@@ -189,7 +292,7 @@ class MainWindow(QMainWindow):
         self.library = lib
         self.current = None
         self.editor.set_person(None)
-        self.ext_bar.setVisible(False)
+        self._show_ext(False)
         self.settings.remember_library(lib.root)
         self._save_settings()
         self._rebuild_recent()
@@ -250,13 +353,15 @@ class MainWindow(QMainWindow):
             for p in shown:
                 item = QListWidgetItem(p.name)
                 item.setData(STEM_ROLE, p.stem)
+                item.setData(DETAIL_ROLE, detail_line(p))
                 item.setToolTip(f"{p.stem}.md")
                 self.list.addItem(item)
                 if self.current is not None and p.stem == self.current.stem:
                     self.list.setCurrentItem(item)
         finally:
             self._switching = False
-        text = f"{len(shown)} / {len(self.people)} 人"
+        text = f"{len(shown)} / {len(self.people)} 人" if len(shown) != len(self.people) \
+            else f"{len(self.people)} 人"
         if self.scan_errors:
             text += f"，{len(self.scan_errors)} 个文件无法打开"
             self.count_label.setToolTip("\n".join(f"{p.name}（{kind}）" for p, kind in self.scan_errors))
@@ -290,7 +395,7 @@ class MainWindow(QMainWindow):
             except (OSError, FrontmatterError):
                 self.people.pop(self.current.stem, None)
         self.current = self.people.get(stem) if stem else None
-        self.ext_bar.setVisible(False)
+        self._show_ext(False)
         self.editor.set_person(self.current)
         self._watch_current()
         self._update_actions()
@@ -339,9 +444,9 @@ class MainWindow(QMainWindow):
                     return self._save_copy(p)
                 return False
             break
-        self.ext_bar.setVisible(False)
+        self._show_ext(False)
         self._watch_current()
-        self.statusBar().showMessage("已保存" if wrote else "没有需要保存的修改", 4000)
+        self.notify("已保存" if wrote else "没有需要保存的修改", 4000)
         self._refill_tags()
         self._refill_list()
         self._update_title()
@@ -383,7 +488,7 @@ class MainWindow(QMainWindow):
             self.people.pop(p.stem, None)
             self.current = None
             self.editor.set_person(None)
-            self.ext_bar.setVisible(False)
+            self._show_ext(False)
             self.rescan()
             return
         except (OSError, FrontmatterError):
@@ -392,7 +497,7 @@ class MainWindow(QMainWindow):
         self.people[p.stem] = fresh
         self.current = fresh
         self.editor.set_person(fresh)
-        self.ext_bar.setVisible(False)
+        self._show_ext(False)
         self._watch_current()
         self._refill_tags()
         self._refill_list()
@@ -409,7 +514,7 @@ class MainWindow(QMainWindow):
             self.ext_label.setText("这个文件在别处被删除或改名了。" if not p.path.exists()
                                    else "这个文件在别处被修改了。重新加载会放弃这里未保存的修改。")
             self.ext_reload.setEnabled(p.path.exists())
-        self.ext_bar.setVisible(changed)
+        self._show_ext(changed)
         # Editors that save by rename make the watcher lose the path.
         if p.path.exists() and str(p.path) not in self.watcher.files():
             self.watcher.addPath(str(p.path))

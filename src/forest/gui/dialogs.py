@@ -1,32 +1,83 @@
-"""Dialogs, behind one ``Prompter`` object so tests can answer them."""
+"""Dialogs, behind one ``Prompter`` object so tests can answer them.
+
+Every dialog has the same shape: a bold title, one line of explanation, the
+fields in a rounded card, and the buttons at the bottom right with the main
+action last and highlighted.
+"""
 
 from __future__ import annotations
 
 import datetime as dt
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QLabel, QLineEdit,
-    QMessageBox, QPlainTextEdit, QVBoxLayout, QWidget,
+    QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
 from ..vault.naming import is_valid_stem, suggest_stem
+from .editor import _Card
 from .widgets import DateEdit
 
 
-class _FormDialog(QDialog):
-    def __init__(self, parent: QWidget | None, title: str):
+def _label(text: str, name: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName(name)
+    lab.setWordWrap(True)
+    return lab
+
+
+class _Shell(QDialog):
+    """Title, text, a body and a row of buttons."""
+
+    def __init__(self, parent: QWidget | None, title: str, text: str = "", width: int = 420):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.form = QFormLayout()
-        self.error = QLabel("")
-        self.error.setStyleSheet("color: #c0392b;")
-        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        box.accepted.connect(self._try_accept)
-        box.rejected.connect(self.reject)
-        v = QVBoxLayout(self)
-        v.addLayout(self.form)
-        v.addWidget(self.error)
-        v.addWidget(box)
+        self.setMinimumWidth(width)
+        self.v = QVBoxLayout(self)
+        self.v.setContentsMargins(24, 22, 24, 20)
+        self.v.setSpacing(10)
+        self.v.addWidget(_label(title, "DialogTitle"))
+        if text:
+            self.v.addWidget(_label(text, "DialogText"))
+        self.body = QVBoxLayout()
+        self.body.setSpacing(8)
+        self.v.addLayout(self.body)
+        self.buttons = QHBoxLayout()
+        self.buttons.setSpacing(8)
+        self.buttons.addStretch(1)
+        self.v.addSpacing(6)
+        self.v.addLayout(self.buttons)
+
+    def add_button(self, text: str, slot, primary: bool = False, danger: bool = False) -> QPushButton:
+        b = QPushButton(text)
+        b.setMinimumWidth(84)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        if primary:
+            b.setProperty("primary", True)
+            b.setDefault(True)
+        else:
+            b.setAutoDefault(False)
+        if danger:
+            b.setProperty("danger", True)
+        b.clicked.connect(slot)
+        self.buttons.addWidget(b)
+        return b
+
+
+class _FormDialog(_Shell):
+    def __init__(self, parent: QWidget | None, title: str, text: str = "", action: str = "完成"):
+        super().__init__(parent, title, text)
+        self.card = _Card()
+        self.body.addWidget(self.card)
+        self.error = _label("", "DialogError")
+        self.error.setVisible(False)
+        self.body.addWidget(self.error)
+        self.cancel_button = self.add_button("取消", self.reject)
+        self.ok_button = self.add_button(action, self._try_accept, primary=True)
+
+    def add_row(self, label: str, widget: QWidget) -> None:
+        self.card.add_row(label, widget)
 
     def validate(self) -> str:
         return ""
@@ -35,21 +86,24 @@ class _FormDialog(QDialog):
         msg = self.validate()
         if msg:
             self.error.setText(msg)
+            self.error.setVisible(True)
         else:
             self.accept()
 
 
 class ContactDialog(_FormDialog):
     def __init__(self, parent, today: dt.date):
-        super().__init__(parent, "记一次联系")
+        super().__init__(parent, "记一次联系", "会写在「往来记录」最上面，并把上次联系改成这一天。", "记下")
         self.date = DateEdit(self)
         self.date.setText(today.isoformat())
         self.occasion = QLineEdit(self)
-        self.occasion.setPlaceholderText("比如：微信、office hour、校友聚餐")
+        self.occasion.setPlaceholderText("微信、office hour、校友聚餐…")
         self.content = QLineEdit(self)
-        self.form.addRow("日期", self.date)
-        self.form.addRow("场合", self.occasion)
-        self.form.addRow("内容", self.content)
+        self.content.setPlaceholderText("聊了什么")
+        self.add_row("日期", self.date)
+        self.add_row("场合", self.occasion)
+        self.add_row("内容", self.content)
+        self.occasion.setFocus()
 
     def validate(self) -> str:
         if not self.date.text().strip() or not self.date.is_valid():
@@ -62,16 +116,20 @@ class ContactDialog(_FormDialog):
 
 class GiftDialog(_FormDialog):
     def __init__(self, parent, today: dt.date):
-        super().__init__(parent, "记一次送礼")
+        super().__init__(parent, "记一次送礼", "会加到「送礼记录」表格的最后一行。", "记下")
         self.date = DateEdit(self)
         self.date.setText(today.isoformat())
         self.item = QLineEdit(self)
+        self.item.setPlaceholderText("送了什么")
         self.occasion = QLineEdit(self)
+        self.occasion.setPlaceholderText("生日、拜访、节日…")
         self.reaction = QLineEdit(self)
-        self.form.addRow("日期", self.date)
-        self.form.addRow("送了什么", self.item)
-        self.form.addRow("场合", self.occasion)
-        self.form.addRow("反应", self.reaction)
+        self.reaction.setPlaceholderText("对方的反应，可以留空")
+        self.add_row("日期", self.date)
+        self.add_row("礼物", self.item)
+        self.add_row("场合", self.occasion)
+        self.add_row("反应", self.reaction)
+        self.item.setFocus()
 
     def validate(self) -> str:
         if not self.date.text().strip() or not self.date.is_valid():
@@ -87,17 +145,19 @@ class GiftDialog(_FormDialog):
 
 class NewPersonDialog(_FormDialog):
     def __init__(self, parent, exists):
-        super().__init__(parent, "新建人物")
+        super().__init__(parent, "新建联系人",
+                         "保存为 people/<文件名>.md，中文名请填拼音。", "创建")
         self._exists = exists
         self._stem_touched = False
         self.name = QLineEdit(self)
+        self.name.setPlaceholderText("姓名")
         self.stem = QLineEdit(self)
-        self.stem.setPlaceholderText("小写拼音或英文，用连字符连接，如 xiao-wang")
+        self.stem.setPlaceholderText("xiao-wang")
         self.name.textEdited.connect(self._suggest)
         self.stem.textEdited.connect(lambda _t: setattr(self, "_stem_touched", True))
-        self.form.addRow("姓名", self.name)
-        self.form.addRow("文件名", self.stem)
-        self.form.addRow("", QLabel("中文名请自己填拼音；文件会保存为 people/<文件名>.md"))
+        self.add_row("姓名", self.name)
+        self.add_row("文件名", self.stem)
+        self.name.setFocus()
 
     def _suggest(self, text: str) -> None:
         if not self._stem_touched:
@@ -117,57 +177,60 @@ class NewPersonDialog(_FormDialog):
         return self.name.text().strip(), self.stem.text().strip()
 
 
+class ChoiceDialog(_Shell):
+    """A question with named answers.  ``exec_choice`` returns the chosen key."""
+
+    def __init__(self, parent, title: str, text: str, choices: list[tuple[str, str, str]]):
+        # choices: (key, label, kind) with kind "" / "primary" / "danger"; shown left to right
+        super().__init__(parent, title, text, width=440)
+        self.choice = "cancel"
+        self.button_for: dict[str, QPushButton] = {}
+        for key, label, kind in choices:
+            b = self.add_button(label, lambda _=False, k=key: self._pick(k),
+                                primary=kind == "primary", danger=kind == "danger")
+            self.button_for[key] = b
+
+    def _pick(self, key: str) -> None:
+        self.choice = key
+        self.accept()
+
+    def exec_choice(self) -> str:
+        self.exec()
+        return self.choice
+
+
 class Prompter:
     """Real dialogs.  Tests replace this with an object that returns fixed answers."""
 
     def unsaved(self, parent, name: str) -> str:
-        box = QMessageBox(parent)
-        box.setWindowTitle("有未保存的修改")
-        box.setText(f"「{name}」有未保存的修改。")
-        save = box.addButton("保存", QMessageBox.ButtonRole.AcceptRole)
-        discard = box.addButton("放弃修改", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        return "save" if clicked is save else "discard" if clicked is discard else "cancel"
+        return ChoiceDialog(parent, f"保存对「{name}」的修改吗？", "不保存的话，这些修改会丢失。",
+                            [("discard", "不保存", "danger"), ("cancel", "取消", ""),
+                             ("save", "保存", "primary")]).exec_choice()
 
     def conflict(self, parent, name: str, reason: str) -> str:
-        box = QMessageBox(parent)
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle("文件在别处被改过")
         if reason == "deleted":
-            box.setText(f"「{name}」的文件已经被删除或改名。为了不覆盖，没有保存。")
+            text = "这个文件已经被删除或改名。为了安全，没有保存。你可以把这里的版本另存为一个新文件。"
+            choices = [("cancel", "取消", ""), ("copy", "另存为副本", "primary")]
         else:
-            box.setText(f"「{name}」的文件在别处被修改过。为了不覆盖那边的修改，没有保存。")
-        reload_ = box.addButton("重新加载（放弃我的修改）", QMessageBox.ButtonRole.DestructiveRole)
-        diff = box.addButton("查看差异", QMessageBox.ButtonRole.ActionRole)
-        copy = box.addButton("另存为副本", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
-        if reason == "deleted":
-            diff.setEnabled(False)
-            reload_.setEnabled(False)
-        box.exec()
-        c = box.clickedButton()
-        return {id(reload_): "reload", id(diff): "diff", id(copy): "copy"}.get(id(c), "cancel")
+            text = "这个文件在别处被修改过。为了不覆盖那边的修改，没有保存。"
+            choices = [("reload", "放弃我的修改", "danger"), ("diff", "查看差异", ""),
+                       ("cancel", "取消", ""), ("copy", "另存为副本", "primary")]
+        return ChoiceDialog(parent, f"「{name}」在别处被改过", text, choices).exec_choice()
 
     def show_diff(self, parent, title: str, text: str) -> None:
-        dlg = QDialog(parent)
-        dlg.setWindowTitle(title)
-        dlg.resize(760, 520)
+        dlg = _Shell(parent, title, "以 - 开头的行是磁盘上的版本，以 + 开头的是你这里的版本。", width=760)
+        dlg.resize(780, 540)
         view = QPlainTextEdit(dlg)
+        view.setObjectName("DiffView")
         view.setReadOnly(True)
         view.setPlainText(text or "（没有差异）")
-        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, dlg)
-        box.rejected.connect(dlg.reject)
-        v = QVBoxLayout(dlg)
-        v.addWidget(QLabel("以 - 开头的行是磁盘上的版本，以 + 开头的是你这里的版本。"))
-        v.addWidget(view)
-        v.addWidget(box)
+        dlg.body.addWidget(view, 1)
+        dlg.add_button("关闭", dlg.accept, primary=True)
         dlg.exec()
 
     def confirm_link(self, parent, url: str) -> bool:
-        r = QMessageBox.question(parent, "打开链接？", f"要用系统默认程序打开这个链接吗？\n\n{url}")
-        return r == QMessageBox.StandardButton.Yes
+        return ChoiceDialog(parent, "打开这个链接？", f"会用系统默认程序打开：\n{url}",
+                            [("cancel", "取消", ""), ("open", "打开", "primary")]).exec_choice() == "open"
 
     def contact(self, parent, today: dt.date):
         dlg = ContactDialog(parent, today)
@@ -186,4 +249,4 @@ class Prompter:
         return path or None
 
     def info(self, parent, title: str, text: str) -> None:
-        QMessageBox.information(parent, title, text)
+        ChoiceDialog(parent, title, text, [("ok", "好", "primary")]).exec_choice()

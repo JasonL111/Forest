@@ -14,15 +14,17 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from . import settings as settings_mod
+    from .gui import theme
     from .gui.main_window import MainWindow
 
     app = QApplication(argv)
     app.setApplicationName("forest")
     app.setDesktopFileName("forest")
+    theme.install(app)
     s = settings_mod.load()
     win = MainWindow(s)
     if not all(hardening.values()):
-        win.statusBar().showMessage("提示：没能完全关闭核心转储", 10000)
+        win.notify("没能完全关闭核心转储", 15000)
     target = argv[1] if len(argv) > 1 else s.library
     if target:
         win.open_library(target)
