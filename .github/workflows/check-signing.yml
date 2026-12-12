@@ -1,0 +1,20 @@
+name: check GitHub bot signature
+on:
+  push:
+    branches: [ci/forest-packages]
+    paths: [.github/workflows/check-signing.yml]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify bot signing without updating any Git ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/git/commits"
+          tree=$(gh api "$api/$GITHUB_SHA" --jq .tree.sha)
+          sha=$(gh api "$api" -f message="CI signature capability check (no release)" -f tree="$tree" -f "parents[]=$GITHUB_SHA" --jq .sha)
+          gh api "$api/$sha" --jq '[.verification.reason,.committer.name]'
+          gh api "$api/$sha" | jq -e '.verification.verified == true'
