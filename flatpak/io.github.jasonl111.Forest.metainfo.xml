@@ -71,7 +71,7 @@
     <keyword xml:lang="zh_CN">人脉</keyword>
   </keywords>
   <releases>
-    <release version="0.1.0" date="2026-12-12">
+    <release type="development" version="0.1.0-rc1" date="2026-12-12">
       <description>
         <p>First Flatpak release.</p>
       </description>

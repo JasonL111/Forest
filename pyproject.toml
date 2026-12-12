@@ -1,6 +1,6 @@
 [project]
 name = "forest"
-version = "0.1.0"
+version = "0.1.0-rc1"
 description = "Offline desktop app for personal networking notes"
 requires-python = ">=3.13"
 # 依赖全部用 zypper 安装的系统包：python313-PyYAML（数据层），之后的阶段再加
