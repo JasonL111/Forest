@@ -197,22 +197,36 @@ def test_tags_and_dates(win, lib):
     tags = win.editor.binding("tags").widget
     tags.remove("数据")
     tags.add("gis，python")
-    win.editor.binding("next_contact").widget.setText("2027-04-01")
+    win.editor.binding("met").widget.setText("2026-09-03")
     assert win.save_current()
     assert diff_lines(before, path.read_bytes()) == [
         "-tags: [同学, forestry, 数据]",
         "+tags: [同学, forestry, gis, python]",
-        "-next_contact:",
-        "+next_contact: 2027-04-01",
+        "-met: 2026-09-02",
+        "+met: 2026-09-03",
     ]
     assert "gis" in [win.tag_filter.itemText(i) for i in range(win.tag_filter.count())]
+
+
+def test_contact_fields_hidden_but_kept(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    for key in ("last_contact", "next_contact", "next_reason"):
+        assert win.editor.binding(key) is None
+    assert "下次联系 2027-03-10" in win.editor.hint.text()
+    win.editor.binding("org").widget.setText("OSU")
+    assert win.save_current()
+    after = path.read_bytes()
+    assert b"next_contact: 2027-03-10" in after and b"next_reason:" in after
+    assert len(diff_lines(before, after)) == 2
 
 
 def test_bad_date_is_not_saved(win, lib):
     path = lib / "people" / "wang-xiao.md"
     before = path.read_bytes()
     win.select("wang-xiao")
-    win.editor.binding("next_contact").widget.setText("2027-02-30")
+    win.editor.binding("met").widget.setText("2027-02-30")
     assert not win.save_current()
     assert path.read_bytes() == before
     assert "info" in win.prompter.kinds()

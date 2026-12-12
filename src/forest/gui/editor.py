@@ -50,12 +50,14 @@ _KNOWN = {k for k, _, _ in KNOWN_FIELDS}
 
 GROUPS: list[tuple[str, list[str]]] = [
     ("身份", ["name", "aliases", "tags"]),
-    ("联系", ["last_contact", "next_contact", "next_reason"]),
     ("工作", ["role", "org", "field"]),
     ("相识", ["met", "met_via", "introduced_by"]),
     ("其他", ["timezone", "language"]),        # unknown keys are appended here
 ]
-PROMISES_AFTER = "联系"
+PROMISES_AFTER = "身份"
+# last_contact / next_contact / next_reason are kept in the file untouched but
+# not shown as fields: contact is logged with 记一次联系, which sets last_contact.
+HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
 COLUMN_WIDTH = 720
 LABEL_WIDTH = 84
 
