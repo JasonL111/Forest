@@ -666,16 +666,55 @@ def bwrap_ok():
     return r.returncode == 0
 
 
+def test_model_lives_in_settings_menu(win, app):
+    menus = {a.text(): a.menu() for a in win.menuBar().actions()}
+    assert list(menus) == ["库", "人物", "查看", "设置"]
+    items = [a.text() for a in menus["设置"].actions()]
+    assert items == ["本地模型…", "提醒设置…"]
+    assert win.act_model.shortcut().toString() == "Ctrl+,"
+    win.act_model.trigger()
+    assert win.content.currentWidget() is win.model_page
+    assert win.model_page.eyebrow.text() == "设置"
+    assert not win.nav_reminders.isChecked() and not win.nav_assistant.isChecked()
+    win.show_assistant()
+    win.assistant_page.btn_model.click()                 # 本地模型 on the assistant page
+    assert win.content.currentWidget() is win.model_page
+
+
+def test_no_stray_windows(win, app):
+    # A promise hint once became a window of its own when you left a person
+    # (seen on KDE Wayland as a small "forest" window over 助手).
+    from PySide6.QtWidgets import QApplication
+    win.show()
+
+    def strays():
+        app.processEvents()
+        return [w for w in QApplication.topLevelWidgets()
+                if w.isVisible() and w is not win and not w.inherits("QMenu")]
+    assert strays() == []
+    for name in ("chen-yu", "wang-xiao"):
+        win.open_person(name)
+        assert strays() == []
+        assert win.show_assistant()
+        assert strays() == []
+        win.open_person(name)
+        assert win.show_reminders()
+        assert strays() == []
+        assert win.show_model()
+        assert strays() == []
+    assert not win.editor.tasks_empty.isWindow() and not win.editor.tasks_list.isWindow()
+
+
 def test_model_page_lists_presets(win, app):
     assert win.show_model()
-    assert win.content.currentWidget() is win.model_page and win.nav_model.isChecked()
+    assert win.content.currentWidget() is win.model_page and not hasattr(win, "nav_model")
     page = win.model_page
     assert len(page.rows) == 3
     assert all("未下载" in r.detail.text() for r in page.rows.values())
     assert all(r.action.text() == "下载" for r in page.rows.values())
     page.btn_start.click()
     assert win.models.status.phase == "failed" and "还没有模型文件" in page.state.text()
-    assert win.show_reminders() and not win.nav_model.isChecked()
+    assert win.show_reminders() and win.content.currentWidget() is not win.model_page
 
 
 @pytest.mark.skipif(not bwrap_ok(), reason="bwrap can't make a sandbox here")
@@ -688,7 +727,7 @@ def test_model_start_in_sandbox_test_line_and_stop(win, app, model_env):
     assert ctl.settings.model == "mine.gguf"
     page.btn_start.click()
     assert wait_for(app, lambda: ctl.status.phase == "ready"), (ctl.status, ctl.server.tail())
-    assert win.nav_model.badge.text() == "就绪" and page.pill.text() == "就绪"
+    assert page.pill.text() == "就绪"
     assert "沙箱里" in page.model_label.text() and page.banner.isHidden()
     assert not page.btn_start.isEnabled() and page.btn_stop.isEnabled()
     assert ("sandbox_failed",) not in [a[:1] for a in win.prompter.asked]
@@ -697,7 +736,7 @@ def test_model_start_in_sandbox_test_line_and_stop(win, app, model_env):
     assert page.test_a.text() == "这是一个测试回答。" * 3
     page.btn_stop.click()
     assert wait_for(app, lambda: ctl.status.phase == "idle")
-    assert win.nav_model.badge.text() == ""
+    assert page.pill.text() == "未启动"
     saved = json.loads((win.settings_path).read_text())
     assert saved["model"] == "mine.gguf"
 
@@ -737,7 +776,7 @@ def test_crash_on_load_offers_restart(win, app, model_env):
     page.btn_start.click()
     assert wait_for(app, lambda: ctl.status.phase == "exited")
     assert page.btn_start.text() == "重新启动" and "省显存" in page.hint.text()
-    assert win.nav_model.badge.text() == "已退出"
+    assert page.pill.text() == "已退出"
 
 
 def test_tampered_model_is_not_loaded(win, app, model_env):

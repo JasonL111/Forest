@@ -254,6 +254,13 @@ class PersonEditor(QWidget):
         self.tasks_list.itemChanged.connect(self._on_task_toggled)
         self.tasks_empty = _label("还没有。在笔记的「答应过的事」一节写一行 - [ ]，就会出现在这里。", "Hint")
         self.tasks_empty.setWordWrap(True)
+        # The promise list and its empty hint outlive each rebuilt form.  Between
+        # forms they wait inside this hidden holder: a widget with no parent that
+        # is shown becomes a window of its own.
+        self._parked = QWidget(self)
+        self._parked.hide()
+        self.tasks_list.setParent(self._parked)
+        self.tasks_empty.setParent(self._parked)
         profile = QScrollArea()
         profile.setWidgetResizable(True)
         profile.setFrameShape(QFrame.Shape.NoFrame)
@@ -334,8 +341,8 @@ class PersonEditor(QWidget):
             self._loading = False
 
     def _clear_form(self) -> None:
-        self.tasks_list.setParent(None)
-        self.tasks_empty.setParent(None)
+        self.tasks_list.setParent(self._parked)
+        self.tasks_empty.setParent(self._parked)
         while self.column_lay.count():
             item = self.column_lay.takeAt(0)
             w = item.widget()

@@ -1,4 +1,4 @@
-"""The 本地模型 page: pick and download a model, start and stop llama-server,
+"""The 本地模型 page (设置 › 本地模型… in the menu bar): pick and download a model, start and stop llama-server,
 and see whether it is sandboxed.
 
 All the work happens in ``ModelController``; this page only shows its state
@@ -70,6 +70,7 @@ class ModelPage(QWidget):
         self.ctl = ctl
         self.rows: dict[str, _ModelRow] = {}
 
+        self.eyebrow = _label("设置", "SectionLabel")
         self.title = _label("本地模型", "Display")
         self.subtitle = _label("llama-server 只在这台电脑上运行：关在沙箱里，不联网，"
                                "只通过一个本机的 socket 和 forest 说话。", "Subtitle")
@@ -78,6 +79,7 @@ class ModelPage(QWidget):
         hl = QVBoxLayout(head)
         hl.setContentsMargins(4, 28, 0, 12)
         hl.setSpacing(2)
+        hl.addWidget(self.eyebrow)
         hl.addWidget(self.title)
         hl.addWidget(self.subtitle)
 

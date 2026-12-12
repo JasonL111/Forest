@@ -69,9 +69,6 @@ class NavRow(QPushButton):
     def set_count(self, n: int) -> None:
         self.badge.setText(str(n) if n else "")
 
-    def set_badge(self, text: str) -> None:
-        self.badge.setText(text)
-
     def _restyle(self, *_):
         on = self.isChecked()
         for w in (self.text_label, self.badge):
@@ -99,14 +96,6 @@ class NavRow(QPushButton):
             qp.setBrush(QColor(t.accent) if on else QColor("#ffffff"))
             qp.drawRoundedRect(QRectF(5.5, 6.0, 11.0, 8.2), 3.0, 3.0)
             qp.drawPolygon([QPointF(8.0, 13.6), QPointF(7.4, 16.8), QPointF(11.0, 13.6)])
-        elif self.icon == "spark":
-            # a four-pointed spark: the local model
-            qp.setPen(Qt.PenStyle.NoPen)
-            qp.setBrush(QColor(t.accent) if on else QColor("#ffffff"))
-            c, r, k = 11.0, 6.2, 1.5
-            qp.drawPolygon([QPointF(c, c - r), QPointF(c + k, c - k), QPointF(c + r, c),
-                            QPointF(c + k, c + k), QPointF(c, c + r), QPointF(c - k, c + k),
-                            QPointF(c - r, c), QPointF(c - k, c - k)])
         else:
             qp.drawPolyline([QPointF(6.5, 11.5), QPointF(9.8, 14.6), QPointF(15.5, 8.0)])
         qp.end()
@@ -165,10 +154,6 @@ class MainWindow(QMainWindow):
         self.nav_reminders.clicked.connect(lambda _=False: self.show_reminders())
         self.models = ModelController(self.settings, self.prompter, lambda: self,
                                       save_settings=self._save_settings)
-        self.nav_model = NavRow("本地模型", icon="spark")
-        self.nav_model.setToolTip("下载模型，启动或停止 llama-server")
-        self.nav_model.clicked.connect(lambda _=False: self.show_model())
-        self.models.status_changed.connect(self._on_model_status)
         self.assistant = AssistantController(self.models)
         self._assistant_autostarted = False
         self.nav_assistant = NavRow("助手", icon="chat")
@@ -190,7 +175,6 @@ class MainWindow(QMainWindow):
         ll.addLayout(head)
         ll.addWidget(self.nav_reminders)
         ll.addWidget(self.nav_assistant)
-        ll.addWidget(self.nav_model)
         ll.addSpacing(2)
         ll.addWidget(self.search)
         ll.addWidget(self.tag_filter)
@@ -331,9 +315,15 @@ class MainWindow(QMainWindow):
         self.act_reminders.setShortcut(QKeySequence("Ctrl+R"))
         self.act_reminders.triggered.connect(lambda _=False: self.show_reminders())
         v.addAction(self.act_reminders)
+        # 设置: the machine room.  本地模型 lives here, not in the sidebar.
+        s = self.menuBar().addMenu("设置")
+        self.act_model = QAction("本地模型…", self)
+        self.act_model.setShortcut(QKeySequence("Ctrl+,"))
+        self.act_model.triggered.connect(lambda _=False: self.show_model())
+        s.addAction(self.act_model)
         self.act_reminder_settings = QAction("提醒设置…", self)
         self.act_reminder_settings.triggered.connect(self.action_reminder_settings)
-        v.addAction(self.act_reminder_settings)
+        s.addAction(self.act_reminder_settings)
         self._rebuild_recent()
         self._update_actions()
 
@@ -372,11 +362,9 @@ class MainWindow(QMainWindow):
     def _update_content(self) -> None:
         if self.current is not None:
             self.nav_reminders.setChecked(False)
-            self.nav_model.setChecked(False)
             self.nav_assistant.setChecked(False)
             self.content.setCurrentWidget(self.editor)
             return
-        self.nav_model.setChecked(self.view == "model")
         self.nav_assistant.setChecked(self.view == "assistant" and self.library is not None)
         if self.view == "model":
             self.nav_reminders.setChecked(False)
@@ -812,11 +800,6 @@ class MainWindow(QMainWindow):
         if r:
             self.editor.record_contact(*r)
             self.notify("已记在往来记录里，检查后保存。")
-
-    def _on_model_status(self, st) -> None:
-        short = {"ready": "就绪", "loading": "加载中", "verifying": "核对中", "checking": "检查中",
-                 "exited": "已退出"}
-        self.nav_model.set_badge(short.get(st.phase, ""))
     # -------------------------------------------------- encrypted export
     def action_export(self) -> bool:
         """Pack _template.md and people/ into one encrypted file."""
