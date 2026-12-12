@@ -34,7 +34,7 @@ sudo zypper install python313-pyside6 python313-PyYAML python313-pytest
 python3 -B -m pytest
 ```
 
-装了 PySide6 时，预期最后一行是 `155 passed`（第一阶段 112 个，之后的 43 个）；没装 PySide6 时是 `120 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
+装了 PySide6 时，预期最后一行是 `164 passed`（第一阶段 112 个，之后的 52 个）；没装 PySide6 时是 `120 passed, 1 skipped`。界面测试用 Qt 的 offscreen 模式，不会弹出窗口。`-B` 加上 pytest 配置里的 `-p no:cacheprovider`，跑完不会在仓库里留下 `__pycache__` 或 `.pytest_cache`。测试只用 `tests/fixtures/library/` 里的虚构人物，并且都在临时目录的副本上进行。
 
 ### 用你自己的库做只读检查
 
@@ -92,6 +92,25 @@ FOREST_TODAY=2027-03-05 bin/forest /tmp/forest-demo
 6. 「提醒设置…」改提前天数和久未联系的天数，列表立刻按新数字刷新；这两个数字存在 `~/.config/forest/settings.json` 里。
 
 提醒页只读，不会自己改任何文件；它在打开库、保存、重新加载和窗口重新激活（日期变了）时刷新。
+
+### 字体
+
+字母和数字用 JetBrains Mono，中文用阿里巴巴普惠体，两个字体都没有的字用系统字体。字号和粗细不变。哪个没装就跳过哪个，都没装时和以前一样全用系统字体。仓库里不带字体文件。
+
+JetBrains Mono 用官方源的包：
+
+```
+sudo zypper install jetbrains-mono-fonts
+```
+
+阿里巴巴普惠体要从阿里巴巴字体官网下载（普惠体 3.0 或更早的版本都认），把解压出来的 `.ttf` 或 `.otf` 复制到 `~/.local/share/fonts/alibaba-puhuiti/`，然后：
+
+```
+fc-cache -f ~/.local/share/fonts
+fc-list : family | grep -i -E 'jetbrains mono|puhuiti|普惠体' | sort -u
+```
+
+最后一条能看到 `JetBrains Mono` 和带 `PuHuiTi`（或「普惠体」）的名字就装好了，重新打开 forest 生效。普惠体有的版本把每个粗细拆成单独的字体名，forest 会选其中的常规体（55 Regular），粗体由系统合成。卸载普惠体就删掉那个文件夹再跑一次 `fc-cache -f ~/.local/share/fonts`。
 
 ### 安装到菜单
 
