@@ -99,11 +99,17 @@ def _mentioned(p: Person, question: str) -> bool:
     return False
 
 
+def _without_headings(body: str) -> str:
+    """Section headings come from the template and are the same in every
+    note (「答应过的事」, 「往来记录」…), so they say nothing about relevance."""
+    return "".join(l for l in split_lines(body) if not l.lstrip().startswith("#"))
+
+
 def keyword_scores(people: list[Person], question: str) -> dict[str, float]:
     qtok = set(tokens(question))
     if not qtok:
         return {}
-    body_counts = {p.stem: Counter(tokens(p.body)) for p in people}
+    body_counts = {p.stem: Counter(tokens(_without_headings(p.body))) for p in people}
     n = len(people)
     df = Counter()
     for c in body_counts.values():

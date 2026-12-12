@@ -12,6 +12,9 @@ import socket
 from typing import Callable, Iterator
 
 
+NO_THINKING = {"enable_thinking": False}
+
+
 class ClientError(RuntimeError):
     pass
 
@@ -54,7 +57,7 @@ def health(socket_path: str, timeout: float = 2) -> int | None:
 def stream_chat(socket_path: str, key: str, messages: list[dict],
                 should_stop: Callable[[], bool] = lambda: False,
                 max_tokens: int | None = None, temperature: float | None = None,
-                timeout: float = 120) -> Iterator[str]:
+                timeout: float = 120, no_thinking: bool = False) -> Iterator[str]:
     """Yield text pieces of the answer as they arrive.
 
     Stopping (``should_stop`` returning True, or the caller abandoning the
@@ -66,6 +69,8 @@ def stream_chat(socket_path: str, key: str, messages: list[dict],
         body["max_tokens"] = max_tokens
     if temperature is not None:
         body["temperature"] = temperature
+    if no_thinking:
+        body["chat_template_kwargs"] = NO_THINKING
     data = json.dumps(body).encode("utf-8")
     conn = UnixHTTPConnection(socket_path, timeout)
     try:
@@ -104,6 +109,47 @@ def stream_chat(socket_path: str, key: str, messages: list[dict],
         raise ClientError(f"和推理进程的连接断了（{type(e).__name__}）") from None
     finally:
         conn.close()
+
+
+def _post_json(socket_path: str, key: str, path: str, body: dict, timeout: float) -> dict:
+    conn = UnixHTTPConnection(socket_path, timeout)
+    try:
+        conn.request("POST", path, body=json.dumps(body).encode("utf-8"), headers={
+            "Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+        r = conn.getresponse()
+        raw = r.read()
+        if r.status == 401:
+            raise AuthError("推理进程拒绝了密钥")
+        if r.status != 200:
+            raise ClientError(f"推理进程返回 {r.status}")
+        try:
+            out = json.loads(raw)
+        except ValueError:
+            raise ClientError("推理进程的回复看不懂") from None
+        if not isinstance(out, dict):
+            raise ClientError("推理进程的回复看不懂")
+        return out
+    except (OSError, http.client.HTTPException) as e:
+        raise ClientError(f"和推理进程的连接断了（{type(e).__name__}）") from None
+    finally:
+        conn.close()
+
+
+def prompt_tokens(socket_path: str, key: str, messages: list[dict],
+                  no_thinking: bool = False, timeout: float = 30) -> int:
+    """Exact prompt length in tokens, using the model's own chat template
+    (/apply-template) and tokenizer (/tokenize)."""
+    body: dict = {"messages": messages}
+    if no_thinking:
+        body["chat_template_kwargs"] = NO_THINKING
+    prompt = _post_json(socket_path, key, "/apply-template", body, timeout).get("prompt")
+    if not isinstance(prompt, str):
+        raise ClientError("推理进程没有给出套好模板的提示词")
+    toks = _post_json(socket_path, key, "/tokenize", {"content": prompt, "add_special": True},
+                      timeout).get("tokens")
+    if not isinstance(toks, list):
+        raise ClientError("推理进程没有给出分词结果")
+    return len(toks)
 
 
 def _error_message(raw: bytes) -> str:

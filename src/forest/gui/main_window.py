@@ -7,7 +7,7 @@ import difflib
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QFileSystemWatcher, QPointF, Qt, QTimer
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -30,6 +30,8 @@ from .reminders_view import RemindersPage
 from .llm_control import ModelController
 from .model_page import ModelPage
 from .vault_dialogs import VaultPrompter
+from .assistant import AssistantController
+from .assistant_page import AssistantPage
 
 ALL_TAGS = "全部标签"
 
@@ -91,7 +93,13 @@ class NavRow(QPushButton):
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         qp.setPen(pen)
         qp.setBrush(Qt.BrushStyle.NoBrush)
-        if self.icon == "spark":
+        if self.icon == "chat":
+            # a speech bubble: the assistant
+            qp.setPen(Qt.PenStyle.NoPen)
+            qp.setBrush(QColor(t.accent) if on else QColor("#ffffff"))
+            qp.drawRoundedRect(QRectF(5.5, 6.0, 11.0, 8.2), 3.0, 3.0)
+            qp.drawPolygon([QPointF(8.0, 13.6), QPointF(7.4, 16.8), QPointF(11.0, 13.6)])
+        elif self.icon == "spark":
             # a four-pointed spark: the local model
             qp.setPen(Qt.PenStyle.NoPen)
             qp.setBrush(QColor(t.accent) if on else QColor("#ffffff"))
@@ -161,6 +169,11 @@ class MainWindow(QMainWindow):
         self.nav_model.setToolTip("下载模型，启动或停止 llama-server")
         self.nav_model.clicked.connect(lambda _=False: self.show_model())
         self.models.status_changed.connect(self._on_model_status)
+        self.assistant = AssistantController(self.models)
+        self._assistant_autostarted = False
+        self.nav_assistant = NavRow("助手", icon="chat")
+        self.nav_assistant.setToolTip("根据笔记问答、起草消息、想想下次聊什么")
+        self.nav_assistant.clicked.connect(lambda _=False: self.show_assistant())
 
         left = QWidget()
         left.setObjectName("Sidebar")
@@ -176,6 +189,7 @@ class MainWindow(QMainWindow):
         head.addWidget(self.btn_add)
         ll.addLayout(head)
         ll.addWidget(self.nav_reminders)
+        ll.addWidget(self.nav_assistant)
         ll.addWidget(self.nav_model)
         ll.addSpacing(2)
         ll.addWidget(self.search)
@@ -240,6 +254,10 @@ class MainWindow(QMainWindow):
         self.content.addWidget(self.reminders_page)
         self.model_page = ModelPage(self.models)
         self.content.addWidget(self.model_page)
+        self.assistant_page = AssistantPage(self.assistant, self.models)
+        self.assistant_page.open_model_page.connect(self.show_model)
+        self.assistant_page.record_contact.connect(self.log_contact_from_assistant)
+        self.content.addWidget(self.assistant_page)
         right = QWidget()
         right.setObjectName("Content")
         rl = QVBoxLayout(right)
@@ -305,11 +323,8 @@ class MainWindow(QMainWindow):
         self.act_save.triggered.connect(self.save_current)
         self.act_reload = QAction("从磁盘重新加载", self)
         self.act_reload.triggered.connect(self.reload_current)
-        self.act_contact = QAction("记一次联系…", self)
-        self.act_contact.triggered.connect(self.action_contact)
-        self.act_gift = QAction("记一次送礼…", self)
-        self.act_gift.triggered.connect(self.action_gift)
-        for a in (self.act_new, self.act_save, self.act_reload, self.act_contact, self.act_gift):
+        # 记一次联系 and 记一次送礼 are buttons on the person page only.
+        for a in (self.act_new, self.act_save, self.act_reload):
             p.addAction(a)
         v = self.menuBar().addMenu("查看")
         self.act_reminders = QAction("提醒", self)
@@ -338,10 +353,9 @@ class MainWindow(QMainWindow):
         self.act_export.setEnabled(has_lib)
         self.act_save.setEnabled(editable)
         self.act_reload.setEnabled(has_person)
-        self.act_contact.setEnabled(editable)
-        self.act_gift.setEnabled(editable)
         self.act_reminders.setEnabled(has_lib)
         self.nav_reminders.setEnabled(has_lib)
+        self.nav_assistant.setEnabled(has_lib)
 
     def _update_title(self) -> None:
         title = "forest"
@@ -359,12 +373,18 @@ class MainWindow(QMainWindow):
         if self.current is not None:
             self.nav_reminders.setChecked(False)
             self.nav_model.setChecked(False)
+            self.nav_assistant.setChecked(False)
             self.content.setCurrentWidget(self.editor)
             return
         self.nav_model.setChecked(self.view == "model")
+        self.nav_assistant.setChecked(self.view == "assistant" and self.library is not None)
         if self.view == "model":
             self.nav_reminders.setChecked(False)
             self.content.setCurrentWidget(self.model_page)
+            return
+        if self.view == "assistant" and self.library is not None:
+            self.nav_reminders.setChecked(False)
+            self.content.setCurrentWidget(self.assistant_page)
             return
         showing = self.library is not None and self.view == "reminders" and self.reminders is not None
         self.nav_reminders.setChecked(showing)
@@ -414,6 +434,8 @@ class MainWindow(QMainWindow):
         if not lib.is_library():
             self.prompter.info(self, "不是库目录", "这个目录里没有 people/ 子目录。")
             return False
+        if self.library is None or self.library.root != lib.root:
+            self.assistant_page.reset()
         self.library = lib
         self.current = None
         self.view = "reminders"
@@ -444,6 +466,7 @@ class MainWindow(QMainWindow):
         self.scan_errors = result.errors
         self._refill_tags()
         self._refill_list()
+        self.assistant_page.set_people(self.people)
         self.refresh_reminders()
         if self.current is not None and self.current.stem not in fresh:
             self.check_external()
@@ -753,6 +776,42 @@ class MainWindow(QMainWindow):
                 return False
         self._update_content()
         return True
+
+    # ------------------------------------------------------------ assistant
+    def show_assistant(self) -> bool:
+        """Leave the open person (asking about unsaved edits) and show 助手.
+
+        The first visit in a session starts the model if it is ready to go
+        (spec 3: llama-server starts when the AI panel opens)."""
+        if self.library is None:
+            return False
+        self.view = "assistant"
+        if self.current is not None:
+            self.list.setCurrentRow(-1)
+            if self.current is not None:
+                self.view = "reminders"
+                self._update_content()
+                return False
+        self.assistant_page.set_people(self.people)
+        self._update_content()
+        if not self._assistant_autostarted and self.models.status.phase == "idle":
+            m = self.models.current_model()
+            if m.present and m.expected is not None:
+                self._assistant_autostarted = True
+                self.models.start()
+        return True
+
+    def log_contact_from_assistant(self, stem: str, occasion: str) -> None:
+        """「记入往来记录」: open the person and the usual contact dialog.  The
+        draft itself is never written; the change waits for 保存 like any edit."""
+        if stem not in self.people or not self.open_person(stem):
+            return
+        if self.current is None or self.current.stem != stem or self.current.read_only_reason:
+            return
+        r = self.prompter.contact(self, self.today(), occasion)
+        if r:
+            self.editor.record_contact(*r)
+            self.notify("已记在往来记录里，检查后保存。")
 
     def _on_model_status(self, st) -> None:
         short = {"ready": "就绪", "loading": "加载中", "verifying": "核对中", "checking": "检查中",

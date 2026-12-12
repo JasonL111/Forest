@@ -1,0 +1,588 @@
+"""The 助手 page: ask about the notes, draft a message, or list topics for
+the next meeting.
+
+Before anything is sent, the page lists the notes that would go with the
+question and lets you switch any of them off.  The answer streams into the
+page and stays there; nothing is written back to a note unless you press
+「记入往来记录」, which opens the usual contact dialog on that person.
+"""
+
+from __future__ import annotations
+
+from typing import Callable
+
+from PySide6.QtCore import QMimeData, QStringListModel, Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QCompleter, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit,
+    QPlainTextEdit, QScrollArea, QSizePolicy, QToolButton,
+    QVBoxLayout, QWidget,
+)
+
+from ..llm import prompts
+from ..search import filter as tagfilter
+from ..search import retrieve as rt
+from ..vault.person import Person
+from .assistant import AssistantController
+from .editor import _Card, _centered, _hairline, _label, _Segmented
+from .llm_control import ModelController, Status
+from .model_page import _button, _clear_layout, _indent, _left, _section
+from .widgets import ChevronCombo, Switch
+
+# Room for the note wrappers and the chat template around the notes.
+WRAP_OVERHEAD = 300
+NO_TAG = "不限"
+KLIPPER_HINT = "x-kde-passwordManagerHint"
+LAYER_LABELS = {rt.MANUAL: "你选的", rt.TAG: "带这个标签", rt.MENTION: "问题里提到了",
+                rt.KEYWORD: "关键词相关"}
+PLACEHOLDERS = {
+    prompts.ASK: "问点什么，比如：Lena 在哪家公司？我答应过王晓什么？",
+    prompts.DRAFT: "想说什么，比如：谢谢他上次的建议，问问暑期实习的时间。可以不写。",
+    prompts.TOPICS: "有什么想补充的，比如：这次是去 office hour。可以不写。",
+}
+
+
+class PeopleEdit(QWidget):
+    """Chips for the people picked by hand, plus a box that completes names."""
+
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._people: dict[str, Person] = {}
+        self._stems: list[str] = []
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(6)
+        self._layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        self.input = QLineEdit(self)
+        self.input.setPlaceholderText("输入姓名添加")
+        self.input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._model = QStringListModel(self)
+        self.completer = QCompleter(self._model, self)
+        self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        self.input.setCompleter(self.completer)
+        self.completer.activated.connect(self._add_text)
+        self.input.returnPressed.connect(lambda: self._add_text(self.input.text()))
+        self._layout.addWidget(self.input)
+
+    def set_people(self, people: dict[str, Person]) -> None:
+        self._people = people
+        self._model.setStringList(sorted({p.name for p in people.values() if p.name}
+                                         | {a for p in people.values() for a in p.aliases if a}
+                                         | set(people), key=str.casefold))
+        kept = [s for s in self._stems if s in people]
+        if kept != self._stems:
+            self._stems = kept
+            self._rebuild()
+            self.changed.emit()
+
+    def stems(self) -> list[str]:
+        return list(self._stems)
+
+    def set_stems(self, stems: list[str]) -> None:
+        self._stems = [s for s in stems if s in self._people]
+        self._rebuild()
+        self.changed.emit()
+
+    def find(self, text: str) -> str | None:
+        t = text.strip().casefold()
+        if not t:
+            return None
+        for stem, p in sorted(self._people.items()):
+            if t == stem.casefold() or t == p.name.casefold() or t in (a.casefold() for a in p.aliases):
+                return stem
+        return None
+
+    def _add_text(self, text: str) -> None:
+        stem = self.find(text)
+        QTimer.singleShot(0, self.input.clear)     # after the completer has written its text
+        if stem and stem not in self._stems:
+            self._stems.append(stem)
+            self._rebuild()
+            self.changed.emit()
+
+    def remove(self, stem: str) -> None:
+        if stem in self._stems:
+            self._stems.remove(stem)
+            self._rebuild()
+            self.changed.emit()
+
+    def chips(self) -> list[QToolButton]:
+        return [w for w in self.findChildren(QToolButton) if w.property("chip") is not None]
+
+    def _rebuild(self) -> None:
+        for c in self.chips():
+            self._layout.removeWidget(c)
+            c.deleteLater()
+        for i, stem in enumerate(self._stems):
+            b = QToolButton(self)
+            b.setText(f"{self._people[stem].name or stem}  ×")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setProperty("chip", stem)
+            b.setToolTip("点击去掉")
+            b.clicked.connect(lambda _=False, s=stem: self.remove(s))
+            self._layout.insertWidget(i, b)
+
+
+class _NoteRow(QWidget):
+    def __init__(self, c: rt.Candidate, on: bool, skipped: bool, toggled: Callable[[str, bool], None]):
+        super().__init__()
+        self.stem = c.person.stem
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 3, 0, 3)
+        h.setSpacing(12)
+        v = QVBoxLayout()
+        v.setSpacing(1)
+        self.title = _label(c.person.name or c.person.stem, "ReminderTitle")
+        why = LAYER_LABELS.get(c.layer, "")
+        self.detail = _label(f"{self.stem}.md · {why}", "ReminderDetail")
+        v.addWidget(self.title)
+        v.addWidget(self.detail)
+        h.addLayout(v, 1)
+        if c.truncated:
+            pill = _label("只放了前面几节", "Pill")
+            pill.setProperty("tone", "soon")
+            pill.setToolTip("笔记太长，只放了资料、一句话、关心的事和最近 10 条往来记录")
+            h.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.size = _label(f"约 {c.tokens} token" if not skipped else "放不下", "ReminderDetail")
+        h.addWidget(self.size, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.switch = Switch()
+        self.switch.setChecked(on and not skipped)
+        self.switch.setEnabled(not skipped)
+        self.switch.setToolTip("关掉就不发给模型")
+        self.switch.toggled.connect(lambda v: toggled(self.stem, v))
+        h.addWidget(self.switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        if skipped:
+            self.title.setEnabled(False)
+
+
+class AssistantPage(QWidget):
+    record_contact = Signal(str, str)        # stem, occasion
+    open_model_page = Signal()
+
+    def __init__(self, ctl: AssistantController, models: ModelController, parent=None):
+        super().__init__(parent)
+        self.ctl = ctl
+        self.models = models
+        self.people: dict[str, Person] = {}
+        self.retrieval: rt.Retrieval | None = None
+        self._off: set[str] = set()              # notes switched off by hand
+        self._used: list[rt.Candidate] = []      # notes sent with the last question
+        self._last_task = prompts.ASK
+        self._last_channel = "wechat"
+        self._answer = ""
+
+        self.title = _label("助手", "Display")
+        self.subtitle = _label("只根据你的笔记回答。问题和回答只留在这个页面上，不写日志，也不会写回笔记。",
+                               "Subtitle")
+        self.subtitle.setWordWrap(True)
+        head = QWidget()
+        hl = QVBoxLayout(head)
+        hl.setContentsMargins(4, 28, 0, 12)
+        hl.setSpacing(2)
+        hl.addWidget(self.title)
+        hl.addWidget(self.subtitle)
+
+        # ---- model not ready
+        self.model_state = _label("", "ReminderTitle")
+        self.model_hint = _label("", "ReminderDetail")
+        self.model_hint.setWordWrap(True)
+        self.btn_model = _button("本地模型", flat=True)
+        self.btn_model.clicked.connect(self.open_model_page.emit)
+        self.btn_start = _button("启动模型", primary=True)
+        self.btn_start.clicked.connect(lambda: self.models.start())
+        mw = QWidget()
+        mh = QHBoxLayout(mw)
+        mh.setContentsMargins(0, 6, 0, 6)
+        mh.setSpacing(12)
+        mv = QVBoxLayout()
+        mv.setSpacing(2)
+        mv.addWidget(self.model_state)
+        mv.addWidget(self.model_hint)
+        mh.addLayout(mv, 1)
+        mh.addWidget(self.btn_model, 0, Qt.AlignmentFlag.AlignVCenter)
+        mh.addWidget(self.btn_start, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.model_card = _Card()
+        self.model_card.add_row(None, mw)
+
+        # ---- question
+        self.task = _Segmented([prompts.TASK_LABELS[t] for t in prompts.TASKS])
+        self.task.group.idClicked.connect(lambda _i: self._task_changed())
+        self.who = PeopleEdit()
+        self.who.changed.connect(self._schedule)
+        self.tag = ChevronCombo()
+        self.tag.addItem(NO_TAG)
+        self.tag.setMinimumWidth(160)
+        self.tag.currentIndexChanged.connect(self._schedule)
+        self.language = _Segmented([prompts.LANGUAGE_LABELS[k] for k in prompts.LANGUAGES])
+        self.language.setFixedWidth(170)
+        self.channel = _Segmented([prompts.CHANNEL_LABELS[k] for k in prompts.CHANNELS])
+        self.channel.setFixedWidth(240)
+        self.question = QPlainTextEdit()
+        self.question.setObjectName("QuestionEdit")
+        self.question.setTabChangesFocus(True)
+        self.question.setFixedHeight(86)
+        self.question.textChanged.connect(self._schedule)
+        self.send_hint = _label("Ctrl+Enter 发送", "Hint")
+        self.btn_stop = _button("停止")
+        self.btn_stop.clicked.connect(self.ctl.stop)
+        self.btn_send = _button("发送", primary=True)
+        self.btn_send.clicked.connect(self.send)
+        for keys in ("Ctrl+Return", "Ctrl+Enter"):
+            QShortcut(QKeySequence(keys), self.question, activated=self.send)
+        bw = QWidget()
+        bh = QHBoxLayout(bw)
+        bh.setContentsMargins(0, 2, 0, 4)
+        bh.setSpacing(10)
+        bh.addWidget(self.send_hint, 1)
+        bh.addWidget(self.btn_stop)
+        bh.addWidget(self.btn_send)
+        qw = QWidget()
+        qv = QVBoxLayout(qw)
+        qv.setContentsMargins(0, 6, 0, 2)
+        qv.setSpacing(8)
+        qv.addWidget(self.question)
+        qv.addWidget(bw)
+        self.lang_row = QWidget()
+        lr = QHBoxLayout(self.lang_row)
+        lr.setContentsMargins(0, 0, 0, 0)
+        lr.setSpacing(8)
+        lr.addWidget(_label("用", "ReminderDetail"))
+        lr.addWidget(self.language)
+        lr.addWidget(_label("写成", "ReminderDetail"))
+        lr.addWidget(self.channel)
+        lr.addStretch(1)
+        tw = QWidget()
+        tv = QVBoxLayout(tw)
+        tv.setContentsMargins(0, 2, 0, 2)
+        tv.setSpacing(8)
+        tv.addWidget(_left(self.task))
+        tv.addWidget(self.lang_row)
+        self.ask_card = _Card()
+        self.ask_card.add_row("任务", tw)
+        self.ask_card.add_row("关于谁", self.who)
+        self.ask_card.add_row("标签", _left(self.tag))
+        self.ask_card.add_row(None, qw)
+
+        # ---- notes that would be sent
+        self.notes_title = _section("会一起发给模型的笔记")
+        self.notes_card = _Card()
+        self.notes_box = QVBoxLayout()
+        self.notes_box.setContentsMargins(0, 0, 0, 0)
+        self.notes_box.setSpacing(0)
+        nw = QWidget()
+        nw.setLayout(self.notes_box)
+        self.notes_card.add_row(None, nw)
+        self.notes_hint = _label("", "Hint")
+        self.notes_hint.setWordWrap(True)
+
+        # ---- answer
+        self.used_label = _label("", "ReminderDetail")
+        self.used_label.setWordWrap(True)
+        self.not_found = _label("笔记里没有", "Pill")
+        self.not_found.setProperty("tone", "overdue")
+        self.not_found.setToolTip("模型说笔记里找不到问到的信息")
+        self.answer = QLabel()
+        self.answer.setObjectName("AnswerText")
+        self.answer.setWordWrap(True)
+        self.answer.setTextFormat(Qt.TextFormat.PlainText)
+        self.answer.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.answer_state = _label("", "Hint")
+        self.answer_state.setWordWrap(True)
+        self.btn_copy = _button("复制", flat=True)
+        self.btn_copy.setToolTip("只复制模型写的这段文字。剪贴板历史（Klipper）不会记下它。")
+        self.btn_copy.clicked.connect(self.copy_answer)
+        self.btn_log = _button("记入往来记录", flat=True)
+        self.btn_log.setToolTip("打开「记一次联系」，记下你发了这条消息。草稿本身不会写进笔记。")
+        self.btn_log.clicked.connect(self._log_clicked)
+        aw = QWidget()
+        av = QVBoxLayout(aw)
+        av.setContentsMargins(0, 8, 0, 6)
+        av.setSpacing(8)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(self.used_label, 1)
+        top.addWidget(self.not_found, 0, Qt.AlignmentFlag.AlignTop)
+        av.addLayout(top)
+        av.addWidget(self.answer)
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        foot.addWidget(self.answer_state, 1)
+        foot.addWidget(self.btn_log)
+        foot.addWidget(self.btn_copy)
+        av.addLayout(foot)
+        self.answer_title = _section("回答")
+        self.answer_card = _Card()
+        self.answer_card.add_row(None, aw)
+
+        col = QWidget()
+        cl = QVBoxLayout(col)
+        cl.setContentsMargins(0, 0, 0, 28)
+        cl.setSpacing(8)
+        cl.addWidget(self.model_card)
+        cl.addWidget(self.ask_card)
+        cl.addSpacing(10)
+        cl.addWidget(self.answer_title)
+        cl.addWidget(self.answer_card)
+        cl.addSpacing(10)
+        cl.addWidget(self.notes_title)
+        cl.addWidget(self.notes_card)
+        cl.addWidget(_indent(self.notes_hint))
+        holder = QWidget()
+        hv = QVBoxLayout(holder)
+        hv.setContentsMargins(0, 0, 0, 0)
+        hv.setSpacing(0)
+        hv.addWidget(_centered(head))
+        hv.addWidget(_centered(col))
+        hv.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(holder)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(scroll)
+
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(250)
+        self._timer.timeout.connect(self.refresh_notes)
+        ctl.piece.connect(self._on_piece)
+        ctl.finished.connect(self._on_finished)
+        models.status_changed.connect(self.show_model_status)
+        self.answer_title.hide()
+        self.answer_card.hide()
+        self._task_changed()
+        self.show_model_status(models.status)
+
+    # ------------------------------------------------------------- inputs
+    def current_task(self) -> str:
+        return prompts.TASKS[self.task.group.checkedId()]
+
+    def current_language(self) -> str:
+        return prompts.LANGUAGES[self.language.group.checkedId()]
+
+    def current_channel(self) -> str:
+        return prompts.CHANNELS[self.channel.group.checkedId()]
+
+    def selected_tag(self) -> str | None:
+        t = self.tag.currentText()
+        return None if t == NO_TAG or not t else t
+
+    def set_people(self, people: dict[str, Person]) -> None:
+        self.people = people
+        self.who.set_people(people)
+        current = self.tag.currentText()
+        self.tag.blockSignals(True)
+        self.tag.clear()
+        self.tag.addItem(NO_TAG)
+        self.tag.addItems(tagfilter.all_tags(list(people.values())))
+        i = self.tag.findText(current)
+        self.tag.setCurrentIndex(max(i, 0))
+        self.tag.blockSignals(False)
+        self._off &= set(people)
+        self.refresh_notes()
+
+    def reset(self) -> None:
+        """Forget the question and the answer (another library was opened)."""
+        self.ctl.stop()
+        self.question.clear()
+        self.who.set_stems([])
+        self._off.clear()
+        self._used = []
+        self._answer = ""
+        self.answer.clear()
+        self.answer_title.hide()
+        self.answer_card.hide()
+
+    def _task_changed(self) -> None:
+        task = self.current_task()
+        self.lang_row.setVisible(task == prompts.DRAFT)
+        self.question.setPlaceholderText(PLACEHOLDERS[task])
+        self._schedule()
+
+    def _schedule(self) -> None:
+        self._timer.start()
+
+    # -------------------------------------------------------------- notes
+    def context_length(self) -> int:
+        if self.models.status.phase == "ready" and self.models.running_ctx:
+            return self.models.running_ctx
+        return self.models.ctx_for(self.models.current_model())
+
+    def budget(self) -> int:
+        task = self.current_task()
+        system = prompts.system_prompt(task, self.current_language(), self.current_channel())
+        instr = prompts.instruction(task, self.question.toPlainText(), self._people_names(self.who.stems()),
+                                    self.current_language(), self.current_channel())
+        return max(0, rt.token_budget(self.context_length(), system, instr,
+                                      reserve=prompts.MAX_ANSWER_TOKENS[task]) - WRAP_OVERHEAD)
+
+    def refresh_notes(self) -> None:
+        self._timer.stop()
+        tag = self.selected_tag()
+        q = self.question.toPlainText()
+        manual = self.who.stems()
+        # A draft or a topic list is about the people you picked (and the
+        # tag, if any); the request text does not pull in other people.
+        search = q if self.current_task() == prompts.ASK else ""
+        if not self.people or not (search.strip() or manual or tag):
+            self.retrieval = None
+        else:
+            self.retrieval = rt.retrieve(list(self.people.values()), search, self.budget(),
+                                         manual=manual, tags=[tag] if tag else [])
+        self._show_notes()
+        self._update_buttons()
+
+    def _show_notes(self) -> None:
+        _clear_layout(self.notes_box)
+        r = self.retrieval
+        rows = []
+        if r is not None:
+            rows = [(c, False) for c in r.selected] + [(c, True) for c in r.skipped]
+        for i, (c, skipped) in enumerate(rows):
+            if i:
+                self.notes_box.addWidget(_hairline())
+            self.notes_box.addWidget(_NoteRow(c, c.person.stem not in self._off, skipped, self._toggle))
+        if not rows:
+            first = ("还没有要发的笔记。输入问题，或者在「关于谁」里选人、选一个标签。"
+                     if self.current_task() == prompts.ASK else "在「关于谁」里选要写给谁、要见谁。")
+            empty = _label(first if r is None else "没找到相关的笔记。可以在「关于谁」里直接选人。", "ReminderDetail")
+            empty.setWordWrap(True)
+            self.notes_box.addWidget(empty)
+        self._update_notes_hint()
+
+    def _toggle(self, stem: str, on: bool) -> None:
+        if on:
+            self._off.discard(stem)
+        else:
+            self._off.add(stem)
+        self._update_notes_hint()
+        self._update_buttons()
+
+    def notes_to_send(self) -> list[rt.Candidate]:
+        if self.retrieval is None:
+            return []
+        return [c for c in self.retrieval.selected if c.person.stem not in self._off]
+
+    def _update_notes_hint(self) -> None:
+        r = self.retrieval
+        if r is None:
+            self.notes_hint.setText("")
+            return
+        send = self.notes_to_send()
+        used = sum(c.tokens for c in send)
+        text = f"{len(send)} 篇，约 {used} token，这次最多能放约 {r.budget} token。"
+        if r.skipped:
+            text += " 放不下的笔记没有发；想换着发，可以关掉上面几篇，或者在「关于谁」里只选要问的人。"
+        self.notes_hint.setText(text)
+
+    # ------------------------------------------------------------- model
+    def show_model_status(self, st: Status) -> None:
+        ready = st.phase == "ready"
+        self.model_card.setVisible(not ready)
+        busy = st.phase in ("checking", "verifying", "loading", "stopping")
+        if st.phase in ("idle",):
+            self.model_state.setText("模型还没启动")
+            self.model_hint.setText("启动后才能提问。第一次启动要核对模型文件，大模型要等十几秒。")
+        elif busy:
+            self.model_state.setText(st.text)
+            self.model_hint.setText("就绪后就可以发送。")
+        else:
+            self.model_state.setText(st.text)
+            self.model_hint.setText(st.hint or "可以去「本地模型」看看。")
+        self.btn_start.setText("重新启动" if st.phase == "exited" else "启动模型")
+        self.btn_start.setVisible(not busy)
+        self.btn_start.setEnabled(not busy)
+        self._update_buttons()
+
+    # -------------------------------------------------------------- send
+    def _people_names(self, stems: list[str]) -> list[str]:
+        return [self.people[s].name or s for s in stems if s in self.people]
+
+    def why_not_send(self) -> str:
+        if self.ctl.busy():
+            return "正在回答"
+        if not self.ctl.ready():
+            return "模型就绪后才能发送"
+        task = self.current_task()
+        if task == prompts.ASK and not self.question.toPlainText().strip():
+            return "先写下问题"
+        if task != prompts.ASK and not self.who.stems():
+            return "先在「关于谁」里选一个人"
+        if not self.notes_to_send() and task != prompts.ASK:
+            return "要选的人的笔记一篇也没有打开"
+        return ""
+
+    def _update_buttons(self) -> None:
+        why = self.why_not_send()
+        self.btn_send.setEnabled(not why)
+        self.btn_send.setToolTip(why)
+        busy = self.ctl.busy()
+        self.btn_stop.setVisible(busy)
+        self.send_hint.setText(why if why and why != "正在回答" else ("正在回答…" if busy else "Ctrl+Enter 发送"))
+        done = not busy and bool(self._answer)
+        self.btn_copy.setEnabled(done)
+        self.btn_log.setVisible(self._last_task == prompts.DRAFT and len(self._used) == 1)
+        self.btn_log.setEnabled(done)
+
+    def send(self) -> None:
+        if self._timer.isActive():
+            self.refresh_notes()
+        if self.why_not_send():
+            return
+        task = self.current_task()
+        send = self.notes_to_send()
+        manual = self.who.stems()
+        names = self._people_names(manual)
+        if not names and task != prompts.ASK and len(send) == 1:
+            names = [send[0].person.name or send[0].person.stem]
+        notes = [prompts.Note(f"{c.person.stem}.md", c.text) for c in send]
+        err = self.ctl.send(task, self.question.toPlainText(), notes, names,
+                            self.current_language(), self.current_channel())
+        self._used = send
+        self._last_task = task
+        self._last_channel = self.current_channel()
+        self._answer = ""
+        self.answer.clear()
+        self.not_found.hide()
+        self.answer_title.show()
+        self.answer_card.show()
+        used = "、".join(c.person.name or c.person.stem for c in send) or "没有"
+        self.used_label.setText(f"本次用到的笔记：{used}")
+        self.answer_state.setText(err or "正在回答…")
+        self._update_buttons()
+
+    def _on_piece(self, text: str) -> None:
+        self._answer += text
+        self.answer.setText(self._answer)
+
+    def _on_finished(self, err: str, stopped: bool) -> None:
+        if err:
+            self.answer_state.setText(err)
+        elif stopped:
+            self.answer_state.setText("已停止，回答不完整。")
+        elif not self._answer.strip():
+            self.answer_state.setText("模型没有给出回答。")
+        else:
+            self.answer_state.setText("回答只根据上面列出的笔记。请自己再核对一遍。")
+        self.not_found.setVisible(prompts.says_not_in_notes(self._answer))
+        self._update_buttons()
+
+    # ------------------------------------------------------------ actions
+    def copy_answer(self) -> None:
+        if not self._answer or self.ctl.busy():
+            return
+        data = QMimeData()
+        data.setText(self._answer)
+        data.setData(KLIPPER_HINT, b"secret")
+        QGuiApplication.clipboard().setMimeData(data)
+        self.answer_state.setText("已复制。剪贴板历史里不会留下这段。")
+
+    def _log_clicked(self) -> None:
+        if len(self._used) == 1 and self._answer and not self.ctl.busy():
+            self.record_contact.emit(self._used[0].person.stem,
+                                     prompts.CHANNEL_LABELS.get(self._last_channel, ""))

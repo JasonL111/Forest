@@ -1,8 +1,8 @@
 """Qt side of the local model: runs the slow steps (sandbox check, hashing,
 download, stopping) on worker threads and reports back with signals.
 
-The window (model_window.py) only shows what this object says; stage 5's
-assistant will use the same object to reach llama-server.
+The 本地模型 page (model_page.py) only shows what this object says; the
+assistant (assistant.py) uses the same object to reach llama-server.
 """
 
 from __future__ import annotations
@@ -58,6 +58,7 @@ class ModelController(QObject):
         self.save_settings = save_settings
         self.extra_ro: tuple[Path, ...] = ()   # tests only
         self.status = Status("idle", "未启动")
+        self.running_ctx = 0          # context length the running server was started with
         self._downloads: dict[str, threading.Event] = {}
         self._cancel_verify = threading.Event()
         self._test_stop = threading.Event()
@@ -181,6 +182,7 @@ class ModelController(QObject):
             except (ServerError, OSError, ValueError) as e:
                 self._set(Status("failed", "没能启动", hint=str(e) or type(e).__name__))
                 return
+            self.running_ctx = opts.ctx
             self._set(Status("loading", "正在加载模型…", sandboxed=sandboxed))
             self._timer.start()
 

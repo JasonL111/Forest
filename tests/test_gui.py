@@ -64,8 +64,8 @@ class FakePrompter:
         self.asked.append(("link", url))
         return self._next("link", False)
 
-    def contact(self, parent, today):
-        self.asked.append(("contact", today))
+    def contact(self, parent, today, occasion=""):
+        self.asked.append(("contact", today) if not occasion else ("contact", today, occasion))
         return self._next("contact")
 
     def sandbox_failed(self, parent, reason):
@@ -803,3 +803,170 @@ def test_model_options_saved(win, app):
     page.server_path.setText("/tmp/not-it")
     page.server_path.editingFinished.emit()
     assert page.server_path.text() == "/usr/bin/llama-server"
+
+
+# ------------------------------------------------------------------ stage 5
+from forest.llm import prompts  # noqa: E402
+from forest.gui.assistant_page import KLIPPER_HINT  # noqa: E402
+
+
+def test_people_menu_has_no_quick_actions(win):
+    menu = next(a.menu() for a in win.menuBar().actions() if a.text() == "人物")
+    assert [a.text() for a in menu.actions() if not a.isSeparator()] == ["新建人物…", "保存", "从磁盘重新加载"]
+    win.select("lena-fischer")
+    assert win.editor.btn_contact.isVisible() or not win.isVisible()
+    assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次送礼"
+
+
+def ready_unsandboxed(win, app, model_env, content=b"normal model"):
+    """Start a trusted fake model without the sandbox (the fake offers only
+    ROCm0, so choosing Vulkan0 fails the check and we answer 'go on')."""
+    ctl, add = model_env
+    add("mine.gguf", content)
+    ctl.choose("mine.gguf")
+    ctl.settings.backend = "Vulkan0"
+    win.prompter.queue("sandbox_failed", True)
+    assert win.show_assistant()
+    assert wait_for(app, lambda: ctl.status.phase == "ready"), (ctl.status, ctl.server.tail())
+    return win.assistant_page
+
+
+def ask(page, app, question, task=prompts.ASK, who=()):
+    page.task.buttons[prompts.TASKS.index(task)].click()
+    page.who.set_stems(list(who))
+    page.question.setPlainText(question)
+    page.refresh_notes()
+
+
+def answer_done(app, win):
+    assert wait_for(app, lambda: not win.assistant.busy())
+    app.processEvents()
+    return win.assistant_page._answer
+
+
+def test_assistant_waits_for_model(win, app):
+    assert win.show_assistant()
+    page = win.assistant_page
+    assert win.content.currentWidget() is page and win.nav_assistant.isChecked()
+    assert not page.model_card.isHidden() and "模型还没启动" in page.model_state.text()
+    ask(page, app, "我答应过王晓什么？")
+    assert not page.btn_send.isEnabled() and page.send_hint.text() == "模型就绪后才能发送"
+    assert win.models.status.phase == "idle"      # no model file: nothing to start
+    assert win.show_reminders() and not win.nav_assistant.isChecked()
+
+
+def test_assistant_starts_model_on_first_visit(win, app, model_env):
+    ctl, add = model_env
+    add("mine.gguf")
+    ctl.choose("mine.gguf")
+    ctl.settings.backend = "Vulkan0"
+    win.prompter.queue("sandbox_failed", False)
+    win.show_assistant()
+    assert wait_for(app, lambda: ctl.status.phase == "failed")
+    assert win.prompter.kinds().count("sandbox_failed") == 1
+    win.show_reminders()
+    win.show_assistant()                          # only once per session
+    app.processEvents()
+    assert win.prompter.kinds().count("sandbox_failed") == 1
+
+
+def test_assistant_lists_notes_and_respects_switches(win, app, model_env):
+    page = ready_unsandboxed(win, app, model_env)
+    assert page.model_card.isHidden()
+    ask(page, app, "ECHO-NOTES forestry 王晓")
+    stems = [c.person.stem for c in page.retrieval.selected]
+    assert stems[0] == "wang-xiao" and page.retrieval.selected[0].layer == "mention"
+    assert "alex-morgan" in stems                 # forestry tag
+    rows = [page.notes_box.itemAt(i).widget() for i in range(page.notes_box.count())]
+    rows = [r for r in rows if hasattr(r, "switch")]
+    assert len(rows) == len(stems) and all(r.switch.isChecked() for r in rows)
+    alex = next(r for r in rows if r.stem == "alex-morgan")
+    alex.switch.click()
+    assert "alex-morgan" not in [c.person.stem for c in page.notes_to_send()]
+    page.btn_send.click()
+    sent = answer_done(app, win).split()
+    assert "wang-xiao.md" in sent and "alex-morgan.md" not in sent
+    assert "Alex Morgan" not in page.used_label.text() and "王晓" in page.used_label.text()
+
+
+def test_assistant_not_in_notes_and_log(win, app, model_env, tmp_path):
+    page = ready_unsandboxed(win, app, model_env)
+    ask(page, app, "王晓的生日是哪天？")
+    page.btn_send.click()
+    assert answer_done(app, win) == "笔记里没有。"
+    assert not page.not_found.isHidden() and page.answer.text() == "笔记里没有。"
+    assert "本次用到的笔记：王晓" in page.used_label.text()
+    log = (tmp_path / "state" / "forest" / "forest.log").read_text()
+    assert "assistant_request notes=1 task=ask" in log and "assistant_done" in log
+    for secret in ("生日", "王晓", "wang-xiao", "笔记里没有"):
+        assert secret not in log
+
+
+def test_assistant_draft_uses_only_picked_people_and_copy(win, app, model_env, lib):
+    before = snapshot(lib)
+    page = ready_unsandboxed(win, app, model_env)
+    ask(page, app, "提到 forestry 和 ECHO-NOTES", task=prompts.DRAFT, who=["lena-fischer"])
+    assert [c.person.stem for c in page.notes_to_send()] == ["lena-fischer"]
+    page.channel.buttons[prompts.CHANNELS.index("email")].click()
+    page.btn_send.click()
+    assert answer_done(app, win) == "lena-fischer.md"
+    assert page.btn_copy.isEnabled() and not page.btn_log.isHidden()
+    page.btn_copy.click()
+    data = app.clipboard().mimeData()
+    assert data.text() == "lena-fischer.md" and bytes(data.data(KLIPPER_HINT)) == b"secret"
+    win.prompter.queue("contact", (TODAY, "邮件", "发了感谢邮件"))
+    page.btn_log.click()
+    assert ("contact", TODAY, "邮件") in win.prompter.asked
+    assert win.current is not None and win.current.stem == "lena-fischer" and win.editor.has_changes()
+    assert snapshot(lib) == before                # nothing saved yet
+    assert win.save_current()
+    text = (lib / "people" / "lena-fischer.md").read_text()
+    assert f"- {TODAY.isoformat()} 邮件 发了感谢邮件" in text and "lena-fischer.md\n" not in text
+
+
+def test_assistant_topics_need_a_person(win, app, model_env):
+    page = ready_unsandboxed(win, app, model_env)
+    ask(page, app, "", task=prompts.TOPICS)
+    assert not page.btn_send.isEnabled() and "关于谁" in page.send_hint.text()
+    page.who._add_text("小王")                     # alias
+    page.refresh_notes()
+    assert page.who.stems() == ["wang-xiao"] and page.btn_send.isEnabled()
+
+
+def test_assistant_stop_and_too_long(win, app, model_env):
+    page = ready_unsandboxed(win, app, model_env)
+    ask(page, app, "随便说点什么 forestry")
+    page.btn_send.click()
+    assert wait_for(app, lambda: len(page._answer) >= 2)
+    assert not page.btn_stop.isHidden()
+    page.btn_stop.click()
+    answer_done(app, win)
+    assert page.answer_state.text().startswith("已停止") and len(page._answer) < 27
+    ask(page, app, "HUGE-PROMPT forestry")
+    page.btn_send.click()
+    assert answer_done(app, win) == ""
+    assert "上下文长度" in page.answer_state.text() and not page.btn_copy.isEnabled()
+
+
+@pytest.mark.skipif(not bwrap_ok(), reason="bwrap can't make a sandbox here")
+def test_assistant_in_sandbox(win, app, model_env):
+    ctl, add = model_env
+    add("mine.gguf")
+    ctl.choose("mine.gguf")
+    win.show_assistant()
+    assert wait_for(app, lambda: ctl.status.phase == "ready"), (ctl.status, ctl.server.tail())
+    assert ctl.server.sandboxed
+    page = win.assistant_page
+    ask(page, app, "ECHO-NOTES 王晓")
+    page.btn_send.click()
+    assert answer_done(app, win) == "wang-xiao.md"
+
+
+def test_assistant_forgets_on_library_switch(win, app, lib, tmp_path):
+    win.show_assistant()
+    page = win.assistant_page
+    ask(page, app, "王晓", who=["lena-fischer"])
+    other = tmp_path / "other"
+    shutil.copytree(lib, other)
+    assert win.open_library(other)
+    assert page.question.toPlainText() == "" and page.who.stems() == []
