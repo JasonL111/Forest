@@ -194,3 +194,34 @@ def test_person_accessors(lib_dir):
     assert people["lena-fischer"].field("pronouns") == "she/her"
     assert people["lena-fischer"].field("role") == "GIS analyst"
     assert people["lena-fischer"].field("met_via") == "career fair: forestry booth"
+
+
+def _write_person(lib_dir, stem, front):
+    path = lib_dir / "people" / f"{stem}.md"
+    path.write_text(f"---\nname: 测试人\n{front}---\n\n## 往来记录\n", encoding="utf-8")
+    return Library(lib_dir).load(path)
+
+
+def test_contact_clears_due_next_contact(lib_dir):
+    lib = Library(lib_dir)
+    path = lib_dir / "people" / "chen-yu.md"
+    p = lib.load(path)                                   # next_contact 2027-03-01
+    assert p.clear_due_next_contact(dt.date(2027, 3, 1)) is True    # same day counts
+    assert p.field("next_contact") == "" and p.field("next_reason") == ""
+    assert p.clear_due_next_contact(dt.date(2027, 3, 1)) is False   # nothing left to do
+
+
+def test_contact_keeps_future_next_contact(lib_dir):
+    p = Library(lib_dir).load(lib_dir / "people" / "lena-fischer.md")  # 2027-03-08
+    assert p.clear_due_next_contact(dt.date(2027, 3, 5)) is False
+    assert p.field("next_contact") == "2027-03-08" and not p.dirty
+
+
+def test_contact_leaves_odd_next_contact_alone(lib_dir):
+    bad = _write_person(lib_dir, "bad-date", "next_contact: 2027-02-30\nnext_reason: 问候\n")
+    assert bad.clear_due_next_contact(dt.date(2027, 3, 5)) is None and not bad.dirty
+    odd = _write_person(lib_dir, "odd-reason", "next_contact: 2027-03-01\nnext_reason: |\n  多行\n  理由\n")
+    if not odd.doc.is_editable("next_reason"):
+        assert odd.clear_due_next_contact(dt.date(2027, 3, 5)) is None and not odd.dirty
+    empty = _write_person(lib_dir, "no-next", "next_contact:\n")
+    assert empty.clear_due_next_contact(dt.date(2027, 3, 5)) is False

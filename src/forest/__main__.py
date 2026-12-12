@@ -2,7 +2,19 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import os
 import sys
+
+
+def fixed_today() -> dt.date | None:
+    """FOREST_TODAY=YYYY-MM-DD pins "today", for trying the reminders on the
+    test library (whose dates are in 2027).  Ignored when malformed."""
+    raw = os.environ.get("FOREST_TODAY", "")
+    try:
+        return dt.date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,9 +34,12 @@ def main(argv: list[str] | None = None) -> int:
     app.setDesktopFileName("forest")
     theme.install(app)
     s = settings_mod.load()
-    win = MainWindow(s)
+    pinned = fixed_today()
+    win = MainWindow(s, today=(lambda: pinned) if pinned else dt.date.today)
     if not all(hardening.values()):
         win.notify("没能完全关闭核心转储", 15000)
+    elif pinned:
+        win.notify(f"「今天」固定为 {pinned.isoformat()}", 15000)
     target = argv[1] if len(argv) > 1 else s.library
     if target:
         win.open_library(target)

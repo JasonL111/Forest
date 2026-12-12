@@ -68,6 +68,10 @@ class FakePrompter:
         self.asked.append(("contact", today))
         return self._next("contact")
 
+    def reminder_settings(self, parent, due_days, stale_days):
+        self.asked.append(("reminder_settings", due_days, stale_days))
+        return self._next("reminder_settings")
+
     def gift(self, parent, today):
         self.asked.append(("gift", today))
         return self._next("gift")
@@ -479,3 +483,89 @@ def test_settings_store_only_paths(win, lib, tmp_path):
     for word in ["Alex", "Morgan", "alex-morgan", "王晓", "OSU"]:
         assert word not in text
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+# ------------------------------------------------------------- reminders
+def test_reminders_is_the_home_page(win):
+    assert win.current is None
+    assert win.content.currentWidget() is win.reminders_page
+    assert win.nav_reminders.isChecked()
+    assert win.nav_reminders.badge.text() == "3"
+    assert win.reminders_page.section_titles() == [
+        "该联系了  3", "答应过的事  5", "很久没联系  2", "还没有联系记录  1"]
+    first = win.reminders_page.rows[0]
+    assert first.stem == "chen-yu" and first.pill.text() == "过期 4 天"
+    assert first.detail.text() == "春节后问候"
+
+
+def test_reminder_row_opens_person(win):
+    win.search.setText("Lena")
+    row = next(r for r in win.reminders_page.rows if r.stem == "wang-xiao")
+    row.clicked.emit(row.stem)
+    assert win.current is not None and win.current.stem == "wang-xiao"
+    assert win.content.currentWidget() is win.editor
+    assert not win.nav_reminders.isChecked()
+    assert win.search.text() == ""
+
+
+def test_show_reminders_asks_about_unsaved_edits(win, lib):
+    win.select("chen-yu")
+    win.editor.binding("org").widget.setText("Somewhere")
+    win.editor.binding("org").widget.textEdited.emit("Somewhere")
+    win.prompter.queue("unsaved", "cancel")
+    assert not win.show_reminders()
+    assert win.current is not None and win.content.currentWidget() is win.editor
+    win.prompter.queue("unsaved", "discard")
+    assert win.show_reminders()
+    assert win.current is None and win.content.currentWidget() is win.reminders_page
+    assert b"Somewhere" not in (lib / "people" / "chen-yu.md").read_bytes()
+
+
+def test_reminder_settings_are_saved(win, tmp_path):
+    win.prompter.queue("reminder_settings", (30, 100))
+    win.action_reminder_settings()
+    assert [s.person.stem for s in win.reminders.stale] == ["wang-xiao"]
+    assert win.reminders_page.section_titles()[0] == "该联系了  3"
+    saved = json.loads((tmp_path / "cfg" / "settings.json").read_text())
+    assert saved["due_days"] == 30 and saved["stale_days"] == 100
+
+
+def test_contact_clears_due_next_contact(win, lib):
+    path = lib / "people" / "chen-yu.md"
+    before = path.read_bytes()
+    win.select("chen-yu")
+    win.prompter.queue("contact", (TODAY, "微信", "拜了晚年"))
+    win.action_contact()
+    assert win.prompter.asked[-1] == ("contact", TODAY)
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "-last_contact: 2026-12-28", "-next_contact: 2027-03-01", "-next_reason: 春节后问候",
+        "+last_contact: 2027-03-05", "+next_contact:", "+next_reason:",
+        "+- 2027-03-05 微信 拜了晚年"]
+    assert "chen-yu" not in [d.person.stem for d in win.reminders.due]
+    assert win.nav_reminders.badge.text() == "2"
+
+
+def test_contact_keeps_future_next_contact(win, lib):
+    path = lib / "people" / "lena-fischer.md"
+    before = path.read_bytes()
+    win.select("lena-fischer")
+    win.prompter.queue("contact", (TODAY, "邮件", "约了下周"))
+    win.action_contact()
+    assert win.save_current()
+    diff = diff_lines(before, path.read_bytes())
+    assert not any("next_" in d for d in diff)
+    assert "lena-fischer" in [d.person.stem for d in win.reminders.due]
+
+
+def test_contact_dialog_values(app):
+    from forest.gui.dialogs import ContactDialog
+    d = ContactDialog(None, TODAY)
+    assert not hasattr(d, "next_date")
+    d.occasion.setText("微信")
+    assert d.values() == (TODAY, "微信", "")
+    d.date.setText("2027-02-30")
+    assert d.validate()
+    d.date.setText("2027-03-01")
+    assert d.values()[0] == dt.date(2027, 3, 1)
+    d.deleteLater()

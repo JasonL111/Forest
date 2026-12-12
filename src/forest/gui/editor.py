@@ -116,10 +116,12 @@ class _Card(QFrame):
         self.lay.setSpacing(0)
         self._rows = 0
 
-    def add_row(self, label: str | None, widget: QWidget) -> None:
+    def add_row(self, label: str | None, widget: QWidget, inset: int | None = None) -> None:
         if self._rows:
             sep = QHBoxLayout()
-            sep.setContentsMargins(18 + (LABEL_WIDTH + 12 if label is not None else 0), 0, 0, 0)
+            if inset is None:
+                inset = 18 + (LABEL_WIDTH + 12 if label is not None else 0)
+            sep.setContentsMargins(inset, 0, 0, 0)
             sep.addWidget(_hairline())
             self.lay.addLayout(sep)
         row = QHBoxLayout()
@@ -543,6 +545,9 @@ class PersonEditor(QWidget):
     def record_contact(self, day: dt.date, occasion: str, content: str) -> None:
         self.flush()
         self.person.record_contact(day, occasion, content)
+        # A due (or overdue) next contact is done once you've been in touch.
+        if self.person.clear_due_next_contact(day) is None:
+            self.message.emit("下次联系的写法特殊，没有自动清掉，请在文本编辑器里改。")
         self.refresh()
         self.edited.emit()
 
