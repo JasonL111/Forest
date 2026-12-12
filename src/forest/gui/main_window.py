@@ -7,13 +7,14 @@ import difflib
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QFileSystemWatcher, Qt, QTimer
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QPointF, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from .. import reminders as reminders_mod
 from .. import settings as settings_mod
 from ..search.filter import all_tags, filter_people
 from ..vault import ConflictError, Library, ReadOnlyError
@@ -21,8 +22,10 @@ from ..vault.frontmatter import FrontmatterError
 from ..vault.library import atomic_create, sha256
 from ..vault.person import Person
 from .dialogs import Prompter
+from . import theme
 from .editor import PersonEditor
 from .people import DETAIL_ROLE, STEM_ROLE, PersonDelegate, detail_line
+from .reminders_view import RemindersPage
 
 ALL_TAGS = "全部标签"
 
@@ -31,6 +34,58 @@ def _label(text: str, name: str) -> QLabel:
     lab = QLabel(text)
     lab.setObjectName(name)
     return lab
+
+
+class NavRow(QPushButton):
+    """A sidebar entry with a count on the right, like a smart list."""
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("NavRow")
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(10, 0, 12, 0)
+        h.setSpacing(9)
+        self.dot = QLabel()
+        self.dot.setObjectName("NavDot")
+        self.dot.setFixedSize(22, 22)
+        self.text_label = _label(text, "NavText")
+        self.badge = _label("", "NavBadge")
+        h.addWidget(self.dot)
+        h.addWidget(self.text_label)
+        h.addStretch(1)
+        h.addWidget(self.badge)
+        self.toggled.connect(self._restyle)
+        self._restyle()
+
+    def set_count(self, n: int) -> None:
+        self.badge.setText(str(n) if n else "")
+
+    def _restyle(self, *_):
+        on = self.isChecked()
+        for w in (self.text_label, self.badge):
+            w.setProperty("on", on)
+            w.style().unpolish(w)
+            w.style().polish(w)
+        t = theme.current()
+        dpr = 2.0
+        pm = QPixmap(int(22 * dpr), int(22 * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        qp = QPainter(pm)
+        qp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        qp.setPen(Qt.PenStyle.NoPen)
+        qp.setBrush(QColor("#ffffff") if on else QColor(t.accent))
+        qp.drawEllipse(1, 1, 20, 20)
+        pen = QPen(QColor(t.accent) if on else QColor("#ffffff"), 2.2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        qp.setPen(pen)
+        qp.setBrush(Qt.BrushStyle.NoBrush)
+        qp.drawPolyline([QPointF(6.5, 11.5), QPointF(9.8, 14.6), QPointF(15.5, 8.0)])
+        qp.end()
+        self.dot.setPixmap(pm)
 
 
 class MainWindow(QMainWindow):
@@ -47,6 +102,9 @@ class MainWindow(QMainWindow):
         self.scan_errors: list[tuple[Path, str]] = []
         self.current: Person | None = None
         self._switching = False
+        self.view = "reminders"           # what to show when nobody is selected
+        self.reminders: reminders_mod.Reminders | None = None
+        self._reminders_day: dt.date | None = None
 
         self.setWindowTitle("forest")
         self.resize(1200, 800)
@@ -76,6 +134,9 @@ class MainWindow(QMainWindow):
         self.btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_add.clicked.connect(self.action_new_person)
         self.sidebar_title = _label("联系人", "SidebarTitle")
+        self.nav_reminders = NavRow("提醒")
+        self.nav_reminders.setToolTip("该联系的人和答应过的事")
+        self.nav_reminders.clicked.connect(lambda _=False: self.show_reminders())
 
         left = QWidget()
         left.setObjectName("Sidebar")
@@ -90,6 +151,8 @@ class MainWindow(QMainWindow):
         head.addStretch(1)
         head.addWidget(self.btn_add)
         ll.addLayout(head)
+        ll.addWidget(self.nav_reminders)
+        ll.addSpacing(2)
         ll.addWidget(self.search)
         ll.addWidget(self.tag_filter)
         ll.addWidget(self.list, 1)
@@ -142,9 +205,14 @@ class MainWindow(QMainWindow):
         ev.addWidget(self.empty_button, 0, Qt.AlignmentFlag.AlignHCenter)
         ev.addStretch(2)
 
+        self.reminders_page = RemindersPage()
+        self.reminders_page.open_person.connect(self.open_person)
+        self.reminders_page.settings_requested.connect(self.action_reminder_settings)
+
         self.content = QStackedWidget()
         self.content.addWidget(self.empty)
         self.content.addWidget(self.editor)
+        self.content.addWidget(self.reminders_page)
         right = QWidget()
         right.setObjectName("Content")
         rl = QVBoxLayout(right)
@@ -209,6 +277,14 @@ class MainWindow(QMainWindow):
         self.act_gift.triggered.connect(self.action_gift)
         for a in (self.act_new, self.act_save, self.act_reload, self.act_contact, self.act_gift):
             p.addAction(a)
+        v = self.menuBar().addMenu("查看")
+        self.act_reminders = QAction("提醒", self)
+        self.act_reminders.setShortcut(QKeySequence("Ctrl+R"))
+        self.act_reminders.triggered.connect(lambda _=False: self.show_reminders())
+        v.addAction(self.act_reminders)
+        self.act_reminder_settings = QAction("提醒设置…", self)
+        self.act_reminder_settings.triggered.connect(self.action_reminder_settings)
+        v.addAction(self.act_reminder_settings)
         self._rebuild_recent()
         self._update_actions()
 
@@ -229,6 +305,8 @@ class MainWindow(QMainWindow):
         self.act_reload.setEnabled(has_person)
         self.act_contact.setEnabled(editable)
         self.act_gift.setEnabled(editable)
+        self.act_reminders.setEnabled(has_lib)
+        self.nav_reminders.setEnabled(has_lib)
 
     def _update_title(self) -> None:
         title = "forest"
@@ -244,7 +322,13 @@ class MainWindow(QMainWindow):
 
     def _update_content(self) -> None:
         if self.current is not None:
+            self.nav_reminders.setChecked(False)
             self.content.setCurrentWidget(self.editor)
+            return
+        showing = self.library is not None and self.view == "reminders" and self.reminders is not None
+        self.nav_reminders.setChecked(showing)
+        if showing:
+            self.content.setCurrentWidget(self.reminders_page)
             return
         self.content.setCurrentWidget(self.empty)
         if self.library is None:
@@ -291,6 +375,7 @@ class MainWindow(QMainWindow):
             return False
         self.library = lib
         self.current = None
+        self.view = "reminders"
         self.editor.set_person(None)
         self._show_ext(False)
         self.settings.remember_library(lib.root)
@@ -318,6 +403,7 @@ class MainWindow(QMainWindow):
         self.scan_errors = result.errors
         self._refill_tags()
         self._refill_list()
+        self.refresh_reminders()
         if self.current is not None and self.current.stem not in fresh:
             self.check_external()
         self._update_actions()
@@ -449,6 +535,7 @@ class MainWindow(QMainWindow):
         self.notify("已保存" if wrote else "没有需要保存的修改", 4000)
         self._refill_tags()
         self._refill_list()
+        self.refresh_reminders()
         self._update_title()
         return True
 
@@ -501,6 +588,7 @@ class MainWindow(QMainWindow):
         self._watch_current()
         self._refill_tags()
         self._refill_list()
+        self.refresh_reminders()
         self._update_actions()
         self._update_title()
 
@@ -523,13 +611,16 @@ class MainWindow(QMainWindow):
     def changeEvent(self, event) -> None:
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             self.check_external()
+            if self.library is not None and self._reminders_day != self.today():
+                self.refresh_reminders()
         super().changeEvent(event)
 
     # -------------------------------------------------------- quick actions
     def action_contact(self) -> None:
         if self.current is None or self.current.read_only_reason:
             return
-        r = self.prompter.contact(self, self.today())
+        p = self.current
+        r = self.prompter.contact(self, self.today(), p.field("next_contact"), p.field("next_reason"))
         if r:
             self.editor.record_contact(*r)
 
@@ -563,6 +654,51 @@ class MainWindow(QMainWindow):
         self.tag_filter.setCurrentIndex(0)
         self._refill_list()
         self.select(person.stem)
+
+    # ------------------------------------------------------------ reminders
+    def refresh_reminders(self) -> None:
+        if self.library is None:
+            self.reminders = None
+            self.nav_reminders.set_count(0)
+            return
+        today = self.today()
+        self._reminders_day = today
+        self.reminders = reminders_mod.build(list(self.people.values()), today,
+                                             self.settings.due_days, self.settings.stale_days)
+        self.nav_reminders.set_count(len(self.reminders.due))
+        self.reminders_page.show_reminders(self.reminders, today,
+                                           self.settings.due_days, self.settings.stale_days)
+        self._update_content()
+
+    def show_reminders(self) -> bool:
+        """Leave the open person (asking about unsaved edits) and show 提醒."""
+        if self.library is None:
+            return False
+        if self.current is not None:
+            self.view = "reminders"
+            self.list.setCurrentRow(-1)
+            if self.current is not None:          # the user kept the person open
+                self._update_content()
+                return False
+        self.view = "reminders"
+        self.refresh_reminders()
+        return True
+
+    def open_person(self, stem: str) -> bool:
+        if stem not in self.people:
+            return False
+        if stem not in self.visible_stems():
+            self.search.clear()
+            self.tag_filter.setCurrentIndex(0)
+        return self.select(stem)
+
+    def action_reminder_settings(self) -> None:
+        r = self.prompter.reminder_settings(self, self.settings.due_days, self.settings.stale_days)
+        if not r:
+            return
+        self.settings.due_days, self.settings.stale_days = r
+        self._save_settings()
+        self.refresh_reminders()
 
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:

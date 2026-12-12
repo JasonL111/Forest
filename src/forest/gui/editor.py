@@ -116,10 +116,12 @@ class _Card(QFrame):
         self.lay.setSpacing(0)
         self._rows = 0
 
-    def add_row(self, label: str | None, widget: QWidget) -> None:
+    def add_row(self, label: str | None, widget: QWidget, inset: int | None = None) -> None:
         if self._rows:
             sep = QHBoxLayout()
-            sep.setContentsMargins(18 + (LABEL_WIDTH + 12 if label is not None else 0), 0, 0, 0)
+            if inset is None:
+                inset = 18 + (LABEL_WIDTH + 12 if label is not None else 0)
+            sep.setContentsMargins(inset, 0, 0, 0)
             sep.addWidget(_hairline())
             self.lay.addLayout(sep)
         row = QHBoxLayout()
@@ -540,9 +542,19 @@ class PersonEditor(QWidget):
         return sha256(p.doc.to_bytes()) != p.disk_hash or bool(self.validate())
 
     # ------------------------------------------------------- quick actions
-    def record_contact(self, day: dt.date, occasion: str, content: str) -> None:
+    def record_contact(self, day: dt.date, occasion: str, content: str,
+                       next_contact: str | None = None, next_reason: str | None = None) -> None:
         self.flush()
-        self.person.record_contact(day, occasion, content)
+        p = self.person
+        p.record_contact(day, occasion, content)
+        # Only touch next_contact / next_reason when the dialog changed them.
+        for key, value in (("next_contact", next_contact), ("next_reason", next_reason)):
+            if value is None or value == p.field(key):
+                continue
+            if p.doc.has(key) and not p.doc.is_editable(key):
+                self.message.emit("下次联系的写法特殊，没有修改，请在文本编辑器里改。")
+                continue
+            p.set(key, value)
         self.refresh()
         self.edited.emit()
 

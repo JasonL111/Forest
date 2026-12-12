@@ -69,3 +69,15 @@ def test_filter_people(tmp_path):
     assert stems("morgan") == ["alex-morgan"]
     assert stems("gis 实习") == ["lena-fischer", "wang-xiao"]
     assert stems("没有这个词") == []
+
+
+def test_fixed_today(monkeypatch):
+    import datetime as dt
+
+    from forest.__main__ import fixed_today
+    monkeypatch.delenv("FOREST_TODAY", raising=False)
+    assert fixed_today() is None
+    monkeypatch.setenv("FOREST_TODAY", "2027-03-05")
+    assert fixed_today() == dt.date(2027, 3, 5)
+    monkeypatch.setenv("FOREST_TODAY", "tomorrow")
+    assert fixed_today() is None

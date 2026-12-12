@@ -205,6 +205,15 @@ QSplitter::handle:horizontal {{ width: 1px; }}
 QPushButton#AddButton {{ background: transparent; border: none; color: {t.secondary};
                          font-size: 18px; padding: 0 6px; min-height: 0; border-radius: 6px; }}
 QPushButton#AddButton:hover {{ background: {t.field if not t.dark else t.chip}; color: {t.text}; }}
+QPushButton#NavRow {{ background: transparent; border: none; border-radius: 9px; padding: 0;
+                      min-height: 34px; text-align: left; }}
+QPushButton#NavRow:hover {{ background: {_mix(t.sidebar, t.text, 0.06)}; }}
+QPushButton#NavRow:checked {{ background: {t.accent}; }}
+#NavText {{ color: {t.text}; font-weight: 600; background: transparent; }}
+#NavText[on="true"] {{ color: {t.accent_text}; }}
+#NavDot {{ background: transparent; }}
+#NavBadge {{ color: {t.secondary}; font-weight: 600; background: transparent; }}
+#NavBadge[on="true"] {{ color: {t.accent_text}; }}
 #SectionLabel {{ color: {t.tertiary}; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; }}
 
 /* content */
@@ -218,6 +227,17 @@ QPushButton#AddButton:hover {{ background: {t.field if not t.dark else t.chip}; 
 #Hint {{ color: {t.secondary}; font-size: 12px; }}
 #EmptyTitle {{ color: {t.secondary}; font-size: 20px; font-weight: 600; }}
 #EmptyText {{ color: {t.tertiary}; font-size: 13px; }}
+#ReminderTitle {{ color: {t.text}; font-size: 14px; }}
+#ReminderDetail {{ color: {t.secondary}; font-size: 12px; }}
+#Pill {{ border-radius: 10px; padding: 2px 9px; font-size: 12px; font-weight: 600;
+         background: {t.chip}; color: {t.secondary}; }}
+#Pill[tone="overdue"] {{ background: {_mix(t.card, t.danger, 0.16)}; color: {t.danger}; }}
+#Pill[tone="today"] {{ background: {t.accent}; color: {t.accent_text}; }}
+#Pill[tone="soon"] {{ background: {t.accent_soft}; color: {t.accent if not t.dark else t.text}; }}
+#Card QSpinBox {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
+                  padding: 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
+#Card QSpinBox:hover {{ background: {t.field}; }}
+#Card QSpinBox:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 4px 7px; }}
 #Verbatim {{ color: {t.tertiary}; font-style: italic; }}
 
 #Card QLineEdit {{ background: transparent; border: 1px solid transparent; border-radius: 7px;

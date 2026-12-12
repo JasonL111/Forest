@@ -12,7 +12,7 @@ import datetime as dt
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget,
+    QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from ..vault.naming import is_valid_stem, suggest_stem
@@ -92,7 +92,9 @@ class _FormDialog(_Shell):
 
 
 class ContactDialog(_FormDialog):
-    def __init__(self, parent, today: dt.date):
+    """Log a contact, and optionally set (or clear) when to get in touch next."""
+
+    def __init__(self, parent, today: dt.date, next_date: str = "", next_reason: str = ""):
         super().__init__(parent, "记一次联系", "会写在「往来记录」最上面，并把上次联系改成这一天。", "记下")
         self.date = DateEdit(self)
         self.date.setText(today.isoformat())
@@ -103,15 +105,60 @@ class ContactDialog(_FormDialog):
         self.add_row("日期", self.date)
         self.add_row("场合", self.occasion)
         self.add_row("内容", self.content)
+
+        head = _label("下次联系", "CardTitle")
+        head.setContentsMargins(18, 8, 0, 0)
+        self.body.insertWidget(1, head)
+        self.next_card = _Card()
+        self.body.insertWidget(2, self.next_card)
+        self._orig_next = (next_date, next_reason)
+        self.next_date = DateEdit(self)
+        self.next_date.setText(next_date)
+        self.next_reason = QLineEdit(self)
+        self.next_reason.setText(next_reason)
+        self.next_reason.setPlaceholderText("可以留空")
+        self.next_card.add_row("日期", self.next_date)
+        self.next_card.add_row("理由", self.next_reason)
+        hint = _label("想不再提醒，就把日期清空。", "Hint")
+        hint.setContentsMargins(18, 0, 0, 0)
+        self.body.insertWidget(3, hint)
         self.occasion.setFocus()
 
     def validate(self) -> str:
         if not self.date.text().strip() or not self.date.is_valid():
             return "日期要写成 YYYY-MM-DD"
+        if self.next_date.text().strip() and not self.next_date.is_valid():
+            return "下次联系的日期要写成 YYYY-MM-DD，或者留空"
         return ""
 
     def values(self):
-        return dt.date.fromisoformat(self.date.text().strip()), self.occasion.text(), self.content.text()
+        """(day, occasion, content, next_contact, next_reason); the last two are
+        None when left as they were, so the file is not touched."""
+        nd, nr = self.next_date.text().strip(), self.next_reason.text().strip()
+        changed = (nd, nr) != tuple(x.strip() for x in self._orig_next)
+        return (dt.date.fromisoformat(self.date.text().strip()), self.occasion.text(),
+                self.content.text(), nd if changed else None, nr if changed else None)
+
+
+class ReminderSettingsDialog(_FormDialog):
+    def __init__(self, parent, due_days: int, stale_days: int):
+        super().__init__(parent, "提醒设置", "只影响「提醒」里怎么列，不改任何文件。", "完成")
+        self.due = QSpinBox(self)
+        self.due.setRange(0, 365)
+        self.due.setValue(due_days)
+        self.due.setSuffix(" 天")
+        self.stale = QSpinBox(self)
+        self.stale.setRange(1, 3650)
+        self.stale.setValue(stale_days)
+        self.stale.setSuffix(" 天")
+        self.add_row("提前提醒", self.due)
+        self.add_row("久未联系", self.stale)
+        tip = _label("下次联系在几天之内就列出来；上次联系超过几天算久未联系。", "Hint")
+        tip.setContentsMargins(18, 0, 0, 0)
+        self.body.insertWidget(1, tip)
+
+    def values(self):
+        return self.due.value(), self.stale.value()
 
 
 class GiftDialog(_FormDialog):
@@ -232,8 +279,12 @@ class Prompter:
         return ChoiceDialog(parent, "打开这个链接？", f"会用系统默认程序打开：\n{url}",
                             [("cancel", "取消", ""), ("open", "打开", "primary")]).exec_choice() == "open"
 
-    def contact(self, parent, today: dt.date):
-        dlg = ContactDialog(parent, today)
+    def contact(self, parent, today: dt.date, next_date: str = "", next_reason: str = ""):
+        dlg = ContactDialog(parent, today, next_date, next_reason)
+        return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
+
+    def reminder_settings(self, parent, due_days: int, stale_days: int):
+        dlg = ReminderSettingsDialog(parent, due_days, stale_days)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def gift(self, parent, today: dt.date):
