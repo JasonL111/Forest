@@ -117,7 +117,7 @@ class ExportDialog(_PassphraseDialog):
     def __init__(self, parent, default_path: str):
         super().__init__(parent, "加密导出",
                          "把 _template.md 和 people/ 打包成一个加密文件，方便拷到 U 盘随身带。"
-                         "ai/ 和 tools/ 不会导出，库里的文件不会被改动。", "导出")
+                         "回收站、ai/ 和 tools/ 不会导出，库里的文件不会被改动。", "导出")
         self.path = _PathRow("~/forest.forest", self)
         self.path.setText(default_path)
         self.path.button.clicked.connect(self._choose)
@@ -174,7 +174,7 @@ class ExportDialog(_PassphraseDialog):
 class ImportDialog(_PassphraseDialog):
     def __init__(self, parent, default_dest: str):
         super().__init__(parent, "从加密文件导入",
-                         "解到一个新的空文件夹，成为一个新的库。不会覆盖或合并任何已有的库。", "导入")
+                         "解到一个新的空文件夹，成为一个新的明文库。不会覆盖或合并任何已有的库。", "导入")
         self.source = _PathRow("选择 .forest 文件", self)
         self.source.button.clicked.connect(self._choose_source)
         self.dest = _PathRow("新文件夹的位置", self)

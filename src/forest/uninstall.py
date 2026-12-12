@@ -137,7 +137,7 @@ def _contains_notes(path: Path) -> bool:
         raise err
     try:
         for _, dirs, files in os.walk(path, followlinks=False, onerror=fail):
-            if "people" in dirs or any(n.lower().endswith((".md", ".forest"))
+            if "people" in dirs or "vault.meta" in files or ".forest-trash" in dirs or any(n.lower().endswith((".md", ".forest"))
                                        or n.startswith(".forest-") for n in files):
                 return True
     except (OSError, RecursionError):

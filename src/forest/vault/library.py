@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .files import read_file
+from .trash import PlainTrash
 from .frontmatter import Document, DecodeError, FrontmatterError
 from .naming import is_valid_stem
 from .person import Person
@@ -108,14 +109,28 @@ class ScanResult:
     errors: list[tuple[Path, str]] = field(default_factory=list)  # (path, kind)
 
 
-class Library:
+class Library(PlainTrash):
+    encrypted = False
+
+    def read_asset(self, relative, limit):
+        return read_file(self.root, relative, limit)
+
+    def create_note(self, path, data):
+        if path.parent != self.people_dir or not self.is_library() or len(data) > MAX_NOTE_BYTES:
+            raise OSError("unsafe note")
+        atomic_create(path, data)
+
+    def exists(self, path):
+        return path.exists()
+
     def __init__(self, root: str | os.PathLike):
         self.root = Path(root).expanduser().resolve()
         self.people_dir = self.root / PEOPLE_DIR
         self.template_path = self.root / TEMPLATE
 
     def is_library(self) -> bool:
-        return not self.people_dir.is_symlink() and self.people_dir.is_dir()
+        return (not os.path.lexists(self.root / "vault.meta")
+                and not self.people_dir.is_symlink() and self.people_dir.is_dir())
 
     def person_paths(self) -> list[Path]:
         if not self.is_library():
@@ -198,10 +213,10 @@ class Library:
         if not self.is_library():
             raise LibraryError("invalid people directory")
         path = self.people_dir / f"{stem}.md"
-        if path.exists():
+        if self.exists(path):
             raise FileExistsError(errno.EEXIST, "already exists", path.name)
         try:
-            template = read_file(self.root, Path(TEMPLATE), MAX_NOTE_BYTES)
+            template = self.read_asset(Path(TEMPLATE), MAX_NOTE_BYTES)
         except FileNotFoundError:
             template = b"---\nname:\n---\n"
         doc = Document.from_bytes(template)
@@ -211,5 +226,5 @@ class Library:
         data = doc.to_bytes()
         if len(data) > MAX_NOTE_BYTES:
             raise LibraryError("note too large")
-        atomic_create(path, data)
+        self.create_note(path, data)
         return Person(path=path, doc=doc, disk_hash=sha256(data))

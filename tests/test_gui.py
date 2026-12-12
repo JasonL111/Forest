@@ -988,7 +988,7 @@ from forest.gui.assistant_page import KLIPPER_HINT  # noqa: E402
 
 def test_people_menu_has_no_quick_actions(win):
     menu = next(a.menu() for a in win.menuBar().actions() if a.text() == "人物")
-    assert [a.text() for a in menu.actions() if not a.isSeparator()] == ["新建人物…", "保存", "从磁盘重新加载"]
+    assert [a.text() for a in menu.actions() if not a.isSeparator()] == ["新建人物…", "保存", "从磁盘重新加载", "移入回收站…", "回收站…"]
     win.select("lena-fischer")
     assert win.editor.btn_contact.isVisible() or not win.isVisible()
     assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次送礼"
@@ -1195,3 +1195,66 @@ def test_untrusted_text_and_resources(app, tmp_path):
     for url in ("file:///example", "custom:example", "https://user@example.org/"):
         b.anchorClicked.emit(QUrl(url))
     assert not asked and not opened
+
+
+def test_private_gui(win, app, tmp_path, monkeypatch):
+    from forest.gui import storage
+    secret = "unique test password"
+    dest = tmp_path / "private"
+    dest.mkdir()
+    monkeypatch.setattr(storage, "confirm", lambda *a: True)
+    monkeypatch.setattr(storage, "password", lambda *a: secret)
+    monkeypatch.setattr(storage.QFileDialog, "getExistingDirectory", lambda *a: str(dest))
+    win.new_library(True, True)
+    assert win.library.encrypted
+    win.show()
+    app.processEvents()
+    assert win.select("alex-morgan")
+    win.editor.body_edit.setPlainText("new private text")
+    assert win.save_current()
+    win.editor.body_edit.setPlainText("unsaved private text")
+    def unlock(*args):
+        assert not win.library.is_library()
+        assert not win.windowHandle().isVisible()
+        return secret
+    monkeypatch.setattr(storage, "password", unlock)
+    win.idle_lock.screen(True)
+    assert win.windowHandle().isVisible()
+    assert win.library.is_library()
+    assert win.editor.body_edit.toPlainText() == "unsaved private text"
+    win.move_to_trash()
+    assert "alex-morgan" not in win.people
+    dlg = storage.TrashDialog(win)
+    dlg.list.setCurrentRow(0)
+    dlg.apply(True)
+    win.rescan()
+    assert "unsaved private text" in win.people["alex-morgan"].body
+    assert not (dest / "people").exists()
+    monkeypatch.setattr(storage, "password", lambda *a: secret)
+    assert win.open_library(dest)
+    assert "unsaved private text" in win.people["alex-morgan"].body
+
+
+def test_lock_dialog_real(win, app, tmp_path, monkeypatch):
+    from PySide6.QtCore import QTimer
+    from forest.vault import encrypted
+    from forest import vaultcrypt as vc
+    monkeypatch.setattr(encrypted, "_derive", lambda p, s: vc._derive_key(p, s, 8192, 1, 1))
+    secret = "test password 123"
+    win.activate_library(encrypted.PrivateLibrary.create(tmp_path / "new", secret))
+    win.show()
+    app.processEvents()
+    attempts = []
+    def respond():
+        prompt = app.activeModalWidget()
+        if isinstance(prompt, QtWidgets.QInputDialog):
+            attempts.append(win.windowHandle().isVisible())
+            prompt.setTextValue(secret if len(attempts) > 1 else "wrong password")
+            prompt.accept()
+        if len(attempts) < 2:
+            QTimer.singleShot(10, respond)
+    QTimer.singleShot(10, respond)
+    win.idle_lock.timer.timeout.emit()
+    assert attempts == [False, False]
+    assert win.isVisible() and win.windowHandle().isVisible()
+    assert win.library.is_library()

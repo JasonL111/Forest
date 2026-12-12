@@ -20,6 +20,7 @@ class SafeBrowser(QTextBrowser):
         self._confirm = confirm or (lambda url: False)
         self._opener = opener or QDesktopServices.openUrl
         self._root = None
+        self.asset_reader = None
         self.blocked: list[str] = []
         self.anchorClicked.connect(self._on_anchor)
 
@@ -40,7 +41,8 @@ class SafeBrowser(QTextBrowser):
             if target.isLocalFile() and not target.authority():
                 try:
                     rel = Path(target.toLocalFile()).relative_to(self._root)
-                    data = read_file(self._root, rel, 8 * 1024 * 1024)
+                    data = (self.asset_reader(rel, 8 * 1024 * 1024) if self.asset_reader
+                            else read_file(self._root, rel, 8 * 1024 * 1024))
                     buf = QBuffer()
                     buf.setData(data)
                     buf.open(QIODevice.OpenModeFlag.ReadOnly)
