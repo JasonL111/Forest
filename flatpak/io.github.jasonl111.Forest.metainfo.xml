@@ -68,6 +68,8 @@
     <keyword>notes</keyword>
     <keyword xml:lang="zh_CN">人脉</keyword>
   </keywords>
+  <!-- The build adds this version's <release> line from the git tag
+       (packaging/version.py metainfo); do not add one by hand. -->
   <releases>
     <release type="development" version="0.1.0-rc1" date="2026-12-12">
       <description>

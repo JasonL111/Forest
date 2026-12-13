@@ -114,7 +114,10 @@ modules:
       - install -Dm755 flatpak/forest.sh ${FLATPAK_DEST}/bin/forest
       - install -Dm755 flatpak/forest-check-sandbox.sh ${FLATPAK_DEST}/bin/forest-check-sandbox
       - install -Dm644 flatpak/io.github.jasonl111.Forest.desktop -t ${FLATPAK_DEST}/share/applications
-      - install -Dm644 flatpak/io.github.jasonl111.Forest.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo
+      # adds this version's <release>, from src/forest/_version.py (stamped
+      # before the build from the git tag, see packaging/version.py)
+      - python3 -I packaging/version.py metainfo flatpak/io.github.jasonl111.Forest.metainfo.xml
+        ${FLATPAK_DEST}/share/metainfo/io.github.jasonl111.Forest.metainfo.xml
       - install -Dm644 data/forest.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.jasonl111.Forest.svg
       - install -Dm644 LICENSE ${FLATPAK_DEST}/share/licenses/io.github.jasonl111.Forest/LICENSE
     sources:

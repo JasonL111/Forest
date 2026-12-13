@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the forest AppImage:  packaging/build.sh
 #
-# Needs docker or podman, curl and sha256sum.  Output:
+# Needs docker or podman, git, python3, curl and sha256sum.  Output:
 #   dist/forest-<version>-x86_64.AppImage         the app (one file)
 #   dist/forest-<version>-x86_64.AppImage.sha256
 #   dist/BUNDLE.json                              what went in, with versions
@@ -12,6 +12,9 @@
 #    llama-server with Vulkan, the AppImage runtime, and the bundle around
 #    the official python:3.13 image's CPython (also pinned by digest).
 # 3. Copies dist/ out of the image.
+#
+# The version is the git tag on this commit (packaging/version.py); the
+# build writes it into src/forest/_version.py before copying the source.
 #
 # SOURCE_DATE_EPOCH defaults to the last commit's time, so two builds of the
 # same commit write the same timestamps into the image.
@@ -24,9 +27,10 @@ elif command -v podman >/dev/null 2>&1; then engine=podman
 elif command -v docker >/dev/null 2>&1; then engine=docker
 else echo "needs docker or podman" >&2; exit 1; fi
 
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
 : "${SOURCE_DATE_EPOCH:=$(git log -1 --format=%ct 2>/dev/null || date +%s)}"
 export SOURCE_DATE_EPOCH
+version=$(python3 -I packaging/version.py stamp)
+echo "forest $version"
 
 mkdir -p packaging/cache
 grep -v '^#' packaging/sources.txt | while read -r sum name url; do
