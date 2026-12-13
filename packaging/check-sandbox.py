@@ -1,5 +1,6 @@
 """Run with the extracted AppImage's isolated Python, in its root directory."""
 import hashlib
+import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,11 +12,41 @@ from forest.llm.syscalls import policy
 from forest.llm.models import ModelStore
 from forest.llm.server import LaunchOptions, LlamaServer, ServerError
 
+# Replay the Wayland icon copy with this AppImage's actual Qt and SVG plugin.
+from PySide6.QtGui import QGuiApplication, QIcon, QImage, QPainter
+from forest.gui.app_icon import app_icon, _WaylandWindowIconEngine
+
+qt = QGuiApplication(["forest-package-check", "-platform", "offscreen"])
+ordinary = app_icon()
+native = QIcon(_WaylandWindowIconEngine(ordinary)).pixmap(16, 16)
+assert native.width() == native.height() == 16
+wire = QImage(native.size(), QImage.Format.Format_ARGB32)
+wire.fill(0)
+with QPainter(wire) as painter:
+    painter.drawPixmap(wire.rect(), native, native.rect())
+expected = ordinary.pixmap(16, 16).toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+assert wire.constBits().tobytes() == expected.constBits().tobytes()
+print("Wayland title-bar icon pixels verified with bundled Qt", flush=True)
+
 root = Path.cwd()
 llama = root / "llama"
 server = str(llama / "llama-server")
 with TemporaryDirectory() as directory:
     tmp = Path(directory)
+    # Test the actual AppImage's data/icon/template paths without touching
+    # any real desktop registration or trying to start a compositor in CI.
+    from forest import bundle
+    image, = root.parent.glob("*.AppImage")
+    legacy = b"old forest icon for the isolated refresh check"
+    with patch.dict(os.environ, {"XDG_DATA_HOME": str(tmp / "xdg"), "APPDIR": str(root),
+                                 "APPIMAGE": str(image)}), \
+            patch.object(bundle, "EARLIER_ICONS", {hashlib.sha256(legacy).hexdigest()}):
+        bundle.add_to_menu(image.with_name("forest-previous.AppImage"))
+        entry = bundle.menu_entry().read_bytes()
+        bundle.menu_icon().write_bytes(legacy)
+        assert bundle.refresh_menu_icon()
+        assert bundle.menu_icon().read_bytes() == (root / "data" / "forest.svg").read_bytes()
+        assert bundle.menu_entry().read_bytes() == entry
     probe = tmp / "probe.gguf"
     probe.write_bytes(b"probe")
     run = tmp / "run"

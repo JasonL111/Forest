@@ -11,7 +11,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
-from PySide6.QtCore import QBuffer, QIODevice, QRectF  # noqa: E402
+from PySide6.QtCore import QBuffer, QIODevice, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from forest import settings as settings_mod  # noqa: E402
@@ -209,28 +209,44 @@ def win(app, tmp_path, monkeypatch):
     w.deleteLater()
 
 
-def test_set_and_remove_from_the_person_page(win, tmp_path):
+def test_set_and_remove_from_the_person_page(win, tmp_path, monkeypatch):
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QMenu
+    from forest.gui import main_window
+
+    def avatar_action(label, expected):
+        shown = []
+
+        class TestAvatarMenu(QMenu):
+            def exec(self, _position):
+                actions = {action.text(): action for action in self.actions()}
+                shown.extend(actions)
+                if label in actions:
+                    actions[label].trigger()
+
+        monkeypatch.setattr(main_window, "QMenu", TestAvatarMenu)
+        QTest.mouseClick(win.editor.avatar, Qt.MouseButton.LeftButton)
+        assert shown == expected
+
+    win.show()
     assert win.select("chen-yu")
     note = (win.root / "people" / "chen-yu.md").read_bytes()
-    assert not win.act_avatar_remove.isEnabled()
     letter = win.editor.avatar.pixmap().toImage()
     win.prompter.queue("image", str(phone_photo(tmp_path)))
-    assert win.action_choose_avatar()
+    avatar_action("选择图片…", ["选择图片…"])
     stored = win.root / "people" / "avatars" / "chen-yu.jpg"
     assert stored.is_file() and SECRET not in stored.read_bytes()
     assert (win.root / "people" / "chen-yu.md").read_bytes() == note
     assert win.avatars.has("chen-yu")
     assert win.editor.avatar.pixmap().toImage() != letter
-    assert win.act_avatar_remove.isEnabled()
 
     win.prompter.queue("remove_avatar", False)
-    assert not win.action_remove_avatar()
+    avatar_action("移除头像…", ["选择图片…", "移除头像…"])
     assert stored.exists()
     win.prompter.queue("remove_avatar", True)
-    assert win.action_remove_avatar()
+    avatar_action("移除头像…", ["选择图片…", "移除头像…"])
     assert not stored.exists() and not win.avatars.has("chen-yu")
     assert win.editor.avatar.pixmap().toImage() == letter
-    assert not win.act_avatar_remove.isEnabled()
 
 
 def test_unsaved_edits_survive_a_new_picture(win, tmp_path):
@@ -265,8 +281,8 @@ def test_read_only_people_get_no_picture(win, tmp_path):
     # A symlinked note is skipped by the scan, so mark a loaded note read-only.
     assert win.select("chen-yu")
     win.current.read_only_reason = "symlink"
-    win._update_actions()
-    assert not win.act_avatar.isEnabled()
+    win.editor.refresh_avatar()
+    assert not win.editor.avatar.toolTip()
     win.prompter.queue("image", str(phone_photo(tmp_path)))
     assert not win.action_choose_avatar()
     assert "choose_image" not in win.prompter.kinds()

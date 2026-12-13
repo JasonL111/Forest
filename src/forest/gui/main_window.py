@@ -240,6 +240,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.editor.btn_contact.clicked.connect(self.action_contact)
         self.editor.btn_gift.clicked.connect(self.action_gift)
         self.editor.btn_save.clicked.connect(self.save_current)
+        self.editor.btn_delete.clicked.connect(self.move_to_trash)
         self.editor.avatar_image = self.avatars.image
         self.editor.avatar_clicked.connect(self._avatar_menu)
 
@@ -341,20 +342,17 @@ class MainWindow(StorageActions, QMainWindow):
         self.act_save.triggered.connect(self.save_current)
         self.act_reload = QAction("从磁盘重新加载", self)
         self.act_reload.triggered.connect(self.reload_current)
-        # 记一次联系 and 记一次送礼 are buttons on the person page only.
+        # Contact, gift, avatar and delete actions belong to the person page.
         for a in (self.act_new, self.act_save, self.act_reload):
             p.addAction(a)
         p.addSeparator()
-        self.act_avatar = p.addAction("更换头像…", self.action_choose_avatar)
-        self.act_avatar_remove = p.addAction("移除头像…", self.action_remove_avatar)
-        p.addSeparator()
-        self.act_trash = p.addAction("移入回收站…", self.move_to_trash)
         self.act_bin = p.addAction("回收站…", self.open_trash)
-        v = self.menuBar().addMenu("查看")
+
+        # Keep Ctrl+R on the window without adding a redundant View menu.
         self.act_reminders = QAction("提醒", self)
         self.act_reminders.setShortcut(QKeySequence("Ctrl+R"))
         self.act_reminders.triggered.connect(lambda _=False: self.show_reminders())
-        v.addAction(self.act_reminders)
+        self.addAction(self.act_reminders)
         # 设置: the machine room.  本地模型 lives here, not in the sidebar.
         s = self.menuBar().addMenu("设置")
         self.act_model = QAction("本地模型…", self)
@@ -401,7 +399,6 @@ class MainWindow(StorageActions, QMainWindow):
         has_person = self.current is not None
         editable = has_person and self.current.read_only_reason is None
         self.act_new.setEnabled(has_lib)
-        self.act_trash.setEnabled(has_person)
         self.act_bin.setEnabled(has_lib)
         private = has_lib and self.library.encrypted
         self.act_convert.setEnabled(has_lib and not private)
@@ -409,8 +406,6 @@ class MainWindow(StorageActions, QMainWindow):
             action.setEnabled(private)
         self.act_export.setEnabled(has_lib)
         self.act_save.setEnabled(editable)
-        self.act_avatar.setEnabled(editable)
-        self.act_avatar_remove.setEnabled(editable and self.avatars.has(self.current.stem))
         self.act_reload.setEnabled(has_person)
         self.act_reminders.setEnabled(has_lib)
         self.nav_reminders.setEnabled(has_lib)

@@ -13,7 +13,9 @@ which 设置 › 卸载 forest… removes again.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,6 +47,10 @@ def appimage(root: Path = ROOT) -> Path | None:
 
 # ------------------------------------------------------------- menu entry
 ENTRY_MARK = "X-Forest-AppImage=true"
+EARLIER_ICONS = {
+    "fd16d5272ffcb77c4eb63d9eb56e340acbca3f360df5fb6a773f69b3e74c3036",   # 1.0.1: outlined circle
+    "e0224274ab9a1e58d98fcac3750bc761104b8fba56d4a9e2c8da6bc2b2313334",   # 0.1: two triangles
+}
 
 
 def _data_home() -> Path:
@@ -84,6 +90,58 @@ def menu_state(image: Path | None, root: Path = ROOT) -> str:
     if image is not None and text == entry_text(image, root):
         return "this"
     return "other"
+
+
+def refresh_menu_icon(root: Path = ROOT) -> bool:
+    """Update our old launcher icon when a new AppImage is launched.
+
+    A compositor without window-icon protocol support falls back to the
+    desktop entry. That SVG lives outside the AppImage and otherwise keeps
+    the old artwork. Do not enroll an AppImage, change the launcher command,
+    replace hand-edited artwork, or follow a symlink.
+    """
+    image = appimage(root)
+    if image is None:
+        return False
+    entry, icon = menu_entry(), menu_icon()
+    try:
+        # Avoid reading arbitrary/special files or following a leaf symlink.
+        def read_owned(path: Path) -> tuple[bytes, os.stat_result]:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                    raise OSError("not a Forest-owned candidate")
+                return stream.read(65537), info
+
+        installed_entry, _ = read_owned(entry)
+        installed = installed_entry.decode("utf-8").splitlines()
+        expected = entry_text(image, root).splitlines()
+        exec_index = next(i for i, line in enumerate(expected) if line.startswith("Exec="))
+        if (len(installed) != len(expected)
+                or not (installed[exec_index].startswith('Exec="/')
+                        and installed[exec_index].endswith('.AppImage"'))):
+            return False
+        # The new file may have a different filename. Compare the whole
+        # literal template (including the ownership marker) except Exec;
+        # a refresh never changes the user's current launcher command.
+        installed[exec_index] = expected[exec_index]
+        if installed != expected:
+            return False
+        previous, info = read_owned(icon)
+        if hashlib.sha256(previous).hexdigest() not in EARLIER_ICONS:
+            return False
+        artwork = (root / "data" / "forest.svg").read_bytes()
+        after = icon.lstat()
+        if artwork == previous or (after.st_dev, after.st_ino, after.st_ctime_ns) != (
+                info.st_dev, info.st_ino, info.st_ctime_ns):
+            return False
+        from .vault.library import atomic_replace
+        atomic_replace(icon, artwork, stat.S_IMODE(info.st_mode))
+        return True
+    except (OSError, ValueError, StopIteration):
+        # A missing/unwritable menu entry must never stop the app opening.
+        return False
 
 
 def add_to_menu(image: Path, root: Path = ROOT) -> None:

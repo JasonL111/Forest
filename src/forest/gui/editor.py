@@ -290,6 +290,10 @@ class PersonEditor(QWidget):
         self._parked.hide()
         self.tasks_list.setParent(self._parked)
         self.tasks_empty.setParent(self._parked)
+        self.btn_delete = QPushButton("删除…", self._parked)
+        self.btn_delete.setProperty("danger", True)
+        self.btn_delete.setToolTip("移入回收站，可恢复")
+        self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
         profile = QScrollArea()
         profile.setWidgetResizable(True)
         profile.setFrameShape(QFrame.Shape.NoFrame)
@@ -372,6 +376,8 @@ class PersonEditor(QWidget):
     def _clear_form(self) -> None:
         self.tasks_list.setParent(self._parked)
         self.tasks_empty.setParent(self._parked)
+        self.btn_delete.setParent(self._parked)
+        self.btn_delete.hide()
         while self.column_lay.count():
             item = self.column_lay.takeAt(0)
             w = item.widget()
@@ -389,6 +395,7 @@ class PersonEditor(QWidget):
     def _build_form(self) -> None:
         self._clear_form()
         p = self.person
+        self.btn_delete.setEnabled(p is not None)
         if p is None:
             self.column_lay.addStretch(1)
             return
@@ -428,6 +435,9 @@ class PersonEditor(QWidget):
         if not promises_added:
             self._add_promises()
         self.column_lay.addStretch(1)
+        self.column_lay.addSpacing(20)
+        self.column_lay.addWidget(self.btn_delete, 0, Qt.AlignmentFlag.AlignRight)
+        self.btn_delete.show()
 
     def _add_promises(self) -> None:
         card = _Card()

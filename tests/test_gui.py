@@ -873,7 +873,7 @@ def bwrap_ok():
 
 def test_model_lives_in_settings_menu(win, app):
     menus = {a.text(): a.menu() for a in win.menuBar().actions()}
-    assert list(menus) == ["库", "人物", "查看", "设置"]
+    assert list(menus) == ["库", "人物", "设置"]
     items = [a.text() for a in menus["设置"].actions() if not a.isSeparator()]
     assert items == ["本地模型…", "提醒设置…", "中文字体", "添加到应用菜单", "卸载 forest…"]
     assert not win.act_menu_entry.isVisible()       # only in the AppImage
@@ -1190,10 +1190,71 @@ from forest.gui.assistant_page import KLIPPER_HINT  # noqa: E402
 def test_people_menu_has_no_quick_actions(win):
     menu = next(a.menu() for a in win.menuBar().actions() if a.text() == "人物")
     assert [a.text() for a in menu.actions() if not a.isSeparator()] == [
-        "新建人物…", "保存", "从磁盘重新加载", "更换头像…", "移除头像…", "移入回收站…", "回收站…"]
+        "新建人物…", "保存", "从磁盘重新加载", "回收站…"]
     win.select("lena-fischer")
     assert win.editor.btn_contact.isVisible() or not win.isVisible()
     assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次送礼"
+
+
+def test_delete_at_profile_bottom_uses_recoverable_trash(win, lib, app, monkeypatch):
+    from forest.gui import storage
+
+    win.show()
+    assert not win.editor.btn_delete.isEnabled()
+    assert not win.editor.btn_delete.isVisible()
+
+    assert win.select("chen-yu")
+    notes_before = snapshot(lib / "people")
+    win.editor.body_edit.insertPlainText("unsaved note")
+    win.editor.show_page(0)
+    app.processEvents()
+    button = win.editor.btn_delete
+    scroll = win.editor.pages.currentWidget()
+    scroll.ensureWidgetVisible(button)
+    assert button.isVisible() and button.isEnabled()
+    assert win.editor.column_lay.itemAt(win.editor.column_lay.count() - 1).widget() is button
+
+    confirmation = []
+    def confirm(parent, title, text, action):
+        confirmation.append((title, text, action))
+        return len(confirmation) == 2
+
+    monkeypatch.setattr(storage, "confirm", confirm)
+    button.click()
+    assert win.current.stem == "chen-yu" and win.editor.has_changes()
+    assert snapshot(lib / "people") == notes_before
+    assert win.library.trashed() == []
+
+    button.click()
+    assert len(confirmation) == 2 and all(row[2] == "移入回收站" for row in confirmation)
+    assert not button.isEnabled() and not button.isVisible()
+    expected = {name: data for name, data in notes_before.items() if name != "chen-yu.md"}
+    assert snapshot(lib / "people") == expected
+    dialog = storage.TrashDialog(win)
+    dialog.list.setCurrentRow(0)
+    prior_entry = dialog.items[0]
+    assert prior_entry.name == "chen-yu.md"
+    dialog.apply(True)
+    assert "unsaved note" in (lib / "people" / "chen-yu.md").read_text()
+
+    assert win.select("lena-fischer")
+    assert win.editor.btn_delete is button and button.isEnabled()
+
+
+def test_sidebar_and_ctrl_r_still_open_reminders(win, app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    win.show()
+    win.activateWindow()
+    app.processEvents()
+    assert win.select("chen-yu")
+    assert win.content.currentWidget() is win.editor
+    win.nav_reminders.click()
+    assert win.content.currentWidget() is win.reminders_page and win.nav_reminders.isChecked()
+    assert win.select("chen-yu")
+    QTest.keyClick(win, Qt.Key.Key_R, Qt.KeyboardModifier.ControlModifier)
+    assert win.content.currentWidget() is win.reminders_page and win.nav_reminders.isChecked()
 
 
 def ready_model(win, app, model_env, content=b"normal model"):
