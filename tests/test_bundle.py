@@ -194,6 +194,58 @@ def test_add_to_menu_and_uninstall_removes_it(mounted, home):
     assert not entry.exists() and not icon.exists() and image.exists()
 
 
+# The original Forest drawing, byte-for-byte as installed by 0.1.
+LEGACY_MENU_ICON = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">\n'
+    b'  <rect width="64" height="64" rx="12" fill="#2f5d3a"/>\n'
+    b'  <polygon points="22,10 8,38 36,38" fill="#7fbf7f"/>\n'
+    b'  <polygon points="42,16 28,46 56,46" fill="#a8d8a0"/>\n'
+    b'  <rect x="20" y="38" width="4" height="12" fill="#6b4a2b"/>\n'
+    b'  <rect x="40" y="46" width="4" height="8" fill="#6b4a2b"/>\n'
+    b'</svg>\n'
+)
+
+
+@pytest.mark.parametrize("previous_filename", [False, True])
+def test_appimage_refreshes_only_its_older_menu_icon(mounted, previous_filename):
+    root, image = mounted
+    icon = bundle.menu_icon()
+    assert not bundle.refresh_menu_icon(root)
+    assert not icon.exists()
+    bundle.add_to_menu(image.with_name("forest-1.0.1.AppImage") if previous_filename else image, root)
+    assert not bundle.refresh_menu_icon(root)
+    entry = bundle.menu_entry().read_bytes()
+    icon.write_bytes(LEGACY_MENU_ICON)
+    assert bundle.refresh_menu_icon(root)
+    assert icon.read_bytes() == (root / "data" / "forest.svg").read_bytes()
+    assert bundle.menu_entry().read_bytes() == entry
+
+
+@pytest.mark.parametrize("different", ["unknown-icon", "icon-symlink", "entry-symlink", "other-app", "edited-entry"])
+def test_appimage_menu_refresh_preserves_other_icons(mounted, tmp_path, different):
+    root, image = mounted
+    entry, icon = bundle.menu_entry(), bundle.menu_icon()
+    bundle.add_to_menu(image, root)
+    if different == "other-app":
+        entry.write_text("[Desktop Entry]\nName=Other\nExec=/usr/bin/other\nIcon=forest\n")
+    icon.write_bytes(b"my custom icon" if different == "unknown-icon" else LEGACY_MENU_ICON)
+    if different == "edited-entry":
+        with entry.open("ab") as f:
+            f.write(b"# customized\n")
+    if different in {"entry-symlink", "icon-symlink"}:
+        target = entry if different == "entry-symlink" else icon
+        points_to = tmp_path / "original"
+        target.rename(points_to)
+        target.symlink_to(points_to)
+    original_icon = icon.read_bytes()
+    original_entry = entry.read_bytes()
+    assert not bundle.refresh_menu_icon(root)
+    assert icon.read_bytes() == original_icon
+    assert entry.read_bytes() == original_entry
+    if different in {"entry-symlink", "icon-symlink"}:
+        assert target.is_symlink()
+
+
 def test_menu_entry_paths_are_quoted(mounted, tmp_path):
     root, _ = mounted
     odd = tmp_path / 'my "apps" $HOME' / "forest.AppImage"

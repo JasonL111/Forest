@@ -4,7 +4,7 @@ The desktop shows the icon of the menu entry that matches the window, but the
 AppImage usually has no menu entry on the host, so the window would get the
 compositor's generic one.  forest therefore sets its icon on the application
 itself: Qt passes it to X11 (_NET_WM_ICON) and to Wayland compositors that
-take a window icon (xdg-toplevel-icon, KWin 6.1+).
+take a window icon (xdg-toplevel-icon).
 
 The icon comes from data/forest.svg next to the sources (a checkout or the
 AppImage), else from the icon theme under the desktop file's name (Flatpak
@@ -15,8 +15,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QSize, Qt, qVersion
+from PySide6.QtGui import QGuiApplication, QIcon, QIconEngine, QImage, QPixmap
 
 ROOT = Path(__file__).resolve().parents[3]       # src/forest/gui/app_icon.py -> checkout / bundle
 SIZES = (16, 22, 24, 32, 48, 64, 128, 256)
@@ -50,4 +50,56 @@ def app_icon(theme_name: str = "forest", root: Path = ROOT) -> QIcon:
                            Qt.TransformationMode.SmoothTransformation)
         pm.setDevicePixelRatio(1.0)
         icon.addPixmap(pm)
+    return icon
+
+
+def needs_wayland_icon_workaround(platform: str, qt_version: str) -> bool:
+    # The AppImage pins 6.12.1; reassess the native sender when updating it.
+    return platform.startswith("wayland") and qt_version == "6.12.1"
+
+
+class _WaylandWindowIconEngine(QIconEngine):
+    """Compensate for Qt 6.12.1's straight-alpha Wayland icon buffer.
+
+    Qt paints QIcon::pixmap() into Format_ARGB32, but the Wayland SHM
+    receiver reads premultiplied ARGB8888. Carry the intended wire bytes
+    in that format label and keep Qt's same-format copy byte-for-byte.
+    Direct QIcon::paint() still draws the normal icon for Qt decorations.
+    """
+
+    def __init__(self, source: QIcon):
+        super().__init__()
+        self.source = QIcon(source)
+
+    def clone(self):
+        return _WaylandWindowIconEngine(self.source)
+
+    def availableSizes(self, mode, state):
+        return self.source.availableSizes(mode, state)
+
+    def actualSize(self, size, mode, state):
+        return self.source.actualSize(size, mode, state)
+
+    def paint(self, painter, rect, mode, state):
+        self.source.paint(painter, rect, Qt.AlignmentFlag.AlignCenter, mode, state)
+
+    def pixmap(self, size, mode, state):
+        return self.scaledPixmap(size, mode, state, 1.0)
+
+    def scaledPixmap(self, size, mode, state, scale):
+        original = self.source.pixmap(size, scale, mode, state)
+        if original.isNull():
+            return original
+        pixels = original.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        pixels.reinterpretAsFormat(QImage.Format.Format_ARGB32)
+        prepared = QPixmap.fromImage(pixels, Qt.ImageConversionFlag.NoFormatConversion)
+        prepared.setDevicePixelRatio(original.devicePixelRatio())
+        return prepared
+
+
+def window_icon(theme_name: str, *, appimage: bool) -> QIcon:
+    icon = app_icon(theme_name)
+    if (appimage and not icon.isNull()
+            and needs_wayland_icon_workaround(QGuiApplication.platformName(), qVersion())):
+        return QIcon(_WaylandWindowIconEngine(icon))
     return icon

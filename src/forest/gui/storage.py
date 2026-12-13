@@ -203,10 +203,12 @@ class StorageActions:
                 self.prompter.info(self, "未完成导出", "请检查目标目录，可能已有部分明文写入。")
 
     def move_to_trash(self):
-        if not self.current or not confirm(self, "移入回收站？",
+        person = self.current
+        if not person or not confirm(self, "移入回收站？",
                 "将移动当前笔记，保留附件和其他笔记中的引用。未保存的修改会先保存。", "移入回收站"):
             return
-        person = self.current
+        if self.current is not person:
+            return
         if self.editor.has_changes() and not self.save_current():
             return
         if self.current is not person:
