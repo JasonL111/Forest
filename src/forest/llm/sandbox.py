@@ -7,8 +7,8 @@ the network.  Paths inside the sandbox are fixed.
 
 The all-in-one bundle's llama-server lives in ~/.local/opt/forest/llama,
 outside /usr. The server and its ggml libraries are bound read-only at
-/opt/llama. The Landlock helper is mounted read-only, and uses either the
-system interpreter or the bundled Python tree, never the home directory.
+/opt/llama. The Landlock helper uses either the system interpreter or the
+bundled Python tree, without needing a source-file mount.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ SOCKET_DIR_IN = "/run/app"
 SOCKET_IN = f"{SOCKET_DIR_IN}/llama.sock"
 KEY_IN = "/run/secrets/api-key"
 SERVER_ROOT_IN = "/opt/llama"
-LANDLOCK_HELPER_IN = "/opt/forest-landlock.py"
 LANDLOCK_PYTHON_IN = "/opt/forest-python"
 
 
@@ -129,8 +128,12 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
         # without exposing the venv or its parent to the model.
         base = Path(getattr(sys, "_base_executable", sys.executable)).resolve()
         python = str(base) if base.is_relative_to("/usr") else "/usr/bin/python3"
-    helper = Path(__file__).resolve().with_name("landlock.py")
-    a += ["--ro-bind", str(helper), LANDLOCK_HELPER_IN]
+    # Pass only trusted application code, never user data, into -c. The
+    # helper need not be bind-mounted (a source checkout may be under HOME).
+    try:
+        helper = Path(__file__).resolve().with_name("landlock.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        raise SandboxError("无法读取 Landlock 启动程序，没有启动") from None
     a += ["--chdir", "/tmp", "--"]
     if digest is not None:
         # Ubuntu 24.04 bwrap has no --ro-bind-fd. Recheck the exact mounted
@@ -138,7 +141,7 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
         check = ('test -f "$1" && sum=$(/usr/bin/sha256sum -- "$1") && '
                  'test "${sum%% *}" = "$2" || exit 121; shift 2; exec "$@"')
         a += ["/usr/bin/sh", "-c", check, "forest-verify", MODEL_IN, digest]
-    a += [python, "-I", "-B", "-S", LANDLOCK_HELPER_IN,
+    a += [python, "-I", "-B", "-S", "-c", helper,
           MODEL_IN, SOCKET_DIR_IN, KEY_IN if key_fd is not None else "",
           *map(str, extra_ro), "--", str(inner_server), *inner_args]
     return a

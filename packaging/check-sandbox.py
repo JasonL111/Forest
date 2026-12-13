@@ -25,6 +25,9 @@ with TemporaryDirectory() as directory:
         argv = sandbox.bwrap_argv(str(root / "libexec/bwrap"), server, probe, run,
                                   None, ["--version"], server_root=llama, policy_fd=sec,
                                   digest=hashlib.sha256(b"probe").hexdigest())
+        helper_source = Path(sandbox.__file__).with_name("landlock.py").resolve()
+        if str(helper_source) in argv:
+            raise AssertionError("the Landlock helper source must not be bind-mounted")
         result = subprocess.run(argv, check=True, capture_output=True, text=True,
                                 env={}, timeout=60, pass_fds=(sec,))
         print(result.stderr, end="")

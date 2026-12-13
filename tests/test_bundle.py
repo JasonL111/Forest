@@ -97,7 +97,7 @@ def test_bwrap_argv_binds_only_the_llama_folder(tmp_path):
     a = sandbox.bwrap_argv("/usr/bin/bwrap", str(root / "llama-server"), model, run, None,
                            ["--list-devices"], server_root=root)
     i = a.index("--")
-    assert a[i + 5] == sandbox.LANDLOCK_HELPER_IN
+    assert a[i + 5] == "-c"
     assert a[a.index("--", i + 1) + 1] == "/opt/llama/llama-server"
     assert [str(root), "/opt/llama"] in _opt(a, "--ro-bind")
     assert not any(str(tmp_path / "home") == x for x in a)       # never the home folder itself
