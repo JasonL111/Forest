@@ -168,6 +168,135 @@ def test_opening_a_non_library_is_refused(win, tmp_path):
     (tmp_path / "empty").mkdir()
     assert not win.open_library(tmp_path / "empty")
     assert "info" in win.prompter.kinds()
+    text = win.prompter.info_text.replace("\u200b", "")
+    assert "里面有 people 文件夹" in text
+    assert str((tmp_path / "empty").resolve()) in text
+    assert "软链接" not in text
+
+
+def test_choosing_the_people_folder_opens_the_library(win, lib, tmp_path):
+    other = tmp_path / "other"
+    shutil.copytree(lib, other)
+    assert win.open_library(other / "people")
+    assert win.library.root == other.resolve()
+    assert "info" not in win.prompter.kinds()
+
+
+def test_symlinked_people_is_refused_and_says_why(win, lib, tmp_path):
+    other = tmp_path / "other"
+    shutil.copytree(lib, other)
+    (other / "people").rename(other / "real")
+    (other / "people").symlink_to(other / "real")
+    assert not win.open_library(other)
+    assert not win.open_library(other / "people")
+    assert win.library.root == lib.resolve()
+    assert "软链接" in win.prompter.info_text
+
+
+def test_missing_folder_says_so(win, tmp_path):
+    assert not win.open_library(tmp_path / "gone")
+    assert "找不到这个文件夹" in win.prompter.info_text
+
+
+def test_long_paths_can_wrap_in_the_message(win, tmp_path):
+    deep = tmp_path / ("a" * 40) / ("b" * 40)
+    deep.mkdir(parents=True)
+    assert not win.open_library(deep)
+    assert "/\u200b" in win.prompter.info_text
+
+
+# ----------------------------------------------------------------- pickers
+@pytest.fixture()
+def picker_calls(monkeypatch):
+    from forest.gui import pickers
+    calls = []
+    monkeypatch.setattr(pickers.QFileDialog, "getExistingDirectory",
+                        lambda *a: calls.append(("folder",) + a[1:]) or "/picked")
+    monkeypatch.setattr(pickers.QFileDialog, "getOpenFileName",
+                        lambda *a: calls.append(("open",) + a[1:]) or ("/picked.forest", ""))
+    monkeypatch.setattr(pickers.QFileDialog, "getSaveFileName",
+                        lambda *a: calls.append(("save",) + a[1:]) or ("/saved.forest", ""))
+    shown = []
+    from forest.gui import dialogs
+    monkeypatch.setattr(dialogs.ChoiceDialog, "exec_choice",
+                        lambda self: shown.append(self.windowTitle()) or "ok")
+    return pickers, calls, shown
+
+
+def test_pickers_outside_flatpak_never_ask_the_portal(app, picker_calls, monkeypatch):
+    pickers, calls, shown = picker_calls
+    monkeypatch.setattr(pickers.flatpak, "inside", lambda: False)
+    monkeypatch.setattr(pickers, "file_chooser_version", lambda: pytest.fail("asked the portal"))
+    assert pickers.folder(None, "t", "/start") == "/picked"
+    assert pickers.open_file(None, "t", "/s", "*") == "/picked.forest"
+    assert pickers.save_file(None, "t", "/s", "*") == "/saved.forest"
+    assert [c[0] for c in calls] == ["folder", "open", "save"] and not shown
+
+
+def test_flatpak_without_a_file_chooser_says_so(app, picker_calls, monkeypatch):
+    pickers, calls, shown = picker_calls
+    monkeypatch.setattr(pickers.flatpak, "inside", lambda: True)
+    monkeypatch.setattr(pickers, "file_chooser_version", lambda: 0)
+    assert pickers.folder(None, "t") == ""
+    assert pickers.open_file(None, "t", "", "*") == ""
+    assert pickers.save_file(None, "t", "", "*") == ""
+    assert not calls
+    assert shown == [pickers.NO_PORTAL_TITLE] * 3
+
+
+def test_flatpak_folder_needs_file_chooser_version_3(app, picker_calls, monkeypatch):
+    pickers, calls, shown = picker_calls
+    monkeypatch.setattr(pickers.flatpak, "inside", lambda: True)
+    monkeypatch.setattr(pickers, "file_chooser_version", lambda: 2)
+    assert pickers.folder(None, "t") == ""
+    assert pickers.open_file(None, "t", "", "*") == "/picked.forest"
+    monkeypatch.setattr(pickers, "file_chooser_version", lambda: 4)
+    assert pickers.folder(None, "t") == "/picked"
+    assert shown == [pickers.NO_PORTAL_TITLE]
+
+
+def test_file_chooser_version_reading():
+    from forest.gui import pickers
+    asked = []
+    assert pickers.file_chooser_version(lambda i, n: asked.append((i, n)) or 3) == 3
+    assert asked == [("org.freedesktop.portal.FileChooser", "version")]
+    assert pickers.file_chooser_version(lambda i, n: None) == 0
+    assert pickers.file_chooser_version(lambda i, n: "junk") == 0
+    def boom(i, n):
+        raise ImportError
+    assert pickers.file_chooser_version(boom) == 0
+
+
+def test_file_chooser_version_from_the_real_bus_is_a_number(app):
+    # No portal runs here (or none is reachable): the answer is a plain int,
+    # and asking does not hang or raise.
+    from forest.gui import pickers
+    assert isinstance(pickers.file_chooser_version(), int)
+
+
+def test_bundle_uses_qt_dialogs(monkeypatch):
+    from PySide6.QtCore import QCoreApplication, Qt
+    from forest.gui import pickers
+    attr = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+    before = QCoreApplication.testAttribute(attr)
+    try:
+        monkeypatch.setattr(pickers.bundle, "active", lambda: False)
+        QCoreApplication.setAttribute(attr, False)
+        pickers.configure()
+        assert not QCoreApplication.testAttribute(attr)
+        monkeypatch.setattr(pickers.bundle, "active", lambda: True)
+        pickers.configure()
+        assert QCoreApplication.testAttribute(attr)
+    finally:
+        QCoreApplication.setAttribute(attr, before)
+
+
+def test_choose_library_goes_through_the_picker(app, monkeypatch):
+    from forest.gui import dialogs
+    seen = []
+    monkeypatch.setattr(dialogs.pickers, "folder", lambda *a: seen.append(a) or "")
+    assert dialogs.Prompter().choose_library(None, "/start") is None
+    assert seen and seen[0][2] == "/start"
 
 
 # ----------------------------------------------------------------- edits
@@ -1250,7 +1379,7 @@ def test_private_gui(win, app, tmp_path, monkeypatch):
     dest.mkdir()
     monkeypatch.setattr(storage, "confirm", lambda *a: True)
     monkeypatch.setattr(storage, "password", lambda *a: secret)
-    monkeypatch.setattr(storage.QFileDialog, "getExistingDirectory", lambda *a: str(dest))
+    monkeypatch.setattr(storage.pickers, "folder", lambda *a: str(dest))
     win.new_library(True, True)
     assert win.library.encrypted
     win.show()

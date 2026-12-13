@@ -28,14 +28,18 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from . import settings as settings_mod
-    from .gui import theme
+    from .gui import pickers, theme
     from .gui.main_window import MainWindow
 
+    pickers.configure()
     app = QApplication(argv)
     app.setApplicationName("forest")
     from . import flatpak
     # Inside Flatpak the desktop file (and the Wayland app id) is the app id.
     app.setDesktopFileName(flatpak.app_id() or "forest")
+
+    from .gui.app_icon import app_icon
+    app.setWindowIcon(app_icon(flatpak.app_id() or "forest"))
     s = settings_mod.load()
     theme.install(app, s.chinese_font)
     pinned = fixed_today()

@@ -12,9 +12,12 @@ root=$(dirname "$here")
 unset PYTHONHOME PYTHONPATH PYTHONSTARTUP QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH \
       QT_QPA_PLATFORM_PLUGIN_PATH
 
-# Colours, fonts and file dialogs.  The KDE plugin for Qt is built for the
-# system Qt, so use the desktop portal instead: it gives the KDE file dialog
-# and light/dark switching, and reads the palette and accent from kdeglobals.
+# Colours and fonts.  The KDE plugin for Qt is built for the system Qt, so use
+# the desktop portal instead: it gives light/dark switching and reads the
+# palette and accent from kdeglobals.  File dialogs do not go through the
+# portal: its file chooser needs a backend installed on the host, and without
+# one nothing opens.  forest uses Qt's own dialog in the bundle
+# (src/forest/gui/pickers.py).
 case "${QT_QPA_PLATFORMTHEME:-}" in
     ""|kde|KDE) QT_QPA_PLATFORMTHEME=xdgdesktopportal; export QT_QPA_PLATFORMTHEME ;;
 esac

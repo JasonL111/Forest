@@ -182,6 +182,8 @@ class Theme:
         self.set_chinese(chinese)
         self.t = tokens(system_is_dark(app), self.accent)
         self.apply()
+        from . import popups
+        self.popups = popups.install(app)
         try:
             app.styleHints().colorSchemeChanged.connect(self._on_scheme)
         except AttributeError:
@@ -450,7 +452,9 @@ QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
 QScrollBar::handle:horizontal {{ background: {t.border}; border-radius: 3px; min-width: 30px; margin: 2px 0; }}
-QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text}; }}
+QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
+                              border-radius: 8px; padding: 4px; outline: 0;
+                              selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
 """
 
 

@@ -41,6 +41,25 @@ from .assistant_page import AssistantPage
 ALL_TAGS = "全部标签"
 
 
+def _breakable(path: Path) -> str:
+    """A path that a word-wrapped label may break after each "/"."""
+    return str(path).replace("/", "/\u200b")
+
+
+def not_a_library_text(lib: Library) -> str:
+    """Why ``lib.root`` cannot be opened, for the 不是库目录 message."""
+    root, people = lib.root, lib.people_dir
+    where = f"你选的是：{_breakable(root)}"
+    if not root.is_dir():
+        return f"找不到这个文件夹，可能已经被移走或删掉了。\n\n{where}"
+    if people.is_symlink():
+        return ("这里的 people 是软链接。为了不读到库以外的文件，forest 只打开真实的 people 文件夹。"
+                f"请把它换成真正的文件夹再打开。\n\n{where}")
+    if people.exists() and not people.is_dir():
+        return f"这里的 people 不是文件夹。\n\n{where}"
+    return f"请选择里面有 people 文件夹的那个目录。\n\n{where}"
+
+
 def _label(text: str, name: str) -> QLabel:
     lab = QLabel()
     lab.setTextFormat(Qt.TextFormat.PlainText)
@@ -470,13 +489,13 @@ class MainWindow(StorageActions, QMainWindow):
     def open_library(self, path: str | Path) -> bool:
         if not self._confirm_leave():
             return False
-        lib = Library(path)
+        lib = Library.for_choice(path)
         if self.private_marker(lib.root):
             lib = self.unlock_private(lib.root)
             if lib is None:
                 return False
         if not lib.is_library():
-            self.prompter.info(self, "不是库目录", "需要真实的 people/ 子目录，不能使用软链接。")
+            self.prompter.info(self, "不是库目录", not_a_library_text(lib))
             return False
         return self.activate_library(lib)
 
