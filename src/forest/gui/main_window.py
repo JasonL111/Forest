@@ -9,11 +9,11 @@ import difflib
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QFileSystemWatcher, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QPointF, QRectF, QStandardPaths, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QCursor, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMainWindow, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+    QListWidgetItem, QMainWindow, QMenu, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from .. import reminders as reminders_mod
@@ -27,6 +27,7 @@ from .storage import StorageActions, IdleLock
 from ..vault import trash
 from ..vault.person import Person
 from .dialogs import Prompter
+from .avatars import AvatarError, AvatarStore, encode, load_source
 from . import theme
 from .editor import PersonEditor
 from .people import DETAIL_ROLE, STEM_ROLE, PersonDelegate, detail_line
@@ -144,7 +145,8 @@ class MainWindow(StorageActions, QMainWindow):
         self.tag_filter.currentIndexChanged.connect(self._refill_list)
         self.list = QListWidget()
         self.list.setObjectName("PeopleList")
-        self.list.setItemDelegate(PersonDelegate(self.list))
+        self.avatars = AvatarStore()
+        self.list.setItemDelegate(PersonDelegate(self.list, avatar=self.avatars.image))
         self.list.setMouseTracking(True)
         self.list.setUniformItemSizes(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -219,6 +221,8 @@ class MainWindow(StorageActions, QMainWindow):
         self.editor.btn_contact.clicked.connect(self.action_contact)
         self.editor.btn_gift.clicked.connect(self.action_gift)
         self.editor.btn_save.clicked.connect(self.save_current)
+        self.editor.avatar_image = self.avatars.image
+        self.editor.avatar_clicked.connect(self._avatar_menu)
 
         self.empty = QWidget()
         ev = QVBoxLayout(self.empty)
@@ -237,6 +241,7 @@ class MainWindow(StorageActions, QMainWindow):
         ev.addStretch(2)
 
         self.reminders_page = RemindersPage()
+        self.reminders_page.avatar = self.avatars.image
         self.reminders_page.open_person.connect(self.open_person)
         self.reminders_page.settings_requested.connect(self.action_reminder_settings)
 
@@ -320,6 +325,10 @@ class MainWindow(StorageActions, QMainWindow):
         # 记一次联系 and 记一次送礼 are buttons on the person page only.
         for a in (self.act_new, self.act_save, self.act_reload):
             p.addAction(a)
+        p.addSeparator()
+        self.act_avatar = p.addAction("更换头像…", self.action_choose_avatar)
+        self.act_avatar_remove = p.addAction("移除头像…", self.action_remove_avatar)
+        p.addSeparator()
         self.act_trash = p.addAction("移入回收站…", self.move_to_trash)
         self.act_bin = p.addAction("回收站…", self.open_trash)
         v = self.menuBar().addMenu("查看")
@@ -370,6 +379,8 @@ class MainWindow(StorageActions, QMainWindow):
             action.setEnabled(private)
         self.act_export.setEnabled(has_lib)
         self.act_save.setEnabled(editable)
+        self.act_avatar.setEnabled(editable)
+        self.act_avatar_remove.setEnabled(editable and self.avatars.has(self.current.stem))
         self.act_reload.setEnabled(has_person)
         self.act_reminders.setEnabled(has_lib)
         self.nav_reminders.setEnabled(has_lib)
@@ -465,6 +476,7 @@ class MainWindow(StorageActions, QMainWindow):
         if self.library is None or self.library.root != lib.root or lib.encrypted or self.library.encrypted:
             self.assistant_page.reset()
         self.library = lib
+        self.avatars.reset(lib)
         self.search.clear()
         self.tag_filter.setCurrentIndex(0)
         self.idle_lock.arm(lib.encrypted)
@@ -497,6 +509,7 @@ class MainWindow(StorageActions, QMainWindow):
         if not self.library:
             return
         result = self.library.scan()
+        self.avatars.reset(self.library)
         fresh = {p.stem: p for p in result.people}
         if self.current is not None and self.current.stem in fresh:
             fresh[self.current.stem] = self.current      # keep unsaved edits
@@ -744,6 +757,67 @@ class MainWindow(StorageActions, QMainWindow):
         r = self.prompter.gift(self, self.today())
         if r:
             self.editor.record_gift(*r)
+
+    # -------------------------------------------------------------- avatars
+    def _avatar_menu(self) -> None:
+        if self.current is None or self.current.read_only_reason:
+            return
+        menu = QMenu(self)
+        menu.addAction("选择图片…", self.action_choose_avatar)
+        if self.avatars.has(self.current.stem):
+            menu.addAction("移除头像…", self.action_remove_avatar)
+        menu.exec(QCursor.pos())
+
+    def _avatar_changed(self, stem: str) -> None:
+        self.avatars.forget(stem)
+        self.editor.refresh_avatar()
+        self.list.viewport().update()
+        self.refresh_reminders()
+        self._update_actions()
+
+    def action_choose_avatar(self) -> bool:
+        """Pick a photo, crop it, and store a small clean copy as the avatar."""
+        if self.current is None or self.current.read_only_reason or self.library is None:
+            return False
+        person = self.current
+        start = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
+        if not start or not Path(start).is_dir():
+            start = str(Path.home())
+        path = self.prompter.choose_image(self, start)
+        if not path:
+            return False
+        try:
+            image = load_source(path)
+        except AvatarError as e:
+            self.prompter.info(self, "不能用这张图片", str(e))
+            return False
+        cropped = self.prompter.crop_avatar(self, image)
+        del image
+        if cropped is None or self.current is not person:
+            return False
+        try:
+            self.library.set_avatar(person.stem, encode(cropped))
+        except (OSError, ValueError):
+            self.prompter.info(self, "头像没有保存", "请检查库的状态、空间和权限。")
+            return False
+        self._avatar_changed(person.stem)
+        self.notify("头像已更新", 4000)
+        return True
+
+    def action_remove_avatar(self) -> bool:
+        if self.current is None or self.current.read_only_reason or self.library is None:
+            return False
+        person = self.current
+        if not self.prompter.remove_avatar(self, person.name):
+            return False
+        try:
+            removed = self.library.remove_avatar(person.stem)
+        except (OSError, ValueError):
+            self.prompter.info(self, "头像没有移除", "请检查库的状态和权限。")
+            return False
+        self._avatar_changed(person.stem)
+        self.notify("头像已移除" if removed else "没有可移除的头像", 4000)
+        return removed
 
     def action_new_person(self) -> None:
         if self.library is None:

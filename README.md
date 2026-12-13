@@ -73,7 +73,9 @@ bin/forest
 你的库/
 ├── _template.md     新建人物时使用的模板
 └── people/
-    └── alex-morgan.md
+    ├── alex-morgan.md
+    └── avatars/
+        └── alex-morgan.jpg   头像（可选）
 ```
 
 ```markdown

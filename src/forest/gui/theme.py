@@ -9,7 +9,7 @@ Alibaba PuHuiTi (阿里巴巴普惠体) when they are installed; the system font
 covers everything else.  The all-in-one bundle ships JetBrains Mono (SIL
 OFL) and loads it for this process only; PuHuiTi's licence does not allow
 passing the font file on, so it always comes from the system.  Avatars are
-drawn.
+drawn, or are the person's own picture clipped to the same circle.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import (
-    QColor, QFont, QFontDatabase, QGuiApplication, QLinearGradient, QPainter, QPainterPath,
+    QColor, QFont, QFontDatabase, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath,
     QPalette, QPixmap,
 )
 from PySide6.QtWidgets import QApplication, QStyleFactory, QWidget
@@ -481,7 +481,17 @@ def avatar_colours(key: str) -> tuple[str, str]:
     return _AVATAR_COLOURS[zlib.crc32(key.encode("utf-8")) % len(_AVATAR_COLOURS)]
 
 
-def paint_avatar(p: QPainter, rect: QRectF, name: str, key: str) -> None:
+def paint_avatar(p: QPainter, rect: QRectF, name: str, key: str, image: QImage | None = None) -> None:
+    if image is not None and not image.isNull():
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        path = QPainterPath()
+        path.addEllipse(rect)
+        p.setClipPath(path)
+        p.drawImage(rect, image)
+        p.restore()
+        return
     top, bottom = avatar_colours(key)
     g = QLinearGradient(rect.topLeft(), rect.bottomLeft())
     g.setColorAt(0, QColor(top))
@@ -501,12 +511,13 @@ def paint_avatar(p: QPainter, rect: QRectF, name: str, key: str) -> None:
     p.restore()
 
 
-def avatar_pixmap(name: str, key: str, size: int, dpr: float = 2.0) -> QPixmap:
+def avatar_pixmap(name: str, key: str, size: int, dpr: float = 2.0,
+                  image: QImage | None = None) -> QPixmap:
     pm = QPixmap(int(size * dpr), int(size * dpr))
     pm.setDevicePixelRatio(dpr)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
-    paint_avatar(p, QRectF(0, 0, size, size), name, key)
+    paint_avatar(p, QRectF(0, 0, size, size), name, key, image)
     p.end()
     return pm
 
