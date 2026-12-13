@@ -257,7 +257,10 @@ def collect(root: str | os.PathLike) -> tuple[list[tuple[str, Path]], list[str]]
     people = root / PEOPLE
     if people.is_symlink() or not people.is_dir():
         raise VaultError("not a library: no people/ directory")
-    for dirpath, dirnames, filenames in os.walk(people, followlinks=False):
+    def fail(error):
+        raise error
+
+    for dirpath, dirnames, filenames in os.walk(people, followlinks=False, onerror=fail):
         here = Path(dirpath)
         rel_dir = here.relative_to(root).as_posix()
         keep = []
@@ -283,7 +286,7 @@ def collect(root: str | os.PathLike) -> tuple[list[tuple[str, Path]], list[str]]
     return chosen, skipped
 
 
-def pack(files: list[tuple[str, Path]]) -> bytes:
+def pack(files: list[tuple[str, Path]], *, reader=None) -> bytes:
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
         dirs_done = set()
@@ -297,11 +300,11 @@ def pack(files: list[tuple[str, Path]]) -> bytes:
                 info.type = tarfile.DIRTYPE
                 info.mode = 0o700
                 tar.addfile(info)
-            data = path.read_bytes()
+            data = path.read_bytes() if reader is None else reader(path, MAX_FILE)
             info = tarfile.TarInfo(name)
             info.size = len(data)
             info.mode = 0o600
-            info.mtime = int(path.stat().st_mtime)
+            info.mtime = int(path.stat().st_mtime) if reader is None else 0
             tar.addfile(info, io.BytesIO(data))
     # mtime=0 keeps the export time out of the gzip header.
     return gzip.compress(raw.getvalue(), 6, mtime=0)
@@ -359,7 +362,20 @@ def export_library(root: str | os.PathLike, out: str | os.PathLike, passphrase: 
     if out_abs.is_relative_to(root / PEOPLE):
         raise VaultError("the export cannot be saved inside people/")
     files, skipped = collect(root)
-    blob = encrypt(pack(files), passphrase, **kdf)
+    return _finish_export(out, passphrase, files, skipped, overwrite, verify, None, kdf)
+
+
+def export_private(lib, out, passphrase, *, overwrite=False):
+    out = export_path(out)
+    if out.resolve().is_relative_to(lib.root):
+        raise VaultError("choose a separate destination")
+    return _finish_export(out, passphrase, lib.active_files(), [], overwrite, True, lib.read_asset, {})
+
+
+def _finish_export(out, passphrase, files, skipped, overwrite, verify, reader, kdf):
+    blob = encrypt(pack(files, reader=reader), passphrase, **kdf)
+    if len(blob) > MAX_FILE:
+        raise VaultError("export too large to import")
     _write_new(out, blob, overwrite)
     if verify:
         plain = decrypt(out.read_bytes(), passphrase)

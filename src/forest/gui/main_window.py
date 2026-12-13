@@ -23,7 +23,8 @@ from .. import vaultcrypt
 from ..search.filter import all_tags, filter_people
 from ..vault import ConflictError, Library, ReadOnlyError
 from ..vault.frontmatter import FrontmatterError
-from ..vault.library import atomic_create, sha256
+from .storage import StorageActions, IdleLock
+from ..vault import trash
 from ..vault.person import Person
 from .dialogs import Prompter
 from . import theme
@@ -107,7 +108,7 @@ class NavRow(QPushButton):
         self.dot.setPixmap(pm)
 
 
-class MainWindow(QMainWindow):
+class MainWindow(StorageActions, QMainWindow):
     def __init__(self, settings: settings_mod.Settings, settings_path: Path | None = None,
                  prompter: Prompter | None = None,
                  today: Callable[[], dt.date] = dt.date.today):
@@ -281,6 +282,7 @@ class MainWindow(QMainWindow):
         self._rescan_timer.setInterval(300)
         self._rescan_timer.timeout.connect(self.rescan)
 
+        self.idle_lock = IdleLock(self)
         self._build_menu()
         self._update_title()
 
@@ -291,6 +293,7 @@ class MainWindow(QMainWindow):
         self.act_open.setShortcut(QKeySequence.StandardKey.Open)
         self.act_open.triggered.connect(self.action_open_library)
         m.addAction(self.act_open)
+        self.storage_menu(m)
         self.recent_menu = m.addMenu("最近的库")
         m.addSeparator()
         self.act_export = QAction("加密导出…", self)
@@ -317,6 +320,8 @@ class MainWindow(QMainWindow):
         # 记一次联系 and 记一次送礼 are buttons on the person page only.
         for a in (self.act_new, self.act_save, self.act_reload):
             p.addAction(a)
+        self.act_trash = p.addAction("移入回收站…", self.move_to_trash)
+        self.act_bin = p.addAction("回收站…", self.open_trash)
         v = self.menuBar().addMenu("查看")
         self.act_reminders = QAction("提醒", self)
         self.act_reminders.setShortcut(QKeySequence("Ctrl+R"))
@@ -357,6 +362,12 @@ class MainWindow(QMainWindow):
         has_person = self.current is not None
         editable = has_person and self.current.read_only_reason is None
         self.act_new.setEnabled(has_lib)
+        self.act_trash.setEnabled(has_person)
+        self.act_bin.setEnabled(has_lib)
+        private = has_lib and self.library.encrypted
+        self.act_convert.setEnabled(has_lib and not private)
+        for action in self.private_actions:
+            action.setEnabled(private)
         self.act_export.setEnabled(has_lib)
         self.act_save.setEnabled(editable)
         self.act_reload.setEnabled(has_person)
@@ -367,7 +378,7 @@ class MainWindow(QMainWindow):
     def _update_title(self) -> None:
         title = "forest"
         if self.library:
-            title += f" — {self.library.root.name}"
+            title += f" — {self.library.root.name}" + (" · 加密库" if self.library.encrypted else "")
         dirty = False
         if self.current:
             dirty = self.editor.has_changes()
@@ -438,12 +449,32 @@ class MainWindow(QMainWindow):
         if not self._confirm_leave():
             return False
         lib = Library(path)
+        if self.private_marker(lib.root):
+            lib = self.unlock_private(lib.root)
+            if lib is None:
+                return False
         if not lib.is_library():
             self.prompter.info(self, "不是库目录", "需要真实的 people/ 子目录，不能使用软链接。")
             return False
-        if self.library is None or self.library.root != lib.root:
+        return self.activate_library(lib)
+
+    def activate_library(self, lib):
+        if self.library and self.library.encrypted and self.library is not lib:
+            self.library.lock()
+            self.models.stop(wait=True)
+        if self.library is None or self.library.root != lib.root or lib.encrypted or self.library.encrypted:
             self.assistant_page.reset()
         self.library = lib
+        self.search.clear()
+        self.tag_filter.setCurrentIndex(0)
+        self.idle_lock.arm(lib.encrypted)
+        self.editor.preview.asset_reader = lib.read_asset
+        self.editor.preview.show_markdown("", None)
+        self._rescan_timer.stop()
+        try:
+            trash.expire(lib)
+        except OSError:
+            self.notify("回收站清理未完成，请检查权限或重新打开库。", 15000)
         self.current = None
         self.view = "reminders"
         self.editor.set_person(None)
@@ -459,7 +490,7 @@ class MainWindow(QMainWindow):
         for paths in (self.watcher.files(), self.watcher.directories()):
             if paths:
                 self.watcher.removePaths(paths)
-        if self.library:
+        if self.library and not self.library.encrypted:
             self.watcher.addPath(str(self.library.people_dir))
 
     def rescan(self) -> None:
@@ -564,7 +595,7 @@ class MainWindow(QMainWindow):
         files = self.watcher.files()
         if files:
             self.watcher.removePaths(files)
-        if self.current is not None and self.current.path.exists():
+        if self.current is not None and not self.library.encrypted and self.current.path.exists():
             self.watcher.addPath(str(self.current.path))
 
     def _confirm_leave(self) -> bool:
@@ -588,6 +619,9 @@ class MainWindow(QMainWindow):
         while True:
             try:
                 wrote = self.library.save(p)
+            except OSError:
+                self.prompter.info(self, "保存失败", "请检查空间和权限。若库已被其他窗口修改，请先保留编辑内容再重新打开。")
+                return False
             except ReadOnlyError:
                 self.prompter.info(self, "只读文件", "文件只读、已不可安全访问，或保存后会超过 5 MiB。")
                 return False
@@ -628,9 +662,12 @@ class MainWindow(QMainWindow):
         try:
             if not self.library.is_library():
                 raise OSError("invalid people directory")
-            atomic_create(target, p.doc.to_bytes())
+            self.library.create_note(target, p.doc.to_bytes())
         except FileExistsError:
             self.prompter.info(self, "没能另存", "副本文件名已存在，请稍后再试。")
+            return False
+        except OSError:
+            self.prompter.info(self, "没能另存", "请检查资料库状态。")
             return False
         self.prompter.info(self, "已另存为副本", f"你的版本保存在 {target.name}，原文件没有改动。")
         self.reload_current(force=True)
@@ -672,6 +709,8 @@ class MainWindow(QMainWindow):
         p = self.current
         if p is None or self.library is None:
             return False
+        if self.library.encrypted:
+            return False
         changed = self.library.changed_on_disk(p)
         if changed:
             self.ext_label.setText("这个文件在别处被删除或改名了。" if not p.path.exists()
@@ -709,7 +748,7 @@ class MainWindow(QMainWindow):
     def action_new_person(self) -> None:
         if self.library is None:
             return
-        r = self.prompter.new_person(self, lambda stem: (self.library.people_dir / f"{stem}.md").exists())
+        r = self.prompter.new_person(self, lambda stem: self.library.exists(self.library.people_dir / f"{stem}.md"))
         if not r:
             return
         name, stem = r
@@ -918,7 +957,9 @@ class MainWindow(QMainWindow):
         try:
             result = self.vault_prompts.run_busy(
                 self, "正在加密…", "正在打包、加密并读回核对，大约一两秒。",
-                lambda: vaultcrypt.export_library(root, target, passphrase, overwrite=overwrite))
+                lambda: (vaultcrypt.export_private(self.library, target, passphrase, overwrite=overwrite)
+                         if self.library.encrypted else
+                         vaultcrypt.export_library(root, target, passphrase, overwrite=overwrite)))
         except FileExistsError:
             self.prompter.info(self, "没有导出", "目标文件已经存在，没有替换。请换一个文件名。")
             return False
@@ -976,6 +1017,9 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:
         if self._confirm_leave():
+            self.idle_lock.arm(False)
+            if self.library and self.library.encrypted:
+                self.library.lock()
             self.models.stop(wait=True)
             event.accept()
         else:
