@@ -28,9 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from . import settings as settings_mod
-    from .gui import theme
+    from .gui import pickers, theme
     from .gui.main_window import MainWindow
 
+    pickers.configure()
     app = QApplication(argv)
     app.setApplicationName("forest")
     from . import flatpak

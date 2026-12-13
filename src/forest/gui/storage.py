@@ -6,13 +6,14 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QTimer, Slot
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QPushButton,
                                QVBoxLayout)
 
 from .. import vaultcrypt as vc
 from ..vault import Library, trash
 from ..vault.encrypted import META, PrivateLibrary
+from . import pickers
 from .dialogs import ChoiceDialog
 
 ERRORS = (OSError, ValueError, vc.VaultError, ImportError, RecursionError)
@@ -154,7 +155,7 @@ class StorageActions:
         if copy and not confirm(self, "复制到新的加密库？",
                                 "仅复制已保存的 people/ 和模板。回收站不复制，原库仍是明文。", "复制"):
             return
-        folder = QFileDialog.getExistingDirectory(self, "选择独立的空目录")
+        folder = pickers.folder(self, "选择独立的空目录")
         if not folder:
             return
         dest = Path(folder)
@@ -193,7 +194,7 @@ class StorageActions:
     def export_plain(self):
         if self.editor.has_changes() and not self.save_current():
             return
-        folder = QFileDialog.getExistingDirectory(self, "选择空目录保存明文")
+        folder = pickers.folder(self, "选择空目录保存明文")
         if folder and confirm(self, "导出未加密的资料？", "将写出明文笔记、模板和附件，不含回收站。", "导出明文"):
             try:
                 self.library.export_plain(Path(folder))

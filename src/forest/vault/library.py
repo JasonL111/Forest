@@ -202,6 +202,25 @@ class Library(PlainTrash):
         return (not os.path.lexists(self.root / "vault.meta")
                 and not self.people_dir.is_symlink() and self.people_dir.is_dir())
 
+    @classmethod
+    def for_choice(cls, path: str | os.PathLike) -> "Library":
+        """The library for a folder picked in a dialog.  Picking the people
+        folder itself, instead of the folder that holds it, is an easy slip,
+        so a ``people`` folder stands for its parent when the parent is a
+        library.  A symlinked ``people`` also stands for its parent, which
+        ``is_library`` then refuses, so the refusal names the real reason.
+        Anything else is taken as picked."""
+        chosen = Path(path).expanduser()
+        if cls(chosen).is_library():
+            return cls(chosen)
+        if chosen.name == PEOPLE_DIR:
+            parent = cls(chosen.parent)
+            if chosen.is_symlink() and parent.people_dir.is_symlink():
+                return parent
+            if parent.is_library() and parent.people_dir == cls(chosen).root:
+                return parent
+        return cls(chosen)
+
     def person_paths(self) -> list[Path]:
         if not self.is_library():
             return []

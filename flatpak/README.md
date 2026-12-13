@@ -55,6 +55,9 @@ flatpak run io.github.jasonl111.Forest
 
 2. **打开笔记库**：「库 › 打开库…」弹出的是系统的文件选择窗口（门户）。选中的文件夹
    forest 才能读写，别的文件夹它看不到。授权由 Flatpak 记住，下次直接打开。
+   这个窗口由桌面的门户后端提供（KDE 是 xdg-desktop-portal-kde，GNOME 是
+   xdg-desktop-portal-gnome）。Flatpak 版没有别的办法拿到文件夹的访问权，所以没装后端时
+   forest 会直接说明打不开选择窗口，而不是弹一个只看得到沙箱内部的窗口。AppImage 版不受影响。
 
 3. **本地模型**：「设置 › 本地模型」。后端只有 Vulkan，程序固定是
    `/app/bin/llama-server`。下载或放入模型后点启动，状态应变成「就绪 · Vulkan · 沙箱里」。
