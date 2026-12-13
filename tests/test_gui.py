@@ -1033,7 +1033,8 @@ from forest.gui.assistant_page import KLIPPER_HINT  # noqa: E402
 
 def test_people_menu_has_no_quick_actions(win):
     menu = next(a.menu() for a in win.menuBar().actions() if a.text() == "人物")
-    assert [a.text() for a in menu.actions() if not a.isSeparator()] == ["新建人物…", "保存", "从磁盘重新加载", "移入回收站…", "回收站…"]
+    assert [a.text() for a in menu.actions() if not a.isSeparator()] == [
+        "新建人物…", "保存", "从磁盘重新加载", "更换头像…", "移除头像…", "移入回收站…", "回收站…"]
     win.select("lena-fischer")
     assert win.editor.btn_contact.isVisible() or not win.isVisible()
     assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次送礼"

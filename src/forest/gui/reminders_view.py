@@ -47,6 +47,7 @@ class _Row(QFrame):
         super().__init__(parent)
         self.setObjectName("ReminderRow")
         self.stem = person.stem
+        self.person_name = person.name
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("<qt>" + escape(f"打开 {person.name}") + "</qt>")
         h = QHBoxLayout(self)
@@ -87,6 +88,7 @@ class RemindersPage(QWidget):
         super().__init__(parent)
         self.data: rem.Reminders | None = None
         self.rows: list[_Row] = []
+        self.avatar = lambda stem: None      # the person's own picture, if any
 
         self.title = _label("提醒", "Display")
         self.subtitle = _label("", "Subtitle")
@@ -146,6 +148,9 @@ class RemindersPage(QWidget):
         self.column_lay.addWidget(head)
         card = _Card()
         for r in rows:
+            image = self.avatar(r.stem)
+            if image is not None:
+                r.avatar.setPixmap(theme.avatar_pixmap(r.person_name, r.stem, AVATAR, 2.0, image))
             r.clicked.connect(self.open_person)
             card.add_row(None, r, inset=18 + AVATAR + 12)
             self.rows.append(r)

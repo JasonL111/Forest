@@ -172,9 +172,34 @@ def _centered(widget: QWidget) -> QWidget:
     return outer
 
 
+class _AvatarLabel(QLabel):
+    """The big avatar in the header.  Clicking it offers to change the picture."""
+
+    clicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setObjectName("PersonAvatar")
+        self.setAccessibleName("头像")
+        self._clickable = False
+
+    def set_clickable(self, on: bool) -> None:
+        self.setCursor(Qt.CursorShape.PointingHandCursor if on else Qt.CursorShape.ArrowCursor)
+        self.setToolTip("点击更换头像" if on else "")
+        self._clickable = on
+
+    def mouseReleaseEvent(self, event) -> None:
+        if (self._clickable and event.button() == Qt.MouseButton.LeftButton
+                and self.rect().contains(event.position().toPoint())):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
 class PersonEditor(QWidget):
     edited = Signal()                 # any widget edited by the user
     message = Signal(str)             # short notice for the status bar
+    avatar_clicked = Signal()         # the header avatar was clicked
 
     def __init__(self, parent=None, confirm_link: Callable[[str], bool] | None = None,
                  today: Callable[[], dt.date] = dt.date.today):
@@ -188,9 +213,10 @@ class PersonEditor(QWidget):
         self._tasks: list[bodyops.Task] = []
 
         # ---- header
-        self.avatar = QLabel()
-        self.avatar.setTextFormat(Qt.TextFormat.PlainText)
+        self.avatar_image: Callable[[str], object] = lambda stem: None   # own picture, if any
+        self.avatar = _AvatarLabel()
         self.avatar.setFixedSize(68, 68)
+        self.avatar.clicked.connect(self.avatar_clicked)
         self.title = _label("", "Display")
         self.subtitle = _label("", "Subtitle")
         self.hint = _label("", "Hint")
@@ -459,20 +485,23 @@ class PersonEditor(QWidget):
             return b.current().strip()
         return self.person.field(key).strip() if self.person else ""
 
-    def refresh_header(self) -> None:
-        """Redraw the header (after the Chinese font changed)."""
+    def refresh_avatar(self) -> None:
+        """Redraw the header avatar after its picture or the Chinese font changed."""
         self._update_header()
 
     def _update_header(self) -> None:
         p = self.person
         if p is None:
             self.avatar.clear()
+            self.avatar.set_clickable(False)
             for lab in (self.title, self.subtitle, self.hint):
                 lab.setText("")
             return
         name = self._value("name") or p.stem
         self.title.setText(name)
-        self.avatar.setPixmap(theme.avatar_pixmap(name, p.stem, 68, max(2.0, self.devicePixelRatioF())))
+        self.avatar.setPixmap(theme.avatar_pixmap(name, p.stem, 68, max(2.0, self.devicePixelRatioF()),
+                                                  self.avatar_image(p.stem)))
+        self.avatar.set_clickable(p.read_only_reason is None)
         role, org = self._value("role"), self._value("org")
         sub = " · ".join(x for x in (role, org) if x) or detail_line(p)
         self.subtitle.setText(sub)

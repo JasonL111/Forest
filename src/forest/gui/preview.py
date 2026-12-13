@@ -4,11 +4,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QBuffer, QIODevice, QUrl, Qt
-from PySide6.QtGui import QDesktopServices, QImage, QImageReader, QTextDocument
+from PySide6.QtCore import QUrl, Qt
+from PySide6.QtGui import QDesktopServices, QImage, QTextDocument
 from PySide6.QtWidgets import QTextBrowser
 
 from ..vault.files import read_file
+from .avatars import decode
 
 
 class SafeBrowser(QTextBrowser):
@@ -43,25 +44,9 @@ class SafeBrowser(QTextBrowser):
                     rel = Path(target.toLocalFile()).relative_to(self._root)
                     data = (self.asset_reader(rel, 8 * 1024 * 1024) if self.asset_reader
                             else read_file(self._root, rel, 8 * 1024 * 1024))
-                    buf = QBuffer()
-                    buf.setData(data)
-                    buf.open(QIODevice.OpenModeFlag.ReadOnly)
-                    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-                        fmt = b"png"
-                    elif data.startswith(b"\xff\xd8\xff"):
-                        fmt = b"jpeg"
-                    elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-                        fmt = b"webp"
-                    else:
-                        fmt = None
-                    if fmt:
-                        reader = QImageReader(buf, fmt)
-                        reader.setAutoDetectImageFormat(False)
-                        size = reader.size()
-                        if not size.isEmpty() and size.width() * size.height() <= 12_000_000:
-                            image = reader.read()
-                            if not image.isNull():
-                                return image
+                    image = decode(data, 12_000_000)
+                    if image is not None:
+                        return image
                 except (OSError, ValueError):
                     pass
         self.blocked.append(url.toString()[:256])

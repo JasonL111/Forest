@@ -14,6 +14,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from .. import vaultcrypt as vc
+from . import avatar
 from .files import read_file
 from .library import (Library, ConflictError, ReadOnlyError, MAX_NOTE_BYTES,
                       atomic_create, atomic_replace, sha256)
@@ -245,7 +246,28 @@ class PrivateLibrary(Library):
                 raise FileExistsError
             self._read(oid, MAX_NOTE_BYTES)
             files[name] = oid
+        else:
+            note = f"{vc.PEOPLE}/{item.name}"
+            others = any(Path(n).name == item.name for n in files if n.startswith(BIN + "/"))
+            if note not in files and not others:
+                with suppress(ValueError):
+                    files.pop(avatar.relative(Path(item.name).stem, vc.PEOPLE).as_posix(), None)
         self._update(files)
+
+    def set_avatar(self, stem, data):
+        self._check_avatar(stem, data)
+        rel = avatar.relative(stem, vc.PEOPLE).as_posix()
+        _validate(rel)
+        self._update({**self._files, rel: self._put(data)})
+
+    def remove_avatar(self, stem):
+        rel = avatar.relative(stem, vc.PEOPLE).as_posix()
+        if rel not in self._files:
+            return False
+        files = self._files.copy()
+        del files[rel]
+        self._update(files)
+        return True
 
     def active_files(self):
         if not self.is_library() or read_file(self.root, META, INDEX_LIMIT) != self._snapshot:
