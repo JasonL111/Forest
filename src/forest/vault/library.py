@@ -15,11 +15,13 @@ import hashlib
 import os
 import stat
 import tempfile
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import avatar
 from .files import read_file
-from .trash import PlainTrash
+from .trash import PlainTrash, directory
 from .frontmatter import Document, DecodeError, FrontmatterError
 from .naming import is_valid_stem
 from .person import Person
@@ -114,6 +116,74 @@ class Library(PlainTrash):
 
     def read_asset(self, relative, limit):
         return read_file(self.root, relative, limit)
+
+    # ----------------------------------------------------------- avatars
+    def read_avatar(self, stem: str) -> bytes | None:
+        """The stored picture for ``stem``, or None when there is none."""
+        try:
+            return self.read_asset(avatar.relative(stem, PEOPLE_DIR), avatar.MAX_AVATAR_BYTES)
+        except FileNotFoundError:
+            return None
+
+    def _check_avatar(self, stem: str, data: bytes | None) -> str:
+        name = avatar.file_name(stem)
+        if data is not None:
+            avatar.check_data(data)
+        if not self.is_library() or not self.exists(self.people_dir / f"{stem}.md"):
+            raise OSError("no such note")
+        return name
+
+    def set_avatar(self, stem: str, data: bytes) -> None:
+        """Store ``data`` (a JPEG forest made) as the picture for ``stem``.
+        Written next to the target and renamed over it; no link is followed."""
+        name = self._check_avatar(stem, data)
+        with directory(self.people_dir) as people:
+            try:
+                os.mkdir(avatar.AVATAR_DIR, 0o700, dir_fd=people)
+                os.fsync(people)
+            except FileExistsError:
+                pass
+            with directory(avatar.AVATAR_DIR, people) as pics:
+                tmp = f"{TMP_PREFIX}{uuid.uuid4().hex}.tmp"
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                             NEW_FILE_MODE, dir_fd=pics)
+                try:
+                    with os.fdopen(fd, "wb") as f:
+                        f.write(data)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    os.replace(tmp, name, src_dir_fd=pics, dst_dir_fd=pics)
+                except BaseException:
+                    try:
+                        os.unlink(tmp, dir_fd=pics)
+                    except FileNotFoundError:
+                        pass
+                    raise
+                os.fsync(pics)
+
+    def remove_avatar(self, stem: str) -> bool:
+        """Delete the picture for ``stem``.  False if there was none."""
+        name = avatar.file_name(stem)
+        try:
+            with directory(self.people_dir) as people, directory(avatar.AVATAR_DIR, people) as pics:
+                os.unlink(name, dir_fd=pics)
+                os.fsync(pics)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def _avatar_orphaned(self, note: str) -> bool:
+        """No note and no trashed note of this name is left to own the picture."""
+        return (not self.exists(self.people_dir / note)
+                and all(item.name != note for item in self.trashed()))
+
+    def remove_entry(self, item, *, restore):
+        super().remove_entry(item, restore=restore)
+        if not restore and self._avatar_orphaned(item.name):
+            try:
+                self.remove_avatar(Path(item.name).stem)
+            except (OSError, ValueError):
+                pass
 
     def create_note(self, path, data):
         if path.parent != self.people_dir or not self.is_library() or len(data) > MAX_NOTE_BYTES:
