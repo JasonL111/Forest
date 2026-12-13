@@ -149,3 +149,20 @@ def test_uninstall_rechecks_after_confirmation(home):
     note.write_text("keep")
     assert uninstall.remove(items)
     assert note.read_text() == "keep"
+
+
+def test_menu_icon_of_an_earlier_version_is_ours(home):
+    """After the icon changed, the menu icon an older forest installed still goes."""
+    import hashlib
+    icon = home / ".local/share/icons/hicolor/scalable/apps/forest.svg"
+    old = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">\n'
+           b'  <rect width="64" height="64" rx="12" fill="#2f5d3a"/>\n'
+           b'  <polygon points="22,10 8,38 36,38" fill="#7fbf7f"/>\n'
+           b'  <polygon points="42,16 28,46 56,46" fill="#a8d8a0"/>\n'
+           b'  <rect x="20" y="38" width="4" height="12" fill="#6b4a2b"/>\n'
+           b'  <rect x="40" y="46" width="4" height="8" fill="#6b4a2b"/>\n'
+           b'</svg>\n')
+    assert hashlib.sha256(old).hexdigest() in uninstall.EARLIER_ICONS
+    icon.write_bytes(old)
+    item = next(it for it in uninstall.plan([str(home / "notes")]) if it.label == "图标")
+    assert not item.blocked
