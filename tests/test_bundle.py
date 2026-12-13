@@ -1,7 +1,7 @@
 """The AppImage bundle: choosing its llama-server, sandboxing it, the
 launcher, the optional menu entry, and uninstalling.  Uses a tiny fake
 bundle in a temporary folder, never a real one; the AppImage itself (runtime
-and image) is tested by building it, see README."""
+and image) is tested by building it, see docs/DEVELOPMENT.md."""
 
 import json
 import os

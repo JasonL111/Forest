@@ -109,8 +109,6 @@ Flatpak 把 XDG 目录指到 `~/.var/app/io.github.jasonl111.Forest/` 下，所�
 
 ## 提交 Flathub 之前还要做的
 
-- 仓库还没有许可证。选一个，写进 metainfo 的 `project_license`（现在是占位的
-  `LicenseRef-proprietary`）。
 - 清单里 forest 模块的源是 `type: dir`。Flathub 只收 `type: git` 加 `tag` 和 `commit`。
 - cryptography 用的是 PyPI 上的二进制 wheel（它要 Rust 才能从源码编）。Flathub 审核可能
   要求从源码编，那就要加 rust-stable SDK 扩展和 cargo 源。

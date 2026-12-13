@@ -101,6 +101,7 @@ COPY packaging/assemble.py packaging/launcher.sh packaging/sources.txt /work/pac
 COPY packaging/cache/*.whl /wheels/
 COPY src/ /work/src/
 COPY data/ /work/data/
+COPY LICENSE /work/LICENSE
 RUN /usr/local/bin/python3 -I -B /work/packaging/assemble.py --version "${FOREST_VERSION}" \
         --work /work --parts /parts --wheels /wheels --out /dist
 

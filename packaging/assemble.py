@@ -307,6 +307,8 @@ def main() -> None:
     prune_pyside(site)
     copy_app(stage, a.work, site)
     copy_parts(stage, a.parts)
+    # forest itself: AGPL-3.0-or-later
+    shutil.copy2(a.work / "LICENSE", stage / "licenses" / "forest.txt")
     collect_licenses(stage, site)
     system_libs = check_deps(stage)
     run(py / "bin" / PY, "-I", "-c",
@@ -317,6 +319,7 @@ def main() -> None:
     info = {
         "name": "forest",
         "version": a.version,
+        "license": "AGPL-3.0-or-later",
         "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch)),
         "python": subprocess.run([py / "bin" / PY, "-I", "-c", "import sys; print(sys.version.split()[0])"],
                                  capture_output=True, text=True, check=True).stdout.strip(),
