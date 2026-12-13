@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..vault.naming import is_valid_stem, suggest_stem
+from . import avatars
 from .editor import _Card
 from .widgets import DateEdit
 
@@ -294,6 +295,22 @@ def _item_label(it) -> QWidget:
     return box
 
 
+class CropDialog(_Shell):
+    """Pick the round part of a photo to use as an avatar."""
+
+    def __init__(self, parent, image):
+        super().__init__(parent, "调整头像", "拖动照片调整位置，用滚轮或滑块缩放，圆圈里就是头像。")
+        self.view = avatars.CropView(image, self)
+        self.body.addWidget(self.view, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.slider = avatars.zoom_slider(self.view)
+        self.body.addWidget(self.slider)
+        self.add_button("取消", self.reject)
+        self.add_button("用作头像", self.accept, primary=True)
+
+    def result_image(self):
+        return avatars.render(self.view.image, self.view.square())
+
+
 class Prompter:
     """Real dialogs.  Tests replace this with an object that returns fixed answers."""
 
@@ -375,3 +392,19 @@ class Prompter:
 
     def uninstall(self, parent, items, keep: list[tuple[str, str]]) -> bool:
         return UninstallDialog(parent, items, keep).exec() == QDialog.DialogCode.Accepted
+
+    # ------------------------------------------------------------- avatars
+    def choose_image(self, parent, start: str) -> str | None:
+        names = {b"jpeg": "*.jpg *.jpeg *.JPG *.JPEG", b"png": "*.png *.PNG", b"webp": "*.webp *.WEBP"}
+        pattern = " ".join(names[f] for f in avatars.readable_formats())
+        path, _ = QFileDialog.getOpenFileName(parent, "选择头像图片", start, f"图片 ({pattern})")
+        return path or None
+
+    def crop_avatar(self, parent, image):
+        dlg = CropDialog(parent, image)
+        return dlg.result_image() if dlg.exec() == QDialog.DialogCode.Accepted else None
+
+    def remove_avatar(self, parent, name: str) -> bool:
+        return ChoiceDialog(parent, f"移除「{name}」的头像？",
+                            "会删掉库里存的这张头像，改回显示名字的首字。你原来的照片文件不受影响。",
+                            [("cancel", "取消", ""), ("remove", "移除", "danger")]).exec_choice() == "remove"
