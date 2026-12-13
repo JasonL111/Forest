@@ -5,16 +5,14 @@ grey) rounded cards on a soft background, a clear type scale and hairline
 separators.  Light and dark follow the desktop's colour scheme, and the
 accent colour is the desktop's own highlight colour.  No third-party
 artwork is used.  Letters and digits use JetBrains Mono and Chinese uses
-Alibaba PuHuiTi (阿里巴巴普惠体) when they are installed; the system font
-covers everything else.  The all-in-one bundle ships JetBrains Mono (SIL
-OFL) and loads it for this process only; PuHuiTi's licence does not allow
-passing the font file on, so it always comes from the system.  Avatars are
-drawn.
+LXGW WenKai (霞鹜文楷), or Source Han Sans (思源黑体) when chosen under
+设置 › 中文字体; the system font covers everything else.  The AppImage and the
+Flatpak ship all three (SIL OFL); the AppImage loads them for this process
+only.  Avatars are drawn.
 """
 
 from __future__ import annotations
 
-import re
 import unicodedata
 import zlib
 from dataclasses import dataclass
@@ -106,54 +104,41 @@ GREEN_TEXT_DARK = "#7ad48f"
 
 
 # ------------------------------------------------------------------ font
-# Alibaba PuHuiTi is installed under different family names depending on the
-# release: "Alibaba PuHuiTi 3.0", "Alibaba PuHuiTi 2.0", "Alibaba PuHuiTi",
-# "Alibaba-PuHuiTi", or the Chinese name.  Some packages split every weight
-# into its own family ("... 55 Regular", "... 85 Bold").
-_PUHUI = re.compile(r"^(alibaba[ -]?puhuiti|阿里巴巴普惠体)(?:[ -]?(\d+(?:\.\d+)?))?(.*)$", re.I)
-_WEIGHT_WORDS = ("thin", "light", "medium", "semibold", "bold", "heavy", "black", "extrabold")
-
-
-def _puhui_rank(name: str):
-    m = _PUHUI.match(name.strip())
-    if not m:
-        return None
-    version, rest = m.group(2), m.group(3).strip(" -").casefold()
-    try:
-        v = float(version) if version and "." in version or (version and len(version) == 1) else 0.0
-    except ValueError:
-        v = 0.0
-    if version and v == 0.0:          # "Alibaba PuHuiTi 55 Regular": a weight, not a version
-        rest = (version + " " + rest).strip()
-    if not rest:
-        kind = 0                      # the whole family; Qt picks the weight
-    elif "55" in rest or "regular" in rest:
-        kind = 1                      # the regular weight of a split family
-    elif not any(w in rest for w in _WEIGHT_WORDS) and not rest[:1].isdigit():
-        kind = 2
-    else:
-        kind = 3                      # a single non-regular weight: last resort
-    return (kind, -v, name)
-
-
+# Chinese uses one of two fonts, chosen under 设置 › 中文字体.  Both are SIL
+# OFL and ship in the AppImage and the Flatpak; run from a checkout they are
+# used when installed.  The first name in each list is the bundled family;
+# the others are the same design installed under another name.
+CHINESE_FONTS = {
+    "wenkai": ("霞鹜文楷", ("LXGW WenKai", "LXGW WenKai Screen", "LXGW WenKai GB", "LXGW WenKai Lite")),
+    "sourcehan": ("思源黑体", ("Source Han Sans CN", "Source Han Sans SC", "Source Han Sans",
+                             "Noto Sans CJK SC")),
+}
+DEFAULT_CHINESE = "wenkai"
+# Qt caches the engine that falls back from JetBrains Mono to the Chinese
+# font by the first family alone, so after a switch it would keep drawing
+# the old Chinese font.  A different (otherwise harmless) style strategy per
+# choice gives each its own cache entry.
+_STRATEGY = {"wenkai": QFont.StyleStrategy.PreferDefault,
+             "sourcehan": QFont.StyleStrategy.PreferQuality}
 LATIN_FAMILIES = ("JetBrains Mono", "JetBrains Mono NL")
 
 
-def font_families(system_family: str, installed) -> list[str]:
-    """JetBrains Mono for letters and digits, then the best installed Alibaba
-    PuHuiTi for Chinese, then the system font for anything both lack.  Qt
-    falls back glyph by glyph along this list, and JetBrains Mono has no
-    Chinese characters, so Chinese text comes from PuHuiTi."""
-    installed = list(installed)
+def font_families(system_family: str, installed, chinese: str = DEFAULT_CHINESE) -> list[str]:
+    """JetBrains Mono for letters and digits, then the chosen Chinese font,
+    then the system font for anything both lack.  Qt falls back glyph by
+    glyph along this list, and JetBrains Mono has no Chinese characters, so
+    Chinese text comes from the Chinese font."""
     have = {f.casefold(): f for f in installed}
     chosen = []
     for f in LATIN_FAMILIES:
         if f.casefold() in have:
             chosen.append(have[f.casefold()])
             break
-    ranked = sorted(r for r in (_puhui_rank(f) for f in installed) if r and r[0] < 3)
-    if ranked:
-        chosen.append(ranked[0][2])
+    _label, names = CHINESE_FONTS.get(chinese, CHINESE_FONTS[DEFAULT_CHINESE])
+    for f in names:
+        if f.casefold() in have:
+            chosen.append(have[f.casefold()])
+            break
     return chosen + [f for f in [system_family] if f and f not in chosen]
 
 
@@ -169,40 +154,52 @@ def load_bundled_fonts() -> list[str]:
     return added
 
 
-def ui_font(base: QFont) -> QFont:
-    """``base`` (the system UI font) with JetBrains Mono and Alibaba PuHuiTi
-    in front when they are installed.  Size and weight stay as they were."""
-    families = font_families(base.family(), QFontDatabase.families())
+def ui_font(base: QFont, chinese: str = DEFAULT_CHINESE) -> QFont:
+    """``base`` (the system UI font) with JetBrains Mono and the chosen
+    Chinese font in front when they are installed.  Size and weight stay as
+    they were."""
+    families = font_families(base.family(), QFontDatabase.families(), chinese)
     f = QFont(base)
     if families and families[0] != base.family():
         f.setFamilies(families)
+    f.setStyleStrategy(_STRATEGY.get(chinese, QFont.StyleStrategy.PreferDefault))
     return f
-
-
-def using_puhuiti(font: QFont) -> bool:
-    return bool(font.families()) and _puhui_rank(font.families()[0]) is not None
 
 
 # ----------------------------------------------------------------- apply
 class Theme:
     """Applies tokens to the application and keeps following the system scheme."""
 
-    def __init__(self, app: QApplication):
+    def __init__(self, app: QApplication, chinese: str = DEFAULT_CHINESE):
         self.app = app
         load_bundled_fonts()
         self.accent = system_accent(app)
         if "Fusion" in QStyleFactory.keys():
             app.setStyle("Fusion")
-        base = ui_font(app.font())
-        if base.pointSizeF() < 10.5:
-            base.setPointSizeF(10.5)
-        app.setFont(base)
+        self.system_font = QFont(app.font())
+        self.chinese = ""
+        self.set_chinese(chinese)
         self.t = tokens(system_is_dark(app), self.accent)
         self.apply()
         try:
             app.styleHints().colorSchemeChanged.connect(self._on_scheme)
         except AttributeError:
             pass
+
+    def set_chinese(self, chinese: str) -> None:
+        """Use another Chinese font (a key of CHINESE_FONTS) from now on.
+        Widgets follow at once; drawn pixmaps are redrawn by their owners."""
+        if chinese not in CHINESE_FONTS:
+            chinese = DEFAULT_CHINESE
+        if chinese == self.chinese:
+            return
+        self.chinese = chinese
+        base = ui_font(self.system_font, chinese)
+        if base.pointSizeF() < 10.5:
+            base.setPointSizeF(10.5)
+        self.app.setFont(base)
+        if hasattr(self, "t"):
+            self.apply()
 
     def _on_scheme(self, *_a) -> None:
         dark = system_is_dark(self.app)
@@ -225,8 +222,18 @@ def current() -> Tokens:
     return tokens(system_is_dark(app) if app else False)
 
 
-def install(app: QApplication) -> Theme:
-    th = Theme(app)
+def set_chinese_font(chinese: str) -> None:
+    """Switch the Chinese font of the running app (设置 › 中文字体)."""
+    app = QApplication.instance()
+    th = getattr(app, "_forest_theme", None) if app else None
+    if th is not None:
+        th.set_chinese(chinese)
+    elif app is not None:
+        app.setFont(ui_font(app.font(), chinese))
+
+
+def install(app: QApplication, chinese: str = DEFAULT_CHINESE) -> Theme:
+    th = Theme(app, chinese)
     app._forest_theme = th
     return th
 
@@ -490,7 +497,9 @@ def paint_avatar(p: QPainter, rect: QRectF, name: str, key: str) -> None:
     f = QFont(p.font())
     text = initials(name)
     f.setPixelSize(max(9, int(rect.height() * (0.42 if len(text) == 1 else 0.36))))
-    f.setWeight(QFont.Weight.Bold)
+    # Medium, not Bold: a bold CJK character fills the small circle and
+    # looks heavy, while Medium stays clear in white on the gradient.
+    f.setWeight(QFont.Weight.Medium)
     p.setFont(f)
     p.setPen(QColor("#ffffff"))
     p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)

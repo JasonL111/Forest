@@ -36,8 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     from . import flatpak
     # Inside Flatpak the desktop file (and the Wayland app id) is the app id.
     app.setDesktopFileName(flatpak.app_id() or "forest")
-    theme.install(app)
     s = settings_mod.load()
+    theme.install(app, s.chinese_font)
     pinned = fixed_today()
     win = MainWindow(s, today=(lambda: pinned) if pinned else dt.date.today)
     if not all(hardening.values()):

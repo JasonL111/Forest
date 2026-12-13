@@ -16,6 +16,7 @@ from .bundle import BUILTIN
 from .vault.library import atomic_replace
 
 MAX_RECENT = 8
+CHINESE_FONTS = ("wenkai", "sourcehan")      # the keys of gui.theme.CHINESE_FONTS
 FILE_NAME = "settings.json"
 
 
@@ -33,6 +34,8 @@ class Settings:
     server_path: str = "builtin"     # the bundle's own llama-server (outside a bundle: /usr/bin/llama-server), or a path
     # assistant (stage 5): the language drafts are written in
     draft_language: str = "English"
+    # 设置 › 中文字体: "wenkai" (霞鹜文楷) or "sourcehan" (思源黑体)
+    chinese_font: str = "wenkai"
 
     def remember_library(self, path: str | os.PathLike) -> None:
         p = str(Path(path).expanduser().resolve())
@@ -86,6 +89,8 @@ def load(path: Path | None = None) -> Settings:
     lang = raw.get("draft_language")
     if isinstance(lang, str) and clean_language(lang):
         s.draft_language = clean_language(lang)
+    if raw.get("chinese_font") in CHINESE_FONTS:
+        s.chinese_font = raw["chinese_font"]
     return s
 
 

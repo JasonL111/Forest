@@ -3,7 +3,8 @@
 Runs inside the "assemble" stage of packaging/Dockerfile, with the official
 python:3.13 image's /usr/local Python, which becomes the bundled one.  Inputs:
 the forest sources (--work), llama-server, bwrap, fonts and the AppImage
-runtime from the earlier stages (--parts), and the checked wheels (--wheels).
+runtime from the earlier stages (--parts), and the checked wheels (--wheels)
+and Chinese fonts (--fonts).
 Output in --out:
 
     forest-<version>-x86_64.AppImage         runtime + squashfs image
@@ -21,7 +22,7 @@ Layout inside the image (the AppDir; mounted read-only while forest runs):
     python/               CPython 3.13 with PySide6, PyYAML, cryptography
     llama/                llama-server (Vulkan) and its ggml libraries
     libexec/bwrap         bubblewrap, used only when the system has none
-    fonts/                JetBrains Mono (SIL OFL)
+    fonts/                JetBrains Mono, LXGW WenKai, Source Han Sans CN (SIL OFL)
     licenses/             licences of everything above
     BUNDLE.json           what went in
     MANIFEST.sha256       SHA-256 of every file, for `sha256sum -c`
@@ -189,6 +190,24 @@ def copy_app(stage: Path, work: Path, site: Path) -> None:
     (site / "forest.pth").write_text("../../../../src\n")
 
 
+# Chinese fonts: the files build.sh checked (packaging/sources.txt), and the
+# weights forest uses from Source Han Sans' archive.
+WENKAI = ("LXGWWenKai-Regular.ttf", "LXGWWenKai-Medium.ttf")
+SOURCE_HAN = ("SourceHanSansCN-Regular.otf", "SourceHanSansCN-Medium.otf", "SourceHanSansCN-Bold.otf")
+
+
+def copy_chinese_fonts(stage: Path, fonts: Path) -> None:
+    import zipfile
+    out, lic = stage / "fonts", stage / "licenses"
+    for name in WENKAI:
+        shutil.copy2(fonts / name, out / name)
+    shutil.copy2(fonts / "LXGWWenKai-OFL.txt", lic / "LXGWWenKai.txt")
+    with zipfile.ZipFile(fonts / "19_SourceHanSansCN.zip") as z:
+        for name in SOURCE_HAN:
+            (out / name).write_bytes(z.read(f"SubsetOTF/CN/{name}"))
+        (lic / "SourceHanSans.txt").write_bytes(z.read("LICENSE.txt"))
+
+
 def check_version(stage: Path, version: str) -> None:
     """The file name, BUNDLE.json and forest.__version__ all name one version."""
     stamped = stage / "src" / "forest" / "_version.py"
@@ -301,6 +320,7 @@ def main() -> None:
     ap.add_argument("--work", type=Path, required=True)
     ap.add_argument("--parts", type=Path, required=True)
     ap.add_argument("--wheels", type=Path, required=True)
+    ap.add_argument("--fonts", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH") or time.time())
@@ -316,6 +336,7 @@ def main() -> None:
     copy_app(stage, a.work, site)
     check_version(stage, a.version)
     copy_parts(stage, a.parts)
+    copy_chinese_fonts(stage, a.fonts)
     # forest itself: AGPL-3.0-or-later
     shutil.copy2(a.work / "LICENSE", stage / "licenses" / "forest.txt")
     collect_licenses(stage, site)

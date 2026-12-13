@@ -86,11 +86,9 @@ modules:
         url: https://files.pythonhosted.org/packages/6c/50/e3eba8a25c3927659da15d80bdc3f5ce8692f4f7cda16eeabde5185e1164/llama_cpp_python-0.3.38.tar.gz
         sha256: 0570c9736b5e2a239b651da18687238eeba7fc2369dcdfd8cbb009dc1321e23f
 
-  # JetBrains Mono (SIL Open Font License 1.1) for letters and digits.
-  # Alibaba PuHuiTi is not bundled: its terms do not allow redistributing the
-  # font files.  If it is installed on the computer (/usr/share/fonts,
-  # /usr/local/share/fonts or ~/.local/share/fonts), Flatpak shows it to the
-  # app under /run/host and forest uses it; otherwise the system font is used.
+  # JetBrains Mono for letters and digits; LXGW WenKai (霞鹜文楷, the
+  # default) and Source Han Sans CN (思源黑体, 设置 › 中文字体) for Chinese.
+  # All three are under the SIL Open Font License 1.1.
   - name: jetbrains-mono
     buildsystem: simple
     build-commands:
@@ -102,6 +100,35 @@ modules:
       - type: archive
         url: https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip
         sha256: 6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf
+        strip-components: 0
+
+  - name: lxgw-wenkai
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 -t ${FLATPAK_DEST}/share/fonts/lxgw-wenkai LXGWWenKai-Regular.ttf LXGWWenKai-Medium.ttf
+      - install -Dm644 OFL.txt ${FLATPAK_DEST}/share/licenses/io.github.jasonl111.Forest/LXGWWenKai-OFL.txt
+    sources:
+      - type: file
+        url: https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Regular.ttf
+        sha256: 2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b
+      - type: file
+        url: https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Medium.ttf
+        sha256: f4b8a34d1f838fe411540cb7c97b1c384ac9738a876c4104500bc42508b2312a
+      - type: file
+        url: https://raw.githubusercontent.com/lxgw/LxgwWenKai/v1.530/OFL.txt
+        sha256: 1a25e35da1031c6c3436fde545bb9cb5aca954e9873afe510c834b8b79bd21a0
+
+  # The official Simplified Chinese subset; only the weights forest uses.
+  - name: source-han-sans
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 -t ${FLATPAK_DEST}/share/fonts/source-han-sans SubsetOTF/CN/SourceHanSansCN-Regular.otf
+        SubsetOTF/CN/SourceHanSansCN-Medium.otf SubsetOTF/CN/SourceHanSansCN-Bold.otf
+      - install -Dm644 LICENSE.txt ${FLATPAK_DEST}/share/licenses/io.github.jasonl111.Forest/SourceHanSans-LICENSE.txt
+    sources:
+      - type: archive
+        url: https://github.com/adobe-fonts/source-han-sans/releases/download/2.005R/19_SourceHanSansCN.zip
+        sha256: 3a769d1b082ebd813cdb4c06ea57d29b340bce548edcc8e61976b78ca28e6236
         strip-components: 0
 
   - name: forest

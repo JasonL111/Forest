@@ -183,10 +183,13 @@ PYTHONPATH=src python3 -B -m forest.vault.check ~/你的库目录
 
 ## 字体
 
-界面的字母和数字使用 JetBrains Mono，中文使用阿里巴巴普惠体，缺字时回退到系统字体。哪个没装就跳过哪个。AppImage 和 Flatpak 自带 JetBrains Mono；普惠体的授权不允许再分发，需要自己安装。
+界面的字母和数字使用 JetBrains Mono，中文默认使用霞鹜文楷，缺字时回退到系统字体。「设置 › 中文字体」可以在霞鹜文楷和思源黑体之间切换，立即生效，下次打开时沿用。AppImage 和 Flatpak 自带这三款字体（都是 SIL OFL 授权），不需要另外安装。
+
+从源码运行时用系统里装的字体，哪个没装就跳过哪个：
 
 - JetBrains Mono：`sudo zypper install jetbrains-mono-fonts`
-- 阿里巴巴普惠体：从阿里巴巴字体官网下载（3.0 或更早版本），把 `.ttf` 或 `.otf` 复制到 `~/.local/share/fonts/alibaba-puhuiti/`，然后运行 `fc-cache -f ~/.local/share/fonts`，重新打开 forest 生效。
+- 霞鹜文楷：从 [LxgwWenKai 的发布页](https://github.com/lxgw/LxgwWenKai/releases) 下载 `.ttf`，复制到 `~/.local/share/fonts/`，然后运行 `fc-cache -f ~/.local/share/fonts`
+- 思源黑体：从 [source-han-sans 的发布页](https://github.com/adobe-fonts/source-han-sans/releases) 下载，或者装发行版里的 Noto Sans CJK SC（同一套字形）
 
 ## 添加到应用菜单
 
@@ -204,7 +207,7 @@ PYTHONPATH=src python3 -B -m forest.vault.check ~/你的库目录
 - 运行时文件：`$XDG_RUNTIME_DIR/forest`
 - 菜单项和图标（仅在确认是 forest 安装的时候）
 
-**笔记库和程序本身不会被删除**。AppImage 版退出后自行删除 AppImage 文件；源码版自行删除仓库目录和 zypper 安装的软件包；Flatpak 版用软件中心或 `flatpak uninstall --delete-data io.github.jasonl111.Forest` 卸载。自己安装的普惠体也不会被删除。
+**笔记库和程序本身不会被删除**。AppImage 版退出后自行删除 AppImage 文件；源码版自行删除仓库目录和 zypper 安装的软件包；Flatpak 版用软件中心或 `flatpak uninstall --delete-data io.github.jasonl111.Forest` 卸载。自己安装的字体也不会被删除。
 
 包含笔记、备份或无法完整检查的目录会被跳过；碰到链接只删除链接本身。删除完成后 forest 退出。
 

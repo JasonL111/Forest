@@ -459,6 +459,10 @@ class PersonEditor(QWidget):
             return b.current().strip()
         return self.person.field(key).strip() if self.person else ""
 
+    def refresh_header(self) -> None:
+        """Redraw the header (after the Chinese font changed)."""
+        self._update_header()
+
     def _update_header(self) -> None:
         p = self.person
         if p is None:
