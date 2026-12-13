@@ -22,6 +22,7 @@ import sys
 from .. import flatpak, paths
 from . import argv as argvmod
 from . import flatpak_sandbox as fs
+from . import landlock
 
 
 def _run(argv: list[str]) -> tuple[int, str]:
@@ -52,14 +53,16 @@ def main() -> int:
 
         code, out = _run(base)
         why = fs.guard_failure(out)
-        if why or code != 0:
+        status = next((line for line in out.splitlines() if line.startswith(landlock.STATUS)), "")
+        if why or code != 0 or not status:
             ok = False
-            print(f"✗ 正常的隔离环境没通过：{why or f'退出码 {code}'}")
+            print(f"✗ 正常的隔离环境没通过：{why or f'退出码 {code}，请核对 Landlock 状态'}")
             print("\n".join("    " + ln for ln in out.splitlines()[-15:]))
         else:
             from .server import parse_devices
             devs = parse_devices(out)
             print(f"✓ 正常的隔离环境通过检查，里面的 llama-server 看到的设备：{', '.join(devs) or '无'}")
+            print(f"  {status}")
 
         changed = base.copy()
         changed[changed.index("--sha256") + 1] = "0" * 64

@@ -16,8 +16,8 @@
     <linearGradient id="center" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#579067"/><stop offset="1" stop-color="#245e40"/></linearGradient>
   </defs>
   <g>
-    <circle cx="155" cy="155" r="153" fill="url(#tile)"/>
-    <circle cx="155" cy="155" r="153" fill="url(#halo)"/>
+    <circle cx="155" cy="155" r="140" fill="url(#tile)"/>
+    <circle cx="155" cy="155" r="138" fill="url(#halo)"/>
     <g stroke-linejoin="round">
       <path d="M154 153 62 100 Q51 94 66 85 L133 46 Q154 34 154 60Z" fill="url(#nw)"/>
       <path d="M154 153 V61 Q154 40 171 46 L244 88 Q261 98 247 106Z" fill="url(#ne)"/>
@@ -30,5 +30,4 @@
       <path d="M154 153 173 145 Q177 160 154 175Z" fill="#19563b" opacity=".22"/>
     </g>
   </g>
-  <circle cx="155" cy="155" r="152.5" fill="none" stroke="#fff" stroke-opacity=".4"/>
 </svg>

@@ -6,14 +6,16 @@ read-only in-memory file.  It never sees the home directory, the notes, or
 the network.  Paths inside the sandbox are fixed.
 
 The all-in-one bundle's llama-server lives in ~/.local/opt/forest/llama,
-outside /usr.  That one folder (the program and its ggml libraries, nothing
-else) is bound read-only at /opt/llama, so the home directory stays hidden.
+outside /usr. The server and its ggml libraries are bound read-only at
+/opt/llama. The Landlock helper is mounted read-only, and uses either the
+system interpreter or the bundled Python tree, never the home directory.
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
 MODEL_IN = "/models/model.gguf"
@@ -21,6 +23,8 @@ SOCKET_DIR_IN = "/run/app"
 SOCKET_IN = f"{SOCKET_DIR_IN}/llama.sock"
 KEY_IN = "/run/secrets/api-key"
 SERVER_ROOT_IN = "/opt/llama"
+LANDLOCK_HELPER_IN = "/opt/forest-landlock.py"
+LANDLOCK_PYTHON_IN = "/opt/forest-python"
 
 
 class SandboxError(RuntimeError):
@@ -64,7 +68,7 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
                inner_args: list[str], *, gpu: bool = True,
                policy_fd: int | None = None, digest: str | None = None,
                extra_ro: tuple[Path, ...] = (), server_root: Path | None = None) -> list[str]:
-    """Full argv: bwrap options, then ``--``, the server and its arguments.
+    """Full argv: bwrap options, the Landlock helper, then the server.
 
     ``server`` must be under /usr (it is reached through the read-only /usr
     bind), or inside ``server_root``, which is bound read-only at /opt/llama
@@ -115,6 +119,18 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
     a += ["--bind", str(socket_dir), SOCKET_DIR_IN]
     if key_fd is not None:
         a += ["--perms", "0400", "--ro-bind-data", str(key_fd), KEY_IN]
+    from .. import bundle
+    if bundle.active():
+        python_root = bundle.ROOT / "python"
+        python = f"{LANDLOCK_PYTHON_IN}/bin/{Path(sys.executable).name}"
+        a += ["--ro-bind", str(python_root), LANDLOCK_PYTHON_IN]
+    else:
+        # /usr is already mounted. The base interpreter handles venvs
+        # without exposing the venv or its parent to the model.
+        base = Path(getattr(sys, "_base_executable", sys.executable)).resolve()
+        python = str(base) if base.is_relative_to("/usr") else "/usr/bin/python3"
+    helper = Path(__file__).resolve().with_name("landlock.py")
+    a += ["--ro-bind", str(helper), LANDLOCK_HELPER_IN]
     a += ["--chdir", "/tmp", "--"]
     if digest is not None:
         # Ubuntu 24.04 bwrap has no --ro-bind-fd. Recheck the exact mounted
@@ -122,5 +138,7 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
         check = ('test -f "$1" && sum=$(/usr/bin/sha256sum -- "$1") && '
                  'test "${sum%% *}" = "$2" || exit 121; shift 2; exec "$@"')
         a += ["/usr/bin/sh", "-c", check, "forest-verify", MODEL_IN, digest]
-    a += [str(inner_server), *inner_args]
+    a += [python, "-I", "-B", "-S", LANDLOCK_HELPER_IN,
+          MODEL_IN, SOCKET_DIR_IN, KEY_IN if key_fd is not None else "",
+          *map(str, extra_ro), "--", str(inner_server), *inner_args]
     return a

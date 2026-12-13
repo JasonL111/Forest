@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
 
 ROOT = Path(__file__).resolve().parents[3]       # src/forest/gui/app_icon.py -> checkout / bundle
@@ -38,9 +38,16 @@ def app_icon(theme_name: str = "forest", root: Path = ROOT) -> QIcon:
     svg = QIcon(str(path))
     icon = QIcon()
     for s in SIZES:
-        pm = svg.pixmap(QSize(s, s), 1.0)
-        if pm.isNull() or pm.width() != s:       # no SVG plugin: let Qt do what it can
-            return svg
+        # The compositor consumes these bitmaps directly. Downsample a
+        # higher-resolution render for clean alpha coverage on the tiny
+        # title-bar circle, without softening the large launcher icon.
+        render_size = s * 4 if s <= 32 else s
+        pm = svg.pixmap(QSize(render_size, render_size), 1.0)
+        if pm.isNull() or pm.size() != QSize(render_size, render_size):
+            return svg                         # no SVG plugin: let Qt do what it can
+        if render_size != s:
+            pm = pm.scaled(s, s, Qt.AspectRatioMode.IgnoreAspectRatio,
+                           Qt.TransformationMode.SmoothTransformation)
         pm.setDevicePixelRatio(1.0)
         icon.addPixmap(pm)
     return icon

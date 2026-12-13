@@ -36,6 +36,12 @@ llama-server 以子进程方式运行在沙箱里，和 forest 之间只通过 0
 
 bubblewrap 不能在 Flatpak 里再套一层，所以使用 Flatpak 的子沙箱（`flatpak-spawn --sandbox`）：没有网络，只能看到只读的模型文件和可写的 socket 目录，只有显卡，没有窗口、声音和 D-Bus。llama-server 启动前，子沙箱里的检查程序会逐项确认这些限制，任何一项不符合就退出。详见 [Flatpak 说明](../flatpak/README.md#模型的隔离环境是怎么建的)。
 
+### Landlock 附加文件隔离
+
+在 Linux x86_64 和 arm64 上，两个启动路径都在原有沙箱建立后、执行 llama-server 前尝试启用 [Landlock](https://docs.kernel.org/userspace-api/landlock.html)。规则只允许读取程序运行库、选中的模型、密钥文件及必要的系统和显卡信息。应用的通信目录只允许列目录、创建 Unix socket 和移除目录项，不能新建或写入普通文件。对其他普通文件的读、写、执行按默认拒绝处理；ABI 2 起限制跨目录移动，ABI 3 起限制截断。驱动所需的设备操作、已有的文件描述符、无法由该规则控制的元数据操作，以及网络，不由这层负责。不会替换 bwrap、系统调用过滤器或 Flatpak 的子沙箱验证。
+
+内核未启用 Landlock、架构不支持，或外层沙箱拦截了 ABI 探测时，只保留原有沙箱。探测成功但规则安装失败时，不启动模型。启动诊断中的 `forest-landlock: active (ABI …)` 表示附加层已生效；`unavailable; primary sandbox retained` 表示仅使用原有沙箱。不会更改全系统配置。
+
 ### llama-server 参数
 
 - 参数由一个函数生成，再按白名单逐项检查；`--sleep-idle-seconds`、`--slot-save-path`、RPC、`-hf` 系列、`--port` 等都生成不出来。

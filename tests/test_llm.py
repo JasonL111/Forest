@@ -128,7 +128,9 @@ def test_bwrap_argv_contents(tmp_path):
         "--perms", "0400", "--ro-bind-data", "7", sandbox.KEY_IN]
     assert not {"/dev/dri", "/sys/devices", "/sys/class", "/sys/bus", "/sys/dev"}.intersection(a)
     sep = a.index("--")
-    assert a[sep + 1] == "/usr/bin/llama-server" and a[sep + 2:] == A.build(cfg())
+    assert a[sep + 2:sep + 6] == ["-I", "-B", "-S", sandbox.LANDLOCK_HELPER_IN]
+    cmd = a.index("--", sep + 1)
+    assert a[cmd + 1] == "/usr/bin/llama-server" and a[cmd + 2:] == A.build(cfg())
     home = str(Path.home())
     bound = [a[i + 1] for i, x in enumerate(a[:sep]) if x in ("--bind", "--ro-bind", "--dev-bind",
                                                                "--ro-bind-try", "--dev-bind-try")]
@@ -588,6 +590,7 @@ def test_sandbox_blocks_network_and_notes(tmp_path, lib_dir):
         r = subprocess.run(a, capture_output=True, env={}, pass_fds=(rfd, sec), timeout=30)
     os.close(rfd)
     assert r.returncode == 0, r.stderr.decode()
+    assert b"forest-landlock: " in r.stderr
     out = json.loads(r.stdout)
     assert out["filtered"]
     assert out["net"] == "blocked" and out["ifaces"] in ([], ["lo"])

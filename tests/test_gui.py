@@ -727,7 +727,7 @@ BUNDLED = ["Noto Sans", "JetBrains Mono", "LXGW WenKai", "Source Han Sans CN"]
 @pytest.mark.parametrize("installed, chinese, expected", [
     (BUNDLED, "wenkai", ["JetBrains Mono", "LXGW WenKai", "Noto Sans"]),
     (BUNDLED, "sourcehan", ["JetBrains Mono", "Source Han Sans CN", "Noto Sans"]),
-    (BUNDLED, "nonsense", ["JetBrains Mono", "LXGW WenKai", "Noto Sans"]),          # unknown: the default
+    (BUNDLED, "nonsense", ["JetBrains Mono", "Source Han Sans CN", "Noto Sans"]),          # unknown: the default
     (["Noto Sans CJK SC", "JetBrains Mono NL"], "sourcehan", ["JetBrains Mono NL", "Noto Sans CJK SC", "Noto Sans"]),
     (["lxgw wenkai screen"], "wenkai", ["lxgw wenkai screen", "Noto Sans"]),
     (["Source Han Sans CN"], "wenkai", ["Noto Sans"]),        # the chosen font is missing: no stand-in
@@ -760,14 +760,14 @@ def test_avatar_letter_is_not_bold(app):
 def test_chinese_font_setting(win, tmp_path):
     from forest import settings as settings_mod
     from forest.gui import theme
-    assert win.settings.chinese_font == "wenkai"
-    assert win.font_actions["wenkai"].isChecked()
-    win.font_actions["sourcehan"].trigger()
     assert win.settings.chinese_font == "sourcehan"
-    assert win.font_actions["sourcehan"].isChecked() and not win.font_actions["wenkai"].isChecked()
-    assert settings_mod.load(tmp_path / "cfg" / "settings.json").chinese_font == "sourcehan"
+    assert win.font_actions["sourcehan"].isChecked()
     win.font_actions["wenkai"].trigger()
+    assert win.settings.chinese_font == "wenkai"
+    assert win.font_actions["wenkai"].isChecked() and not win.font_actions["sourcehan"].isChecked()
     assert settings_mod.load(tmp_path / "cfg" / "settings.json").chinese_font == "wenkai"
+    win.font_actions["sourcehan"].trigger()
+    assert settings_mod.load(tmp_path / "cfg" / "settings.json").chinese_font == "sourcehan"
     assert set(theme.CHINESE_FONTS) == set(settings_mod.CHINESE_FONTS)
 
 
@@ -775,20 +775,47 @@ def test_chinese_font_setting_is_checked_on_load(tmp_path):
     import json
     from forest import settings as settings_mod
     p = tmp_path / "settings.json"
-    p.write_text(json.dumps({"chinese_font": "sourcehan"}))
     assert settings_mod.load(p).chinese_font == "sourcehan"
-    p.write_text(json.dumps({"chinese_font": "Comic Sans"}))
+    p.write_text(json.dumps({"chinese_font": "wenkai"}))
     assert settings_mod.load(p).chinese_font == "wenkai"
+    p.write_text(json.dumps({"chinese_font": "Comic Sans"}))
+    assert settings_mod.load(p).chinese_font == "sourcehan"
 
 
-def test_ui_font_keeps_size_and_weight(app):
+@pytest.mark.parametrize(("key", "size"), [("sourcehan", 11), ("wenkai", 12)])
+def test_ui_font_keeps_weight_and_sizes_to_choice(app, key, size):
     from PySide6.QtGui import QFont
     from forest.gui.theme import ui_font
     base = QFont("Sans Serif", 11)
     base.setWeight(QFont.Weight.Medium)
-    f = ui_font(base)
-    assert f.pointSizeF() == 11 and f.weight() == QFont.Weight.Medium
+    f = ui_font(base, key)
+    assert f.pointSizeF() == size and f.weight() == QFont.Weight.Medium
     assert f.families()[-1] == base.family() or f.family() == base.family()
+
+
+def test_chinese_font_applies_to_fixed_text_sizes(app):
+    from PySide6.QtGui import QFont
+    from forest.gui import theme
+
+    original_font = app.font()
+    original_sheet = app.styleSheet()
+    try:
+        app.setFont(QFont(original_font.family(), 9))
+        th = theme.Theme(app)
+        label = QtWidgets.QLabel("最近联系")
+        label.setObjectName("Display")
+        label.ensurePolished()
+        assert app.font().pointSizeF() == 10.5
+        assert label.font().pixelSize() == 26
+        th.set_chinese("wenkai")
+        assert app.font().pointSizeF() == 11.5
+        assert label.font().pixelSize() == 27
+        th.set_chinese("sourcehan")
+        assert app.font().pointSizeF() == 10.5
+        assert label.font().pixelSize() == 26
+    finally:
+        app.setStyleSheet(original_sheet)
+        app.setFont(original_font)
 
 
 # ------------------------------------------------------------ local model

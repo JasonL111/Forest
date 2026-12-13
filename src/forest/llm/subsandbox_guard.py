@@ -31,6 +31,7 @@ import configparser
 import hashlib
 import os
 import resource
+import runpy
 import sys
 
 MARKER = "forest-subsandbox:"
@@ -220,6 +221,13 @@ def main(argv: list[str]) -> int:
         opts = parse(argv)
         run_checks(opts)
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        # -I does not add the script directory to sys.path. Load the
+        # standalone helper from this app's immutable, read-only bundle.
+        helper = runpy.run_path(os.path.join(os.path.dirname(__file__), "landlock.py"))
+        try:
+            helper["install"](opts["ro"][0], opts["rw"][0], flatpak=True)
+        except OSError as e:
+            raise Refused(f"Landlock 附加隔离失败（errno {e.errno}）") from None
     except Refused as e:
         print(f"{MARKER} {e}", flush=True)
         return FAIL_EXIT
