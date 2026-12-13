@@ -36,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     from . import flatpak
     # Inside Flatpak the desktop file (and the Wayland app id) is the app id.
     app.setDesktopFileName(flatpak.app_id() or "forest")
+    from .gui.app_icon import app_icon
+    app.setWindowIcon(app_icon(flatpak.app_id() or "forest"))
     theme.install(app)
     s = settings_mod.load()
     pinned = fixed_today()

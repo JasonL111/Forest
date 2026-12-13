@@ -30,6 +30,7 @@ or sits inside, a protected folder is listed but not removed.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import stat
@@ -123,12 +124,20 @@ def _ours_desktop(p: Path) -> bool:
     return any(line.startswith("Exec=") and line.split()[0].endswith("/bin/forest") for line in lines)
 
 
+# SHA-256 of the icons earlier versions put in the menu, so that their
+# menu icon still counts as forest's after the icon changed.
+EARLIER_ICONS = {
+    "e0224274ab9a1e58d98fcac3750bc761104b8fba56d4a9e2c8da6bc2b2313334",   # 0.1: two triangles
+}
+
+
 def _ours_icon(p: Path) -> bool:
     try:
         mine = (REPO / "data" / "forest.svg").read_bytes()
-        return p.read_bytes() == mine
+        theirs = p.read_bytes()
     except OSError:
         return False
+    return theirs == mine or hashlib.sha256(theirs).hexdigest() in EARLIER_ICONS
 
 
 def _contains_notes(path: Path) -> bool:
