@@ -486,7 +486,7 @@ class PersonEditor(QWidget):
         return self.person.field(key).strip() if self.person else ""
 
     def refresh_avatar(self) -> None:
-        """Redraw the header avatar after its picture changed."""
+        """Redraw the header avatar after its picture or the Chinese font changed."""
         self._update_header()
 
     def _update_header(self) -> None:

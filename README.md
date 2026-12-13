@@ -27,7 +27,7 @@ chmod +x forest-<版本>-x86_64.AppImage
 ./forest-<版本>-x86_64.AppImage
 ```
 
-AppImage 自带 Python、Qt、llama-server（Vulkan）、bubblewrap 和 JetBrains Mono，不需要额外安装软件包。有 FUSE 3 时启动更快（Tumbleweed 默认已安装）。「设置 › 添加到应用菜单」可以把它加到系统菜单。
+AppImage 自带 Python、Qt、llama-server（Vulkan）、bubblewrap、JetBrains Mono、霞鹜文楷和思源黑体，不需要额外安装软件包。有 FUSE 3 时启动更快（Tumbleweed 默认已安装）。「设置 › 添加到应用菜单」可以把它加到系统菜单。
 
 ### Flatpak
 
@@ -52,9 +52,9 @@ bin/forest
 
 使用本地模型还需要 `bubblewrap` 和提供 llama-server 的 `llamacpp` 包。`scripts/install-desktop.sh` 可以添加菜单项。
 
-### 字体（可选）
+### 字体
 
-界面英文使用 JetBrains Mono，中文使用阿里巴巴普惠体，没有安装时使用系统字体。普惠体的授权不允许再分发，需要自行安装，见[使用说明](docs/USER-GUIDE.md#字体)。
+界面英文使用 JetBrains Mono，中文默认使用霞鹜文楷，「设置 › 中文字体」可以换成思源黑体。AppImage 和 Flatpak 都自带这三款字体，见[使用说明](docs/USER-GUIDE.md#字体)。
 
 ## 使用
 
@@ -156,6 +156,8 @@ forest 以 [GNU Affero 通用公共许可证 v3.0 或更高版本](LICENSE)（AG
 | llama.cpp | MIT |
 | bubblewrap | LGPL-2.0-or-later |
 | JetBrains Mono | OFL-1.1 |
+| 霞鹜文楷（LXGW WenKai） | OFL-1.1 |
+| 思源黑体（Source Han Sans） | OFL-1.1 |
 | PyYAML | MIT |
 | cryptography | Apache-2.0 或 BSD-3-Clause |
 | cffi | MIT |

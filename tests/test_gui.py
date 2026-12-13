@@ -626,7 +626,8 @@ def test_settings_store_only_paths(win, lib, tmp_path):
     path = tmp_path / "cfg" / "settings.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     assert set(data) == {"library", "recent_libraries", "stale_days", "due_days",
-                         "model", "backend", "ctx", "kv_q8", "server_path", "draft_language"}
+                         "model", "backend", "ctx", "kv_q8", "server_path", "draft_language",
+                         "chinese_font"}
     assert data["library"] == str(lib.resolve())
     text = path.read_text(encoding="utf-8")
     for word in ["Alex", "Morgan", "alex-morgan", "王晓", "OSU"]:
@@ -720,20 +721,64 @@ def test_contact_dialog_values(app):
     d.deleteLater()
 
 
-@pytest.mark.parametrize("installed, expected", [
-    (["Noto Sans", "JetBrains Mono", "Alibaba PuHuiTi 3.0"], ["JetBrains Mono", "Alibaba PuHuiTi 3.0", "Noto Sans"]),
-    (["Alibaba PuHuiTi", "Alibaba PuHuiTi 2.0", "Alibaba PuHuiTi 3.0"], ["Alibaba PuHuiTi 3.0", "Noto Sans"]),
-    (["Alibaba PuHuiTi 3.0 85 Bold", "Alibaba PuHuiTi 3.0 55 Regular", "Alibaba PuHuiTi 3.0 35 Thin"],
-     ["Alibaba PuHuiTi 3.0 55 Regular", "Noto Sans"]),
-    (["Alibaba-PuHuiTi", "JetBrains Mono NL"], ["JetBrains Mono NL", "Alibaba-PuHuiTi", "Noto Sans"]),
-    (["阿里巴巴普惠体 3.0"], ["阿里巴巴普惠体 3.0", "Noto Sans"]),
-    (["Alibaba PuHuiTi 3.0 115 Black"], ["Noto Sans"]),             # a lone heavy weight is not used
-    (["jetbrains mono"], ["jetbrains mono", "Noto Sans"]),
-    (["Noto Sans", "Inter", "HarmonyOS Sans SC"], ["Noto Sans"]),
+BUNDLED = ["Noto Sans", "JetBrains Mono", "LXGW WenKai", "Source Han Sans CN"]
+
+
+@pytest.mark.parametrize("installed, chinese, expected", [
+    (BUNDLED, "wenkai", ["JetBrains Mono", "LXGW WenKai", "Noto Sans"]),
+    (BUNDLED, "sourcehan", ["JetBrains Mono", "Source Han Sans CN", "Noto Sans"]),
+    (BUNDLED, "nonsense", ["JetBrains Mono", "LXGW WenKai", "Noto Sans"]),          # unknown: the default
+    (["Noto Sans CJK SC", "JetBrains Mono NL"], "sourcehan", ["JetBrains Mono NL", "Noto Sans CJK SC", "Noto Sans"]),
+    (["lxgw wenkai screen"], "wenkai", ["lxgw wenkai screen", "Noto Sans"]),
+    (["Source Han Sans CN"], "wenkai", ["Noto Sans"]),        # the chosen font is missing: no stand-in
+    (["Noto Sans", "Inter", "Alibaba PuHuiTi 3.0"], "wenkai", ["Noto Sans"]),
 ])
-def test_font_families(installed, expected):
+def test_font_families(installed, chinese, expected):
     from forest.gui.theme import font_families
-    assert font_families("Noto Sans", installed) == expected
+    assert font_families("Noto Sans", installed, chinese) == expected
+
+
+def test_avatar_letter_is_not_bold(app):
+    """The letter in a round avatar is Medium: Bold looked heavy (issue from JL)."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QFont, QPainter, QPixmap
+    from forest.gui import theme
+    used = []
+
+    class Spy(QPainter):
+        def drawText(self, *a):
+            used.append(self.font().weight())
+            return super().drawText(*a)
+
+    pm = QPixmap(68, 68)
+    p = Spy(pm)
+    theme.paint_avatar(p, QRectF(0, 0, 68, 68), "王晓", "wang-xiao")
+    p.end()
+    assert used == [QFont.Weight.Medium]
+
+
+def test_chinese_font_setting(win, tmp_path):
+    from forest import settings as settings_mod
+    from forest.gui import theme
+    assert win.settings.chinese_font == "wenkai"
+    assert win.font_actions["wenkai"].isChecked()
+    win.font_actions["sourcehan"].trigger()
+    assert win.settings.chinese_font == "sourcehan"
+    assert win.font_actions["sourcehan"].isChecked() and not win.font_actions["wenkai"].isChecked()
+    assert settings_mod.load(tmp_path / "cfg" / "settings.json").chinese_font == "sourcehan"
+    win.font_actions["wenkai"].trigger()
+    assert settings_mod.load(tmp_path / "cfg" / "settings.json").chinese_font == "wenkai"
+    assert set(theme.CHINESE_FONTS) == set(settings_mod.CHINESE_FONTS)
+
+
+def test_chinese_font_setting_is_checked_on_load(tmp_path):
+    import json
+    from forest import settings as settings_mod
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"chinese_font": "sourcehan"}))
+    assert settings_mod.load(p).chinese_font == "sourcehan"
+    p.write_text(json.dumps({"chinese_font": "Comic Sans"}))
+    assert settings_mod.load(p).chinese_font == "wenkai"
 
 
 def test_ui_font_keeps_size_and_weight(app):
@@ -803,7 +848,7 @@ def test_model_lives_in_settings_menu(win, app):
     menus = {a.text(): a.menu() for a in win.menuBar().actions()}
     assert list(menus) == ["库", "人物", "查看", "设置"]
     items = [a.text() for a in menus["设置"].actions() if not a.isSeparator()]
-    assert items == ["本地模型…", "提醒设置…", "添加到应用菜单", "卸载 forest…"]
+    assert items == ["本地模型…", "提醒设置…", "中文字体", "添加到应用菜单", "卸载 forest…"]
     assert not win.act_menu_entry.isVisible()       # only in the AppImage
     assert win.act_model.shortcut().toString() == "Ctrl+,"
     win.act_model.trigger()

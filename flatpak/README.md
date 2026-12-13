@@ -65,9 +65,8 @@ flatpak run io.github.jasonl111.Forest
 4. **隔离环境建不起来时**：比如门户服务没运行，状态是「没有启动：模型的隔离环境建不起来」，
    下面一行写原因。不会问要不要关掉沙箱运行，Flatpak 版没有这个选项。笔记照常能用。
 
-5. **字体**：英文和数字用随包的 JetBrains Mono。阿里巴巴普惠体不能随包分发；
-   装在 `~/.local/share/fonts`、`/usr/share/fonts` 或 `/usr/local/share/fonts` 里的话，
-   Flatpak 会把它给程序用（程序里看到的位置是 `/run/host/…`），没装就用系统字体。
+5. **字体**：英文和数字用随包的 JetBrains Mono，中文用随包的霞鹜文楷，
+   「设置 › 中文字体」可以换成同样随包的思源黑体，不依赖系统装了什么字体。
 
 ## 模型的隔离环境是怎么建的
 

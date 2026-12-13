@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QPointF, QRectF, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QCursor, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QColor, QCursor, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
@@ -364,6 +364,17 @@ class MainWindow(StorageActions, QMainWindow):
         self.act_reminder_settings = QAction("提醒设置…", self)
         self.act_reminder_settings.triggered.connect(self.action_reminder_settings)
         s.addAction(self.act_reminder_settings)
+        fonts = s.addMenu("中文字体")
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self.font_actions = {}
+        for key, (label, _names) in theme.CHINESE_FONTS.items():
+            a = QAction(label, self, checkable=True)
+            a.setChecked(key == self.settings.chinese_font)
+            a.triggered.connect(lambda _=False, key=key: self.action_chinese_font(key))
+            group.addAction(a)
+            fonts.addAction(a)
+            self.font_actions[key] = a
         # Only in the AppImage: an optional menu entry pointing at its file.
         self.act_menu_entry = QAction("添加到应用菜单", self)
         self.act_menu_entry.triggered.connect(self.action_add_to_menu)
@@ -906,6 +917,21 @@ class MainWindow(StorageActions, QMainWindow):
         self.settings.due_days, self.settings.stale_days = r
         self._save_settings()
         self.refresh_reminders()
+
+    def action_chinese_font(self, key: str) -> None:
+        """设置 › 中文字体: switch at once and remember it."""
+        if key not in theme.CHINESE_FONTS:
+            return
+        self.font_actions[key].setChecked(True)
+        if key == self.settings.chinese_font:
+            return
+        self.settings.chinese_font = key
+        self._save_settings()
+        theme.set_chinese_font(key)
+        # avatars drawn into pixmaps keep the old font until redrawn
+        self.editor.refresh_avatar()
+        self.refresh_reminders()
+        self.list.viewport().update()
 
     # ---------------------------------------------------------------- model
     def show_model(self) -> bool:

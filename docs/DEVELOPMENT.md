@@ -67,7 +67,7 @@ packaging/build.sh
 
 输出在 `dist/`：AppImage、它的 `.sha256`，以及记录各组件版本和来源的 `BUNDLE.json`。各组件的许可证文本放在 AppImage 内的 `licenses/` 目录。第一次构建要编译 llama.cpp，需要十几分钟；之后有缓存。
 
-AppImage 的组成：Python 3.13、PySide6/Qt 6、PyYAML、cryptography、llama-server（Vulkan）、bubblewrap 和 JetBrains Mono。有 FUSE 3（`fusermount3`）时直接挂载运行；没有时先解到 `$TMPDIR` 的临时目录，退出时删除，启动会慢几秒。
+AppImage 的组成：Python 3.13、PySide6/Qt 6、PyYAML、cryptography、llama-server（Vulkan）、bubblewrap、JetBrains Mono、霞鹜文楷（Regular、Medium）和思源黑体（简体中文子集的 Regular、Medium、Bold）。有 FUSE 3（`fusermount3`）时直接挂载运行；没有时先解到 `$TMPDIR` 的临时目录，退出时删除，启动会慢几秒。
 
 ### Flatpak
 

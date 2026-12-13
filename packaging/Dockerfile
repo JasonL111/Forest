@@ -2,7 +2,7 @@
 # which passes SOURCE_DATE_EPOCH and copies dist/ out of the last stage.
 #
 # Every download is pinned: the base images by digest, the Python wheels and
-# the llama.cpp source by SHA-256 (packaging/sources.txt; build.sh fetches
+# the llama.cpp source and the Chinese fonts by SHA-256 (packaging/sources.txt; build.sh fetches
 # them into packaging/cache before the build, so the stages below only need
 # the network for the distributions' own package archives).  Distribution packages (compilers, Vulkan
 # headers, bubblewrap, JetBrains Mono, libfuse 3, squashfuse) come from the base images' own signed
@@ -97,13 +97,15 @@ COPY --from=llama /out /parts
 COPY --from=runtime /out/runtime /out/pkg-versions-runtime.txt /parts/
 COPY --from=runtime /out/licenses /parts/runtime-licenses
 COPY packaging/assemble.py packaging/launcher.sh packaging/sources.txt /work/packaging/
-# the wheels build.sh downloaded and checked against packaging/sources.txt
+# the wheels and fonts build.sh downloaded and checked against packaging/sources.txt
 COPY packaging/cache/*.whl /wheels/
+COPY packaging/cache/LXGWWenKai-Regular.ttf packaging/cache/LXGWWenKai-Medium.ttf \
+     packaging/cache/LXGWWenKai-OFL.txt packaging/cache/19_SourceHanSansCN.zip /fonts/
 COPY src/ /work/src/
 COPY data/ /work/data/
 COPY LICENSE /work/LICENSE
 RUN /usr/local/bin/python3 -I -B /work/packaging/assemble.py --version "${FOREST_VERSION}" \
-        --work /work --parts /parts --wheels /wheels --out /dist
+        --work /work --parts /parts --wheels /wheels --fonts /fonts --out /dist
 
 FROM scratch AS dist
 COPY --from=assemble /dist /
