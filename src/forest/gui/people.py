@@ -16,6 +16,10 @@ AVATAR = 34
 
 
 class PersonDelegate(QStyledItemDelegate):
+    def __init__(self, parent=None, avatar=None):
+        super().__init__(parent)
+        self.avatar = avatar or (lambda stem: None)
+
     def sizeHint(self, option, index) -> QSize:
         return QSize(option.rect.width(), ROW_HEIGHT)
 
@@ -38,7 +42,7 @@ class PersonDelegate(QStyledItemDelegate):
         stem = index.data(STEM_ROLE) or ""
         detail = index.data(DETAIL_ROLE) or ""
         a = QRectF(r.left() + 8, r.center().y() - AVATAR / 2, AVATAR, AVATAR)
-        theme.paint_avatar(p, a, name, stem)
+        theme.paint_avatar(p, a, name, stem, self.avatar(stem))
 
         x = a.right() + 11
         w = r.right() - 10 - x
