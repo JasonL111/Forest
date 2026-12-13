@@ -13,11 +13,12 @@ import datetime as dt
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+    QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from ..vault.naming import is_valid_stem, suggest_stem
+from . import pickers
 from .editor import _Card
 from .widgets import DateEdit
 
@@ -346,7 +347,7 @@ class Prompter:
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def choose_library(self, parent, start: str) -> str | None:
-        path = QFileDialog.getExistingDirectory(parent, "选择库目录", start)
+        path = pickers.folder(parent, "选择库目录（里面有 people 文件夹的那个）", start)
         return path or None
 
     def info(self, parent, title: str, text: str) -> None:

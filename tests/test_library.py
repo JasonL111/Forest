@@ -271,3 +271,39 @@ def test_interrupted_save_is_not_silently_deleted(lib_dir):
     result = Library(lib_dir).scan()
     assert result.has_temporary_files and path.read_bytes() == b"unsaved"
     assert all(p.path != path for p in result.people)
+
+
+# ------------------------------------------------- choosing a library folder
+def test_choosing_the_people_folder_opens_its_library(lib_dir):
+    assert Library.for_choice(lib_dir / "people").root == Library(lib_dir).root
+    assert Library.for_choice(lib_dir).root == Library(lib_dir).root
+    assert Library.for_choice(str(lib_dir / "people") + "/").root == Library(lib_dir).root
+
+
+def test_a_symlinked_people_folder_is_still_refused(lib_dir):
+    elsewhere = lib_dir / "elsewhere"
+    (lib_dir / "people").rename(elsewhere)
+    (lib_dir / "people").symlink_to(elsewhere)
+    chosen = Library.for_choice(lib_dir / "people")
+    assert chosen.root == lib_dir.resolve()      # so the refusal can say the people link is why
+    assert not chosen.is_library()
+    assert not Library.for_choice(lib_dir).is_library()
+    assert not Library.for_choice(elsewhere).is_library()
+
+
+def test_a_library_named_people_is_opened_as_itself(tmp_path):
+    inner = tmp_path / "people"
+    (inner / "people").mkdir(parents=True)
+    assert Library.for_choice(inner).root == inner.resolve()
+
+
+def test_people_of_an_encrypted_library_is_not_redirected(tmp_path):
+    (tmp_path / "people").mkdir()
+    (tmp_path / "vault.meta").write_text("{}")
+    assert Library.for_choice(tmp_path / "people").root == (tmp_path / "people").resolve()
+
+
+def test_any_other_folder_is_taken_as_picked(tmp_path):
+    (tmp_path / "other").mkdir()
+    assert Library.for_choice(tmp_path / "other").root == (tmp_path / "other").resolve()
+    assert not Library.for_choice(tmp_path / "other").is_library()

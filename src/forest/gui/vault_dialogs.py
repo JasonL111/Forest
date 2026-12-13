@@ -15,12 +15,12 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QProgressBar, QPushButton, QWidget,
 )
 
 from .. import vaultcrypt as vc
-from . import theme
+from . import pickers, theme
 from .dialogs import ChoiceDialog, _FormDialog, _Shell, _label
 
 
@@ -135,8 +135,8 @@ class ExportDialog(_PassphraseDialog):
         self.pass1.setFocus()
 
     def _choose(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "保存加密文件", self.path.text() or str(Path.home()),
-                                              "forest 加密文件 (*.forest)")
+        path = pickers.save_file(self, "保存加密文件", self.path.text() or str(Path.home()),
+                                 "forest 加密文件 (*.forest)")
         if path:
             self.path.setText(str(vc.export_path(path)))
 
@@ -189,8 +189,8 @@ class ImportDialog(_PassphraseDialog):
         self._default_name = Path(default_dest).name if default_dest else "forest-restored"
 
     def _choose_source(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "选择加密文件", self.source.text() or str(Path.home()),
-                                              "forest 加密文件 (*.forest);;所有文件 (*)")
+        path = pickers.open_file(self, "选择加密文件", self.source.text() or str(Path.home()),
+                                 "forest 加密文件 (*.forest);;所有文件 (*)")
         if path:
             self.source.setText(path)
             self.passphrase.setFocus()
@@ -199,7 +199,7 @@ class ImportDialog(_PassphraseDialog):
         start = self.dest.text() or str(Path.home())
         while start and not Path(start).is_dir() and Path(start).parent != Path(start):
             start = str(Path(start).parent)
-        path = QFileDialog.getExistingDirectory(self, "选择放新库的位置", start)
+        path = pickers.folder(self, "选择放新库的位置", start)
         if not path:
             return
         chosen = Path(path)
