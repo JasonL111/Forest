@@ -82,15 +82,16 @@ AppImage 的组成：Python 3.13、PySide6/Qt 6、PyYAML、cryptography、llama-
 
 ## 发布
 
-1. 确认 `pyproject.toml` 的版本和 Flatpak metainfo 的 `<release>` 已更新。
-2. 从 main 推送与 `pyproject.toml` 一致的版本标签：
+版本号只写在 git 标签里，仓库里没有要手改的版本号。在 main 的最新提交上打标签并推送：
 
-   ```sh
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
+```sh
+git tag v1.2.0
+git push origin v1.2.0
+```
 
-`.github/workflows/release.yml` 先检查版本，再运行测试，并行构建两种包，核对哈希后创建 GitHub Release，包含 AppImage、Flatpak、各自的校验文件和 `BUNDLE.json`。带连字符的版本（如 `v0.2.0-rc1`）标为预发布。手动运行 `release` 只测试、打包和校验，不发布；已有的 Release 不会被覆盖。
+`packaging/version.py` 从标签读出版本（`v1.2.0` → `1.2.0`），AppImage 和 Flatpak 的文件名、`BUNDLE.json`、`forest.__version__` 和 Flatpak metainfo 的 `<release>` 都用它，构建时自动写入。不在标签上的构建用 `git describe` 的结果（如 `1.2.0-3-gabc1234`），CI 的浅克隆里没有标签时是 `0.0.0-gabc1234`。
+
+`.github/workflows/release.yml` 先检查标签是否是 `v1.2.3` 或 `v1.2.3-rc1` 这样的版本，再运行测试，并行构建两种包，核对哈希后创建 GitHub Release，包含 AppImage、Flatpak、各自的校验文件和 `BUNDLE.json`。带连字符的版本（如 `v0.2.0-rc1`）标为预发布。手动运行 `release` 只测试、打包和校验，不发布；已有的 Release 不会被覆盖。
 
 公开仓库的发布文件带有 GitHub 构建证明，可以用 `gh attestation verify 文件名 --repo JasonL111/Forest` 验证。私有仓库则在 Release 说明里链接一个由 GitHub Actions 签名的提交（标签 `proof/<版本标签>/<运行编号>-<尝试次数>`），其中记录了各文件的 SHA-256。签名或证明失败会阻止发布。
 
@@ -139,7 +140,7 @@ printf x >> ~/.local/share/forest/models/tamper-test.gguf
 bin/forest          启动脚本
 scripts/            install-desktop.sh
 data/               菜单项模板和图标
-packaging/          AppImage 构建：build.sh  Dockerfile  assemble.py  launcher.sh  sources.txt  runtime/
+packaging/          AppImage 构建：build.sh  Dockerfile  assemble.py  launcher.sh  sources.txt  runtime/  version.py（从 git 标签取版本）
 flatpak/            Flatpak 清单、菜单项、metainfo 和启动脚本
 src/forest/
 ├── __main__.py     入口（先关闭核心转储，再启动界面）

@@ -7,6 +7,7 @@ on:
       - "src/forest/flatpak.py"
       - "src/forest/llm/flatpak*.py"
       - "src/forest/llm/subsandbox_guard.py"
+      - "packaging/version.py"
       - ".github/workflows/flatpak.yml"
   workflow_dispatch:
   workflow_call:
@@ -46,13 +47,14 @@ jobs:
             if (( attempt == 3 )); then exit 1; fi
             sleep "$((attempt * 10))"
           done
+      - name: Stamp the version from the git tag
+        run: echo "FOREST_VERSION=$(python3 -I packaging/version.py stamp)" >> "$GITHUB_ENV"
       - name: Build from verified local sources
         run: |
           flatpak-builder --user --disable-download --force-clean --repo="$RUNNER_TEMP/repo" \
             "$RUNNER_TEMP/build-dir" "flatpak/$APP.yml"
           mkdir dist
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
-          name="forest-$version-x86_64.flatpak"
+          name="forest-$FOREST_VERSION-x86_64.flatpak"
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             "$RUNNER_TEMP/repo" "dist/$name" "$APP" master
           (cd dist && sha256sum "$name" > "$name.sha256")

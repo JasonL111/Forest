@@ -23,6 +23,7 @@
 sudo zypper install flatpak flatpak-builder
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 cd forest   # 仓库根目录
+python3 packaging/version.py stamp   # 把 git 标签里的版本写进 src/forest/_version.py
 flatpak-builder --user --install --install-deps-from=flathub --force-clean \
     build-dir flatpak/io.github.jasonl111.Forest.yml
 flatpak run io.github.jasonl111.Forest

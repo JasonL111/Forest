@@ -189,6 +189,14 @@ def copy_app(stage: Path, work: Path, site: Path) -> None:
     (site / "forest.pth").write_text("../../../../src\n")
 
 
+def check_version(stage: Path, version: str) -> None:
+    """The file name, BUNDLE.json and forest.__version__ all name one version."""
+    stamped = stage / "src" / "forest" / "_version.py"
+    want = f'version = "{version}"'
+    if not stamped.is_file() or want not in stamped.read_text().splitlines():
+        raise SystemExit(f"src/forest/_version.py does not say {want}; run packaging/version.py stamp")
+
+
 def copy_parts(stage: Path, parts: Path) -> None:
     shutil.copytree(parts / "llama", stage / "llama", symlinks=True)
     shutil.copytree(parts / "libexec", stage / "libexec")
@@ -306,6 +314,7 @@ def main() -> None:
     site = install_wheels(py, a.wheels)
     prune_pyside(site)
     copy_app(stage, a.work, site)
+    check_version(stage, a.version)
     copy_parts(stage, a.parts)
     # forest itself: AGPL-3.0-or-later
     shutil.copy2(a.work / "LICENSE", stage / "licenses" / "forest.txt")
