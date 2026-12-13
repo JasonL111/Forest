@@ -5,9 +5,7 @@
   <summary>Offline notes about the people you know</summary>
   <summary xml:lang="zh_CN">离线的人脉笔记</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <!-- The repository has no license yet.  Choose one before submitting to
-       Flathub, and put its SPDX id here. -->
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>AGPL-3.0-or-later</project_license>
   <developer id="io.github.jasonl111">
     <name>JasonL111</name>
   </developer>

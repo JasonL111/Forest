@@ -116,6 +116,7 @@ modules:
       - install -Dm644 flatpak/io.github.jasonl111.Forest.desktop -t ${FLATPAK_DEST}/share/applications
       - install -Dm644 flatpak/io.github.jasonl111.Forest.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo
       - install -Dm644 data/forest.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.jasonl111.Forest.svg
+      - install -Dm644 LICENSE ${FLATPAK_DEST}/share/licenses/io.github.jasonl111.Forest/LICENSE
     sources:
       - type: dir
         path: ..

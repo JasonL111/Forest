@@ -3,8 +3,10 @@ name = "forest"
 version = "0.1.0-rc1"
 description = "Offline desktop app for personal networking notes"
 requires-python = ">=3.13"
-# 依赖全部用 zypper 安装的系统包：python313-PyYAML（数据层），之后的阶段再加
-# python313-pyside6 和 python313-cryptography（加密导出用）。
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+# Runtime dependencies come from openSUSE packages, not pip:
+# python313-pyside6, python313-PyYAML, python313-cryptography.
 dependencies = []
 
 [tool.pytest.ini_options]
