@@ -128,7 +128,10 @@ def test_bwrap_argv_contents(tmp_path):
         "--perms", "0400", "--ro-bind-data", "7", sandbox.KEY_IN]
     assert not {"/dev/dri", "/sys/devices", "/sys/class", "/sys/bus", "/sys/dev"}.intersection(a)
     sep = a.index("--")
-    assert a[sep + 1] == "/usr/bin/llama-server" and a[sep + 2:] == A.build(cfg())
+    assert a[sep + 2:sep + 6] == ["-I", "-B", "-S", "-c"]
+    assert a[sep + 6] == Path(sandbox.__file__).with_name("landlock.py").read_text(encoding="utf-8")
+    cmd = a.index("--", sep + 1)
+    assert a[cmd + 1] == "/usr/bin/llama-server" and a[cmd + 2:] == A.build(cfg())
     home = str(Path.home())
     bound = [a[i + 1] for i, x in enumerate(a[:sep]) if x in ("--bind", "--ro-bind", "--dev-bind",
                                                                "--ro-bind-try", "--dev-bind-try")]
@@ -137,6 +140,21 @@ def test_bwrap_argv_contents(tmp_path):
     no_gpu = sandbox.bwrap_argv("/usr/bin/bwrap", "/usr/bin/llama-server", model, tmp_path, None, [],
                                 gpu=False)
     assert "/dev/dri" not in no_gpu and "/sys/class" not in no_gpu and "--ro-bind-data" not in no_gpu
+
+
+def test_landlock_helper_in_home_checkout_is_not_mounted(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    source = home / "Forest" / "src" / "forest" / "llm"
+    source.mkdir(parents=True)
+    helper = Path(sandbox.__file__).with_name("landlock.py").read_text(encoding="utf-8")
+    (source / "landlock.py").write_text(helper, encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(sandbox, "__file__", str(source / "sandbox.py"))
+    a = sandbox.bwrap_argv("/usr/bin/bwrap", "/usr/bin/llama-server", tmp_path / "model",
+                           tmp_path / "run", None, [], gpu=False)
+    sep = a.index("--")
+    assert not any(str(home) in arg for arg in a[:sep])
+    assert a[sep + 5:sep + 7] == ["-c", helper]
 
 
 def test_bwrap_refuses_server_outside_usr(tmp_path):
@@ -588,6 +606,7 @@ def test_sandbox_blocks_network_and_notes(tmp_path, lib_dir):
         r = subprocess.run(a, capture_output=True, env={}, pass_fds=(rfd, sec), timeout=30)
     os.close(rfd)
     assert r.returncode == 0, r.stderr.decode()
+    assert b"forest-landlock: " in r.stderr
     out = json.loads(r.stdout)
     assert out["filtered"]
     assert out["net"] == "blocked" and out["ifaces"] in ([], ["lo"])

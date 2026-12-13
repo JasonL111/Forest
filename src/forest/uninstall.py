@@ -127,6 +127,7 @@ def _ours_desktop(p: Path) -> bool:
 # SHA-256 of the icons earlier versions put in the menu, so that their
 # menu icon still counts as forest's after the icon changed.
 EARLIER_ICONS = {
+    "fd16d5272ffcb77c4eb63d9eb56e340acbca3f360df5fb6a773f69b3e74c3036",   # 1.0.1: outlined circle
     "e0224274ab9a1e58d98fcac3750bc761104b8fba56d4a9e2c8da6bc2b2313334",   # 0.1: two triangles
 }
 

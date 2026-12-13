@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from forest.llm import sandbox
+from forest.llm import landlock, sandbox
 from forest.llm.syscalls import policy
 from forest.llm.models import ModelStore
 from forest.llm.server import LaunchOptions, LlamaServer, ServerError
@@ -25,7 +25,14 @@ with TemporaryDirectory() as directory:
         argv = sandbox.bwrap_argv(str(root / "libexec/bwrap"), server, probe, run,
                                   None, ["--version"], server_root=llama, policy_fd=sec,
                                   digest=hashlib.sha256(b"probe").hexdigest())
-        subprocess.run(argv, check=True, env={}, timeout=60, pass_fds=(sec,))
+        helper_source = Path(sandbox.__file__).with_name("landlock.py").resolve()
+        if str(helper_source) in argv:
+            raise AssertionError("the Landlock helper source must not be bind-mounted")
+        result = subprocess.run(argv, check=True, capture_output=True, text=True,
+                                env={}, timeout=60, pass_fds=(sec,))
+        print(result.stderr, end="")
+        if not any(line.startswith(landlock.STATUS) for line in result.stderr.splitlines()):
+            raise AssertionError("model launch did not report the Landlock status")
 
     store = ModelStore(tmp / "models", tmp / "hashes.json")
     srv = LlamaServer(store, root=tmp / "runtime")

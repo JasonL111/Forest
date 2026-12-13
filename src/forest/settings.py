@@ -16,7 +16,8 @@ from .bundle import BUILTIN
 from .vault.library import atomic_replace
 
 MAX_RECENT = 8
-CHINESE_FONTS = ("wenkai", "sourcehan")      # the keys of gui.theme.CHINESE_FONTS
+DEFAULT_CHINESE_FONT = "sourcehan"
+CHINESE_FONTS = ("sourcehan", "wenkai")      # the keys of gui.theme.CHINESE_FONTS
 FILE_NAME = "settings.json"
 
 
@@ -35,7 +36,7 @@ class Settings:
     # assistant (stage 5): the language drafts are written in
     draft_language: str = "English"
     # 设置 › 中文字体: "wenkai" (霞鹜文楷) or "sourcehan" (思源黑体)
-    chinese_font: str = "wenkai"
+    chinese_font: str = DEFAULT_CHINESE_FONT
 
     def remember_library(self, path: str | os.PathLike) -> None:
         p = str(Path(path).expanduser().resolve())

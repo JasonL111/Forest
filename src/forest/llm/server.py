@@ -27,7 +27,7 @@ from pathlib import Path
 
 from .. import flatpak, safelog
 from . import argv as argvmod
-from . import client, flatpak_sandbox, sandbox
+from . import client, flatpak_sandbox, landlock, sandbox
 from .models import ModelFile, ModelStore, identity, open_model
 from .syscalls import policy
 
@@ -171,6 +171,8 @@ class LlamaServer:
         text = r.stdout.decode("utf-8", "replace")
         if text.startswith("bwrap:") or "\nbwrap:" in text:
             return SelfTest(False, bwrap_failure(text))
+        if any(line.startswith(landlock.FAILURE) for line in text.splitlines()):
+            return SelfTest(False, "Landlock 附加隔离失败，没有启动")
         devices = parse_devices(text)
         if r.returncode != 0:
             return SelfTest(False, f"沙箱里的 llama-server 没能列出设备（退出码 {r.returncode}）", devices)
@@ -313,6 +315,8 @@ class LlamaServer:
         text = "\n".join(self.tail())
         if text.startswith("bwrap:") or "\nbwrap:" in text:
             return bwrap_failure(text)
+        if any(line.startswith(landlock.FAILURE) for line in text.splitlines()):
+            return "Landlock 附加隔离失败，没有启动。"
         why = flatpak_sandbox.guard_failure(text)
         if why:
             return f"模型的隔离环境不合格，没有启动：{why}"

@@ -54,7 +54,7 @@ bin/forest
 
 ### 字体
 
-界面英文使用 JetBrains Mono，中文默认使用霞鹜文楷，「设置 › 中文字体」可以换成思源黑体。AppImage 和 Flatpak 都自带这三款字体，见[使用说明](docs/USER-GUIDE.md#字体)。
+界面英文使用 JetBrains Mono，中文默认使用思源黑体，「设置 › 中文字体」可切换到大一号的霞鹜文楷。AppImage 和 Flatpak 都自带这三款字体，见[使用说明](docs/USER-GUIDE.md#字体)。
 
 ## 使用
 

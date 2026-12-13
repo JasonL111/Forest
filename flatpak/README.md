@@ -44,12 +44,14 @@ flatpak run io.github.jasonl111.Forest
 
    ```
    ✓ 正常的隔离环境通过检查，里面的 llama-server 看到的设备：Vulkan0
+     forest-landlock: active (ABI …)
    ✓ 拒绝了哈希不匹配的模型
    ✓ 故意给网络的隔离环境被拒绝：隔离环境里还有网络
    ✓ 故意多给设置文件夹的隔离环境被拒绝：隔离环境里能看到多余的文件夹
    结果：通过
    ```
 
+   如果 Landlock 不可用，诊断会显示 `unavailable; primary sandbox retained`，原有隔离不受影响。
    第一行的设备列表里应该有你的显卡（RX 9060 XT 是 `Vulkan0`）。如果是「无」，说明
    Mesa 的 Vulkan 驱动没进到 Flatpak 里，先运行 `flatpak update` 装上 GL 扩展。
 
@@ -65,8 +67,8 @@ flatpak run io.github.jasonl111.Forest
 4. **隔离环境建不起来时**：比如门户服务没运行，状态是「没有启动：模型的隔离环境建不起来」，
    下面一行写原因。不会问要不要关掉沙箱运行，Flatpak 版没有这个选项。笔记照常能用。
 
-5. **字体**：英文和数字用随包的 JetBrains Mono，中文用随包的霞鹜文楷，
-   「设置 › 中文字体」可以换成同样随包的思源黑体，不依赖系统装了什么字体。
+5. **字体**：英文和数字用随包的 JetBrains Mono，中文默认用随包的思源黑体，
+   「设置 › 中文字体」可切换到同样随包、大一号的霞鹜文楷，不依赖系统装了什么字体。
 
 ## 模型的隔离环境是怎么建的
 
@@ -86,7 +88,8 @@ bubblewrap 不能在 Flatpak 里面再套一层，所以用 Flatpak 自己的子
 除 `lo` 外没有网卡；模型文件可读且只读；主目录下除了通往模型文件的那条路什么都看不到；
 设置文件夹和日志文件夹不存在；文档门户里没有文件（笔记库是通过门户授权的，子沙箱必须看不到）。
 任何一项不对就打印原因、退出码 121，llama-server 不会启动。都通过后把 RLIMIT_CORE 设为 0
-（子沙箱是门户启动的，不继承 forest 自己的限制），用一个从零构建的环境 exec llama-server。
+（子沙箱是门户启动的，不继承 forest 自己的限制），再尝试安装 [Landlock 附加规则](../docs/SECURITY-MODEL.md#landlock-附加文件隔离)，
+最后用一个从零构建的环境 exec llama-server。
 
 ## 数据放在哪里
 

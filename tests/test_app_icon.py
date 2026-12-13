@@ -31,6 +31,19 @@ def test_icon_is_bitmaps_at_every_size(app):
         assert img.pixelColor(s // 2, s // 2).alpha() == 255         # drawn, not blank
 
 
+def test_small_titlebar_icon_has_a_soft_transparent_edge(app):
+    icon = app_icon.app_icon()
+    for size in (16, 22, 24, 32):
+        img = icon.pixmap(size, size).toImage()
+        assert img.pixelColor(0, 0).alpha() == 0
+        assert img.pixelColor(size // 2, 0).alpha() < 100
+        assert img.pixelColor(size // 2, 2).alpha() == 255
+        assert any(
+            0 < img.pixelColor(x, y).alpha() < 255
+            for y in range(size) for x in range(size)
+        )
+
+
 def test_no_file_and_no_theme_icon_is_empty(app, tmp_path):
     assert app_icon.app_icon("forest-no-such-icon", tmp_path).isNull()
 
