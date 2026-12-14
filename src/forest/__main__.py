@@ -36,11 +36,13 @@ def main(argv: list[str] | None = None) -> int:
     pickers.configure()
     app = QApplication(argv)
     app.setApplicationName("forest")
+    app.setApplicationDisplayName("Forest")
     from . import bundle, flatpak
     # Inside Flatpak the desktop file (and the Wayland app id) is the app id.
     app.setDesktopFileName(flatpak.app_id() or "forest")
 
     from .gui.app_icon import window_icon
+    bundle.refresh_menu_name()
     bundle.refresh_menu_icon()
     app.setWindowIcon(window_icon(flatpak.app_id() or "forest", appimage=bundle.appimage() is not None))
     s = settings_mod.load()

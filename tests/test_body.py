@@ -101,7 +101,7 @@ def test_add_gift_header_only_table():
 
 def test_add_gift_missing_section():
     out = b.add_gift("## 一句话\n", "2027-03-01", "茶叶")
-    assert out.endswith("## 送礼记录\n\n| 日期 | 送了什么 | 场合 | 反应 |\n|---|---|---|---|\n| 2027-03-01 | 茶叶 |  |  |\n")
+    assert out.endswith("## 礼尚往来\n\n| 日期 | 送了什么 | 场合 | 反应 |\n|---|---|---|---|\n| 2027-03-01 | 茶叶 |  |  |\n")
 
 
 def test_tasks_list_and_toggle():
@@ -166,8 +166,8 @@ def test_add_task_after_the_last_one():
     # Text but no task yet: a list after the text, with a blank line between.
     ("## 答应过的事\n说明\n\n## 引荐\n", "## 答应过的事\n说明\n\n- [ ] 新的\n\n## 引荐\n"),
     # No section: one is added at the end.
-    ("## 一句话\n测试\n", "## 一句话\n测试\n\n## 答应过的事\n\n- [ ] 新的\n"),
-    ("", "## 答应过的事\n\n- [ ] 新的\n"),
+    ("## 一句话\n测试\n", "## 一句话\n测试\n\n## 承诺与跟进\n\n- [ ] 新的\n"),
+    ("", "## 承诺与跟进\n\n- [ ] 新的\n"),
     # Indented, starred lists keep their bullet.
     ("## 答应过的事\n  * [x] 旧的\n", "## 答应过的事\n  * [x] 旧的\n  * [ ] 新的\n"),
 ])
@@ -200,3 +200,20 @@ def test_delete_task_removes_only_that_line():
     assert b.delete_task(body, two.line, two.raw) == "## 答应过的事\n- [ ] 一"
     with pytest.raises(b.LineMismatch):
         b.delete_task(BODY, tasks[1].line, "- [ ] 还书")
+
+
+def test_new_labels_keep_legacy_notes_and_structure_compatible():
+    before = ("## 一句话\r\n保留正文\r\n## 关心的事  （近况）\r\n"
+              "```md\r\n## 答应过的事\r\n```\r\n"
+              "## 我能帮他的\r\n## 他可能帮得上的\r\n"
+              "## 送礼记录\r\n## 答应过的事\r\n- [ ] 回信")
+    updated = b.current_section_headings(before)
+    assert updated == ("## 人物印象\r\n保留正文\r\n## 近期关注  （近况）\r\n"
+                       "```md\r\n## 答应过的事\r\n```\r\n"
+                       "## 我能提供的帮助\r\n## 专长与资源\r\n"
+                       "## 礼尚往来\r\n## 承诺与跟进\r\n- [ ] 回信")
+    assert b.section_text(before, "人物印象") == "## 一句话\r\n保留正文\r\n"
+    assert b.section_text(updated, "一句话") == "## 人物印象\r\n保留正文\r\n"
+    assert b.list_tasks(before)[0].text == b.list_tasks(updated)[0].text == "回信"
+    assert "## 送礼记录" in b.add_gift(before, "2027-03-01", "书", newline="\r\n")
+    assert b.add_gift(updated, "2027-03-01", "书", newline="\r\n").count("## 礼尚往来") == 1

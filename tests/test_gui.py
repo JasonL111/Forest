@@ -797,7 +797,7 @@ def test_reminders_is_the_home_page(win):
     assert win.nav_reminders.isChecked()
     assert win.nav_reminders.badge.text() == "3"
     assert win.reminders_page.section_titles() == [
-        "该联系了  3", "答应过的事  5", "很久没联系  2", "还没有联系记录  1"]
+        "该联系了  3", "承诺与跟进  5", "很久没联系  2", "还没有联系记录  1"]
     first = win.reminders_page.rows[0]
     assert first.stem == "chen-yu" and first.pill.text() == "过期 4 天"
     assert first.detail.text() == "春节后问候"
@@ -1084,7 +1084,7 @@ def bwrap_ok():
 
 def test_model_lives_in_settings_menu(win, app):
     menus = {a.text(): a.menu() for a in win.menuBar().actions()}
-    assert list(menus) == ["库", "人物", "设置"]
+    assert list(menus) == ["库", "设置"]
     items = [a.text() for a in menus["设置"].actions() if not a.isSeparator()]
     assert items == ["本地模型…", "提醒设置…", "中文字体", "界面语言（Language）", "添加到应用菜单", "卸载 forest…"]
     assert not win.act_menu_entry.isVisible()       # only in the AppImage
@@ -1488,13 +1488,23 @@ from forest.llm import prompts  # noqa: E402
 from forest.gui.assistant_page import KLIPPER_HINT  # noqa: E402
 
 
-def test_people_menu_has_no_quick_actions(win):
-    menu = next(a.menu() for a in win.menuBar().actions() if a.text() == "人物")
-    assert [a.text() for a in menu.actions() if not a.isSeparator()] == [
-        "新建人物…", "保存", "从磁盘重新加载", "回收站…"]
+def test_window_preview_uses_capitalized_app_name(win, lib):
+    assert win.windowTitle() == f"Forest — {lib.name}"
+    assert win.select("lena-fischer")
+    assert f" — Forest — {lib.name}" in win.windowTitle()
+
+
+def test_library_menu_owns_contact_actions(win):
+    top = win.menuBar().actions()
+    assert [action.text() for action in top] == ["库", "设置"]
+    menu = top[0].menu()
+    assert [a for a in menu.actions() if a in (win.act_save, win.act_reload, win.act_bin)] == [
+        win.act_save, win.act_reload, win.act_bin]
+    assert win.act_new in win.actions() and win.act_new not in menu.actions()
+    assert win.act_new.shortcut().toString() == "Ctrl+N"
     win.select("lena-fischer")
     assert win.editor.btn_contact.isVisible() or not win.isVisible()
-    assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次送礼"
+    assert win.editor.btn_contact.text() == "记一次互动" and win.editor.btn_gift.text() == "记一次往来"
 
 
 def test_delete_at_profile_bottom_uses_recoverable_trash(win, lib, app, monkeypatch):
@@ -1860,7 +1870,7 @@ def test_contact_group_and_one_email_is_one_plain_line(win, lib):
     win.select("lena-fischer")
     titles = [w.text() for w in win.editor.column.findChildren(QtWidgets.QLabel)
               if w.objectName() == "CardTitle"]
-    assert titles[:3] == ["身份", "联系方式", "答应过的事"]
+    assert titles[:3] == ["身份", "联系方式", "承诺与跟进"]
     email = win.editor.binding("email").widget
     assert isinstance(email, TagEdit)
     email.add("lena@example.de")
@@ -1907,35 +1917,34 @@ def test_bad_email_or_phone_is_not_saved(win, lib):
     assert "手机「wx@example.cn」" in win.prompter.info_text
 
 
-def test_notes_page_shows_the_profile(win, lib):
+def test_legacy_notes_preview_uses_new_wording_without_changing_file(win, lib):
+    assert win.select("wang-xiao")
     path = lib / "people" / "wang-xiao.md"
-    path.write_bytes(path.read_bytes().replace(b"org: ", b"hometown: \xe6\x9d\xad\xe5\xb7\x9e\norg: "))
+    before = path.read_bytes()
+    editor = win.editor
+    raw = editor.body_edit.toPlainText()
+    assert "## 一句话" in raw
+    editor.btn_preview.setChecked(True)
+    assert "人物印象" in editor.preview.toPlainText()
+    assert editor.body_edit.toPlainText() == raw and path.read_bytes() == before
+
+
+def test_notes_page_does_not_duplicate_profile(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    path.write_bytes(path.read_bytes().replace(b"org: ", "hometown: 杭州\norg: ".encode()))
     win.rescan()
     win.select("wang-xiao")
     ed = win.editor
-    rows = dict(ed.summary_rows())
-    assert rows["家乡"] == "杭州" and rows["单位"] == "林学院" and rows["别名"] == "小王、Xiao Wang"
-    assert "姓名" not in rows and "上次联系" not in rows
-    shown = [w.text() for w in ed.summary.findChildren(QtWidgets.QLabel) if not w.isHidden()]
-    assert "家乡" in shown and "杭州" in shown
-    # The profile page lists hometown under 其他, with a Chinese label.
     assert ed.binding("hometown").widget.text() == "杭州"
-    # Unsaved edits on the profile page show on the notes page right away.
-    ed.binding("email").widget.add("wx@example.cn")
-    assert dict(ed.summary_rows())["邮箱"] == "wx@example.cn"
-    ed.show_page(1)
-    ed.summary.btn_edit.click()
-    assert ed.pages.currentIndex() == 0
+    ed.btn_notes.click()
+    notes = ed.pages.currentWidget()
+    assert ed.pages.currentIndex() == 1 and notes.isAncestorOf(ed.body_edit)
+    assert ed.person.body == ed.body_edit.toPlainText()
+    assert not notes.findChildren(QtWidgets.QFrame, "Card")
+    assert all(b.text() != "修改资料" for b in notes.findChildren(QtWidgets.QPushButton))
+    ed.btn_profile.click()
+    assert ed.pages.currentIndex() == 0 and ed.binding("hometown").widget.text() == "杭州"
 
-
-def test_notes_summary_for_empty_profile_and_no_frontmatter(win, lib):
-    (lib / "people" / "blank.md").write_text("---\nname: 空白\n---\n", encoding="utf-8")
-    (lib / "people" / "plain.md").write_text("只有正文。\n", encoding="utf-8")
-    win.rescan()
-    win.select("blank")
-    assert win.editor.summary_rows() == [] and not win.editor.summary.isHidden()
-    win.select("plain")
-    assert win.editor.summary_rows() is None and win.editor.summary.isHidden()
 
 # ------------------------------------------------------------- 准备发送
 from PySide6.QtCore import QObject, Signal  # noqa: E402
@@ -2078,8 +2087,7 @@ def test_common_keys_get_chinese_labels_but_stay_in_the_file(win, lib):
               if w.objectName() == "FieldLabel"]
     assert {"家乡", "生日", "微信", "fav_tree"} <= set(labels)
     assert not {"hometown", "birthday", "WeChat"} & set(labels)
-    rows = dict(win.editor.summary_rows())
-    assert rows["家乡"] == "合肥" and rows["生日"] == "1998" and rows["微信"] == "wx_1998"
+    assert win.editor.binding("hometown").widget.text() == "合肥"
     # A year alone is a fine birthday; editing it keeps the key as written.
     before = path.read_bytes()
     win.editor.binding("birthday").widget.setText("1998-05-20")
@@ -2160,7 +2168,7 @@ def test_add_field_refuses_bad_names(win, lib):
     win.select("lena-fischer")
     ed = win.editor
     assert ed.check_field_name("") and ed.check_field_name("1st") and ed.check_field_name("a:b")
-    assert "记一次联系" in ed.check_field_name("下次联系")
+    assert "记一次互动" in ed.check_field_name("下次联系")
     win.prompter.queue("add_field", ("9号", "x"))
     ed.btn_add_field.click()
     assert "名称只能用" in win.prompter.add_field_error

@@ -93,54 +93,85 @@ def menu_state(image: Path | None, root: Path = ROOT) -> str:
     return "other"
 
 
-def refresh_menu_icon(root: Path = ROOT) -> bool:
-    """Update our old launcher icon when a new AppImage is launched.
+def _read_owned(path: Path) -> tuple[bytes, os.stat_result]:
+    # Never follow a symlink or block on a FIFO when checking a launcher.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise OSError("not a Forest-owned candidate")
+        return stream.read(65537), info
 
-    A compositor without window-icon protocol support falls back to the
-    desktop entry. That SVG lives outside the AppImage and otherwise keeps
-    the old artwork. Do not enroll an AppImage, change the launcher command,
-    replace hand-edited artwork, or follow a symlink.
-    """
+
+def _unchanged(path: Path, info: os.stat_result) -> bool:
+    after = path.lstat()
+    return (after.st_dev, after.st_ino, after.st_ctime_ns) == (
+        info.st_dev, info.st_ino, info.st_ctime_ns)
+
+
+def _owned_entry(data: bytes, image: Path, root: Path) -> bool:
+    installed = data.decode("utf-8").splitlines()
+    expected = entry_text(image, root).splitlines()
+    exec_index = next(i for i, line in enumerate(installed) if line.startswith("Exec="))
+    command = installed[exec_index]
+    if not (command.startswith('Exec="/') and command.endswith('.AppImage"')):
+        return False
+    # Match the complete Forest template, ignoring only the old package path
+    # and known historical branding, never rewriting the user's command.
+    installed[exec_index] = f"Exec={_exec_quote(str(image))}"
+    installed = ["Name=Forest" if line == "Name=forest" else line for line in installed]
+    if installed == expected:
+        return True
+    # The pre-localization release used only Chinese descriptions.
+    entries = dict(line.split("=", 1) for line in expected if "=" in line)
+    legacy_labels = {key: entries[f"{key}[zh]"] for key in ("GenericName", "Comment")}
+    legacy = []
+    for line in expected:
+        key = line.split("=", 1)[0]
+        if key.startswith(("Keywords", "GenericName[", "Comment[")):
+            continue
+        legacy.append(f"{key}={legacy_labels[key]}" if key in legacy_labels else line)
+    return installed == legacy
+
+
+def refresh_menu_name(root: Path = ROOT) -> bool:
+    """Capitalize the old Forest launcher label without changing its command."""
+    image = appimage(root)
+    if image is None:
+        return False
+    entry = menu_entry()
+    try:
+        previous, info = _read_owned(entry)
+        updated = previous.replace(b"\nName=forest\n", b"\nName=Forest\n", 1)
+        if updated == previous or not _owned_entry(previous, image, root) or not _unchanged(entry, info):
+            return False
+        from .vault.library import atomic_replace
+        atomic_replace(entry, updated, stat.S_IMODE(info.st_mode))
+        return True
+    except (OSError, ValueError, KeyError, StopIteration):
+        return False
+
+
+def refresh_menu_icon(root: Path = ROOT) -> bool:
+    """Update a known obsolete Forest launcher icon without changing the launcher."""
     image = appimage(root)
     if image is None:
         return False
     entry, icon = menu_entry(), menu_icon()
     try:
-        # Avoid reading arbitrary/special files or following a leaf symlink.
-        def read_owned(path: Path) -> tuple[bytes, os.stat_result]:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            with os.fdopen(fd, "rb") as stream:
-                info = os.fstat(stream.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-                    raise OSError("not a Forest-owned candidate")
-                return stream.read(65537), info
-
-        installed_entry, _ = read_owned(entry)
-        installed = installed_entry.decode("utf-8").splitlines()
-        expected = entry_text(image, root).splitlines()
-        exec_index = next(i for i, line in enumerate(expected) if line.startswith("Exec="))
-        if (len(installed) != len(expected)
-                or not (installed[exec_index].startswith('Exec="/')
-                        and installed[exec_index].endswith('.AppImage"'))):
+        installed, _ = _read_owned(entry)
+        if not _owned_entry(installed, image, root):
             return False
-        # The new file may have a different filename. Compare the whole
-        # literal template (including the ownership marker) except Exec;
-        # a refresh never changes the user's current launcher command.
-        installed[exec_index] = expected[exec_index]
-        if installed != expected:
-            return False
-        previous, info = read_owned(icon)
+        previous, info = _read_owned(icon)
         if hashlib.sha256(previous).hexdigest() not in EARLIER_ICONS:
             return False
         artwork = (root / "data" / "forest.svg").read_bytes()
-        after = icon.lstat()
-        if artwork == previous or (after.st_dev, after.st_ino, after.st_ctime_ns) != (
-                info.st_dev, info.st_ino, info.st_ctime_ns):
+        if artwork == previous or not _unchanged(icon, info):
             return False
         from .vault.library import atomic_replace
         atomic_replace(icon, artwork, stat.S_IMODE(info.st_mode))
         return True
-    except (OSError, ValueError, StopIteration):
+    except (OSError, ValueError, KeyError, StopIteration):
         # A missing/unwritable menu entry must never stop the app opening.
         return False
 

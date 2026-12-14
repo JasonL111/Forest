@@ -134,7 +134,11 @@ def test_create_person_from_template(lib_dir):
     path = lib_dir / "people" / "zhao-lin.md"
     text = path.read_text(encoding="utf-8")
     template = (lib_dir / "_template.md").read_text(encoding="utf-8")
-    assert text == template.replace("name:\n", "name: 赵林\n", 1)
+    assert "## 人物印象" in text and "## 一句话" not in text
+    assert "## 承诺与跟进" in text and "## 答应过的事" not in text
+    from forest.vault.body import current_section_headings
+    assert text == current_section_headings(template.replace("name:\n", "name: 赵林\n", 1))
+    assert (lib_dir / "_template.md").read_text(encoding="utf-8") == template
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert p.name == "赵林"
     with pytest.raises(FileExistsError):

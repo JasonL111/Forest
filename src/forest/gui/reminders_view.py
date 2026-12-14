@@ -187,7 +187,7 @@ class RemindersPage(QWidget):
         if data.open_tasks:
             rows = [_Row(p, t.title or t.text, p.name, *rem.promise_due(t, today, due_days))
                     for p, t in data.open_tasks]
-            self._section(tr("答应过的事"), len(data.open_tasks), rows)
+            self._section(tr("承诺与跟进"), len(data.open_tasks), rows)
         if data.stale:
             rows = [_Row(s.person, s.person.name, tr("上次联系 {date}", date=s.last.isoformat()),
                          trn("{n} 天", s.days))
@@ -196,7 +196,7 @@ class RemindersPage(QWidget):
         if data.never:
             rows = [_Row(p, p.name, detail_line(p)) for p in data.never]
             self._section(tr("还没有联系记录"), len(data.never), rows,
-                          tr("点开一个人，用「记一次联系」记下第一次联系。"))
+                          tr("点开一个人，用「记一次互动」记下第一次联系。"))
         if data.bad_dates:
             rows = [_Row(p, p.name, tr("{field}的日期要写成 YYYY-MM-DD", field=field_label(k)), "", "")
                     for p, k in data.bad_dates]
