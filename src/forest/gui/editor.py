@@ -46,6 +46,7 @@ KNOWN_FIELDS: list[tuple[str, str, str]] = [
     ("met_via", "经过", TEXT),
     ("introduced_by", "介绍人", TEXT),
     ("hometown", "家乡", TEXT),
+    ("birthday", "生日", TEXT),    # free text: people write 1998, 05-20 or 1998-05-20
     ("timezone", "时区", TEXT),
     ("language", "语言", TEXT),
     ("last_contact", "上次联系", DATE),
@@ -59,9 +60,45 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("联系方式", ["email", "phone"]),
     ("工作", ["role", "org", "field"]),
     ("相识", ["met", "met_via", "introduced_by"]),
-    ("其他", ["hometown", "timezone", "language"]),   # unknown keys are appended here
+    ("其他", ["hometown", "birthday", "timezone", "language"]),   # unknown keys are appended here
 ]
 _LABELS = {k: lab for k, lab, _ in KNOWN_FIELDS}
+# Chinese labels for keys people often add by hand.  Only the label changes:
+# the key in the file stays as written, and a key shows only when present.
+# Matching ignores case, and "-", "_" or spaces between words.  No label
+# here repeats a built-in field's, so two rows never read the same.
+EXTRA_LABELS = {
+    "nickname": "昵称", "gender": "性别", "pronouns": "代词", "age": "年龄",
+    "birthplace": "出生地", "city": "城市", "location": "所在地", "country": "国家",
+    "address": "地址", "home_address": "家庭住址", "nationality": "国籍",
+    "school": "学校", "university": "大学", "college": "学院", "major": "专业",
+    "degree": "学位", "education": "教育背景", "graduation": "毕业年份",
+    "class": "班级", "company": "公司", "department": "部门", "title": "职称",
+    "position": "岗位", "industry": "行业", "website": "网站", "homepage": "主页",
+    "blog": "博客", "wechat": "微信", "weixin": "微信", "qq": "QQ",
+    "linkedin": "LinkedIn", "twitter": "Twitter", "github": "GitHub",
+    "weibo": "微博", "telegram": "Telegram", "whatsapp": "WhatsApp",
+    "tel": "电话", "telephone": "电话",
+    "work_phone": "工作电话", "home_phone": "家庭电话", "fax": "传真",
+    "work_email": "工作邮箱",
+    "personal_email": "私人邮箱", "spouse": "配偶", "partner": "伴侣",
+    "children": "子女", "kids": "子女", "family": "家人", "hobbies": "爱好",
+    "interests": "兴趣", "food": "饮食", "diet": "饮食", "allergies": "过敏",
+    "religion": "宗教", "anniversary": "纪念日", "notes": "备注", "note": "备注",
+    "source": "来源", "status": "状态", "relationship": "关系", "relation": "关系",
+}
+
+
+def _norm_key(key: str) -> str:
+    return "_".join(key.casefold().replace("-", " ").replace("_", " ").split())
+
+
+def field_label(key: str) -> str:
+    """The Chinese label for a frontmatter key; an unknown key as written."""
+    if key in _LABELS:
+        return _LABELS[key]
+    norm = _norm_key(key)
+    return _LABELS.get(norm) or EXTRA_LABELS.get(norm) or key
 PROMISES_AFTER = "联系方式"
 PLACEHOLDERS = {"email": "添加邮箱…", "phone": "添加号码…"}
 BAD_HINTS = {"email": "要像 name@example.com", "phone": "至少要有 3 位数字"}
@@ -499,7 +536,7 @@ class PersonEditor(QWidget):
                     keys = keys + extras
                 card = _Card()
                 for key in keys:
-                    label, kind = labels.get(key, (key, None))
+                    label, kind = labels.get(key, (field_label(key), None))
                     present = doc.has(key)
                     original = doc.get(key) if present else None
                     editable = doc.is_editable(key) and not read_only_person
@@ -641,7 +678,7 @@ class PersonEditor(QWidget):
             values = [v.strip() for v in (_as_list(cur) if b.kind == LIST else [cur])]
             values = [v for v in values if v]
             if values:
-                rows.append((_LABELS.get(b.key, b.key), "、".join(values)))
+                rows.append((field_label(b.key), "、".join(values)))
         return rows
 
     def _update_summary(self) -> None:
@@ -669,7 +706,7 @@ class PersonEditor(QWidget):
         """One sentence per field that ``validate`` refused, for a dialog."""
         parts = []
         for key in bad:
-            label = _LABELS.get(key, key)
+            label = field_label(key)
             b = self.binding(key)
             if key in VALIDATORS and b is not None:
                 wrong = [v for v in _as_list(b.current()) if not VALIDATORS[key](v)]

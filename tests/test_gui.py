@@ -1747,3 +1747,28 @@ def test_notes_summary_for_empty_profile_and_no_frontmatter(win, lib):
     assert win.editor.summary_rows() == [] and not win.editor.summary.isHidden()
     win.select("plain")
     assert win.editor.summary_rows() is None and win.editor.summary.isHidden()
+
+
+def test_common_keys_get_chinese_labels_but_stay_in_the_file(win, lib):
+    from forest.gui.editor import field_label
+    assert field_label("hometown") == "家乡" and field_label("birthday") == "生日"
+    assert field_label("WeChat") == "微信" and field_label("work-email") == "工作邮箱"
+    assert field_label("my_custom_key") == "my_custom_key"
+    path = lib / "people" / "wang-xiao.md"
+    path.write_bytes(path.read_bytes().replace(
+        b"org: ", "hometown: 合肥\nbirthday: 1998\nWeChat: wx_1998\nfav_tree: 银杏\norg: ".encode()))
+    win.rescan()
+    win.select("wang-xiao")
+    labels = [w.text() for w in win.editor.column.findChildren(QtWidgets.QLabel)
+              if w.objectName() == "FieldLabel"]
+    assert {"家乡", "生日", "微信", "fav_tree"} <= set(labels)
+    assert not {"hometown", "birthday", "WeChat"} & set(labels)
+    rows = dict(win.editor.summary_rows())
+    assert rows["家乡"] == "合肥" and rows["生日"] == "1998" and rows["微信"] == "wx_1998"
+    # A year alone is a fine birthday; editing it keeps the key as written.
+    before = path.read_bytes()
+    win.editor.binding("birthday").widget.setText("1998-05-20")
+    win.editor.binding("WeChat").widget.setText("wx_new")
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "-birthday: 1998", "-WeChat: wx_1998", "+birthday: 1998-05-20", "+WeChat: wx_new"]
