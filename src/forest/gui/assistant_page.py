@@ -5,6 +5,8 @@ Before anything is sent, the page lists the notes that would go with the
 question and lets you switch any of them off.  The answer streams into the
 page and stays there; nothing is written back to a note unless you press
 「记入往来记录」, which opens the usual contact dialog on that person.
+An email draft can go to the system's mail program with 「准备发送」
+(see mailer.py); forest itself never sends anything.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from .. import mail
 from ..llm import prompts
 from ..search import filter as tagfilter
 from ..search import retrieve as rt
@@ -26,6 +29,7 @@ from ..vault.person import Person
 from .assistant import AssistantController
 from .editor import _Card, _centered, _hairline, _label, _Segmented
 from .llm_control import ModelController, Status
+from .mailer import Mailer
 from .model_page import _button, _clear_layout, _indent, _left, _section
 from .widgets import ChevronCombo, Switch
 
@@ -162,10 +166,15 @@ class AssistantPage(QWidget):
     record_contact = Signal(str, str)        # stem, occasion
     open_model_page = Signal()
 
-    def __init__(self, ctl: AssistantController, models: ModelController, parent=None):
+    def __init__(self, ctl: AssistantController, models: ModelController, parent=None,
+                 prompter=None, mailer: Mailer | None = None):
         super().__init__(parent)
         self.ctl = ctl
         self.models = models
+        self.prompter = prompter
+        self.mailer = mailer or Mailer(self)
+        self.mailer.finished.connect(self._mail_opened)
+        self._mail_note = ""
         self.people: dict[str, Person] = {}
         self.retrieval: rt.Retrieval | None = None
         self._off: set[str] = set()              # notes switched off by hand
@@ -307,6 +316,10 @@ class AssistantPage(QWidget):
         self.btn_log = _button("记入往来记录", flat=True)
         self.btn_log.setToolTip("打开「记一次联系」，记下你发了这条消息。草稿本身不会写进笔记。")
         self.btn_log.clicked.connect(self._log_clicked)
+        self.btn_mail = _button("准备发送", primary=True)
+        self.btn_mail.setToolTip("用系统的邮件程序打开这封邮件，收件人、主题和正文都填好。"
+                                 "forest 不会自己发出去。")
+        self.btn_mail.clicked.connect(self.prepare_mail)
         aw = QWidget()
         av = QVBoxLayout(aw)
         av.setContentsMargins(0, 8, 0, 6)
@@ -322,6 +335,7 @@ class AssistantPage(QWidget):
         foot.addWidget(self.answer_state, 1)
         foot.addWidget(self.btn_log)
         foot.addWidget(self.btn_copy)
+        foot.addWidget(self.btn_mail)
         av.addLayout(foot)
         self.answer_title = _section("回答")
         self.answer_card = _Card()
@@ -562,6 +576,8 @@ class AssistantPage(QWidget):
         self.btn_copy.setEnabled(done)
         self.btn_log.setVisible(self._last_task == prompts.DRAFT and len(self._used) == 1)
         self.btn_log.setEnabled(done)
+        self.btn_mail.setVisible(self._last_task == prompts.DRAFT and self._last_channel == "email")
+        self.btn_mail.setEnabled(done)
 
     def send(self) -> None:
         if self._timer.isActive():
@@ -612,11 +628,60 @@ class AssistantPage(QWidget):
     def copy_answer(self) -> None:
         if not self._answer or self.ctl.busy():
             return
+        self._copy_secret(self._answer)
+        self.answer_state.setText("已复制。剪贴板管理器可能保留副本。")
+
+    def prepare_mail(self) -> None:
+        """Open the draft in the mail program: one stored address goes
+        straight there; none or several ask first."""
+        if not self._answer.strip() or self.ctl.busy():
+            return
+        draft = mail.split_draft(self._answer)
+        person = self._used[0].person if len(self._used) == 1 else None
+        stored = mail.addresses_of(person) if person is not None else []
+        to, subject = stored, draft.subject
+        if len(stored) != 1:
+            if self.prompter is None:
+                return
+            got = self.prompter.prepare_mail(self.window(), stored, draft.subject,
+                                             person.name if person is not None else "")
+            if got is None:
+                return
+            to, subject = got
+        body = draft.body
+        notes = []
+        if not mail.fits(to, subject, body):
+            self._copy_secret(body)
+            body = ""
+            notes.append("正文太长，没有放进邮件，已复制到剪贴板，在邮件程序里粘贴。")
+        if not to:
+            notes.append("在邮件程序里填上收件人。")
+        if not subject:
+            notes.append("草稿没有主题，在邮件程序里补上。")
+        blanks = mail.placeholders(draft.subject + "\n" + draft.body)
+        if blanks:
+            notes.append(f"草稿里还有 {'、'.join(blanks[:3])} 要换掉。")
+        self._mail_note = " ".join(notes)
+        self.answer_state.setText("正在打开邮件程序…")
+        self.mailer.compose(to, subject, body, self._window_id())
+
+    def _window_id(self) -> str:
+        if QGuiApplication.platformName() == "xcb":
+            return f"x11:{int(self.window().winId()):x}"
+        return ""
+
+    def _mail_opened(self, ok: bool, how: str) -> None:
+        if ok:
+            text = "已在邮件程序里打开，检查后在那边发送。"
+        else:
+            text = f"没能打开邮件程序：{how}。可以用「复制」手动粘贴。"
+        self.answer_state.setText(" ".join(t for t in (text, self._mail_note) if t))
+
+    def _copy_secret(self, text: str) -> None:
         data = QMimeData()
-        data.setText(self._answer)
+        data.setText(text)
         data.setData(KLIPPER_HINT, b"secret")
         QGuiApplication.clipboard().setMimeData(data)
-        self.answer_state.setText("已复制。剪贴板管理器可能保留副本。")
 
     def _log_clicked(self) -> None:
         if len(self._used) == 1 and self._answer and not self.ctl.busy():

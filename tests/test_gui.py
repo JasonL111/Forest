@@ -102,6 +102,10 @@ class FakePrompter:
     def choose_library(self, parent, start):
         return self._next("library")
 
+    def prepare_mail(self, parent, addresses, subject, name=""):
+        self.asked.append(("prepare_mail", list(addresses), subject, name))
+        return self._next("prepare_mail")
+
     def info(self, parent, title, text):
         self.asked.append(("info", title))
         self.info_text = text
@@ -1777,6 +1781,109 @@ def test_notes_summary_for_empty_profile_and_no_frontmatter(win, lib):
     win.select("plain")
     assert win.editor.summary_rows() is None and win.editor.summary.isHidden()
 
+# ------------------------------------------------------------- 准备发送
+from PySide6.QtCore import QObject, Signal  # noqa: E402
+
+from forest import mail  # noqa: E402
+from forest.gui.dialogs import MailDialog  # noqa: E402
+
+MAIL_DRAFT = "Subject: Thanks for Friday\n\nHi Lena,\n\nThanks for the tips on LiDAR.\n\nBest,\n[我的名字]"
+
+
+class FakeMailer(QObject):
+    finished = Signal(bool, str)
+
+    def __init__(self, ok=True):
+        super().__init__()
+        self.calls = []
+        self.ok = ok
+
+    def compose(self, to, subject, body, parent_window=""):
+        self.calls.append((to, subject, body))
+        self.finished.emit(self.ok, "portal" if self.ok else "没有找到能打开邮件的程序（xdg-open）")
+
+
+def mail_draft(win, app, model_env, channel="email", answer=MAIL_DRAFT, who=("lena-fischer",)):
+    content = b"answers\n" + json.dumps([["MAILTEST", answer]]).encode()
+    page = ready_model(win, app, model_env, content=content)
+    ask(page, app, "MAILTEST", task=prompts.DRAFT, who=list(who))
+    page.channel.buttons[prompts.CHANNELS.index(channel)].click()
+    page.btn_send.click()
+    assert answer_done(app, win) == answer
+    fake = FakeMailer()
+    page.mailer.finished.disconnect(page._mail_opened)
+    page.mailer = fake
+    fake.finished.connect(page._mail_opened)
+    return page, fake
+
+
+def test_prepare_mail_with_one_address_opens_directly(win, app, model_env, lib):
+    win.people["lena-fischer"].doc.set("email", "lena.fischer@cascade.example")
+    page, fake = mail_draft(win, app, model_env)
+    assert not page.btn_mail.isHidden() and page.btn_mail.isEnabled()
+    page.btn_mail.click()
+    assert "prepare_mail" not in win.prompter.kinds()
+    assert fake.calls == [(["lena.fischer@cascade.example"], "Thanks for Friday",
+                           "Hi Lena,\n\nThanks for the tips on LiDAR.\n\nBest,\n[我的名字]")]
+    state = page.answer_state.text()
+    assert "已在邮件程序里打开" in state and "[我的名字] 要换掉" in state
+
+
+def test_prepare_mail_asks_for_the_address_when_the_note_has_none(win, app, model_env):
+    page, fake = mail_draft(win, app, model_env, answer="Hi Lena,\nthanks.")
+    win.prompter.queue("prepare_mail", None, (["lena@x.example"], "Hello"))
+    page.btn_mail.click()
+    assert ("prepare_mail", [], "", "Lena Fischer") in win.prompter.asked
+    assert fake.calls == []                        # cancelled
+    page.btn_mail.click()
+    assert fake.calls == [(["lena@x.example"], "Hello", "Hi Lena,\nthanks.")]
+
+
+def test_prepare_mail_with_two_addresses_asks_which(win, app, model_env):
+    win.people["lena-fischer"].doc.set("email", ["lena@work.example", "lena@home.example"])
+    page, fake = mail_draft(win, app, model_env)
+    win.prompter.queue("prepare_mail", ([], "Thanks for Friday"))
+    page.btn_mail.click()
+    assert ("prepare_mail", ["lena@work.example", "lena@home.example"], "Thanks for Friday",
+            "Lena Fischer") in win.prompter.asked
+    assert fake.calls[0][0] == [] and "在邮件程序里填上收件人" in page.answer_state.text()
+
+
+def test_prepare_mail_long_body_goes_to_the_clipboard(win, app, model_env):
+    long = "你好" * (mail.MAX_URL // 9)
+    win.people["lena-fischer"].doc.set("email", "lena@x.example")
+    page, fake = mail_draft(win, app, model_env)
+    page._answer = "主题：问好\n" + long          # the fake model streams too slowly for this
+    page.btn_mail.click()
+    assert fake.calls == [(["lena@x.example"], "问好", "")]
+    data = app.clipboard().mimeData()
+    assert data.text() == long and bytes(data.data(KLIPPER_HINT)) == b"secret"
+    assert "已复制到剪贴板" in page.answer_state.text()
+
+
+def test_prepare_mail_failure_is_reported(win, app, model_env):
+    win.people["lena-fischer"].doc.set("email", "lena@x.example")
+    page, fake = mail_draft(win, app, model_env)
+    fake.ok = False
+    page.btn_mail.click()
+    assert "没能打开邮件程序" in page.answer_state.text()
+
+
+def test_prepare_mail_only_for_email_drafts(win, app, model_env):
+    page, _fake = mail_draft(win, app, model_env, channel="wechat", answer="谢谢")
+    assert page.btn_mail.isHidden()
+
+
+def test_mail_dialog_checks_the_address(app):
+    d = MailDialog(None, ["a@b.example", "c@d.example"], "Hi", "Lena")
+    assert d.to.currentText() == "a@b.example" and d.subject.text() == "Hi"
+    d.to.setEditText("a@b.example?bcc=x@y.example")
+    assert "看起来不对" in d.validate()
+    d.to.setEditText("x@y.example, z@w.example")
+    d.subject.setText("  Hello   there ")
+    assert d.validate() == "" and d.values() == (["x@y.example", "z@w.example"], "Hello there")
+    e = MailDialog(None, [], "", "")
+    assert e.to.currentText() == "" and e.validate() == "" and e.values() == ([], "")
 
 def test_common_keys_get_chinese_labels_but_stay_in_the_file(win, lib):
     from forest.gui.editor import field_label
