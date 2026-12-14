@@ -19,6 +19,7 @@ MAX_RECENT = 8
 DEFAULT_CHINESE_FONT = "sourcehan"
 CHINESE_FONTS = ("sourcehan", "wenkai")      # the keys of gui.theme.CHINESE_FONTS
 FILE_NAME = "settings.json"
+UI_LANGUAGES = ("", "zh", "en")             # "" = follow the system (forest.i18n)
 
 
 @dataclass
@@ -37,6 +38,8 @@ class Settings:
     draft_language: str = "English"
     # 设置 › 中文字体: "wenkai" (霞鹜文楷) or "sourcehan" (思源黑体)
     chinese_font: str = DEFAULT_CHINESE_FONT
+    # 设置 › 界面语言: "" follows the system, or "zh" / "en" (applies on restart)
+    ui_language: str = ""
 
     def remember_library(self, path: str | os.PathLike) -> None:
         p = str(Path(path).expanduser().resolve())
@@ -92,6 +95,8 @@ def load(path: Path | None = None) -> Settings:
         s.draft_language = clean_language(lang)
     if raw.get("chinese_font") in CHINESE_FONTS:
         s.chinese_font = raw["chinese_font"]
+    if raw.get("ui_language") in UI_LANGUAGES:
+        s.ui_language = raw["ui_language"]
     return s
 
 

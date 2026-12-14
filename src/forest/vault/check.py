@@ -16,7 +16,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from ..i18n import tr
+from ..i18n import tr, use_saved_setting
 from .frontmatter import DecodeError, FieldLine, _parse_block, render_value, split_lines
 from .library import Library
 from .person import DATE_FIELDS, BadDate
@@ -95,6 +95,7 @@ def run(root: Path, show_names: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    use_saved_setting()
     ap = argparse.ArgumentParser(prog="python3 -m forest.vault.check",
                                  description=tr("只读检查一个库能否被无损读写。"))
     ap.add_argument("library", type=Path)

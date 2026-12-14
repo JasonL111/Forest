@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 from .. import flatpak, paths
-from ..i18n import tr
+from ..i18n import tr, use_saved_setting
 from . import argv as argvmod
 from . import flatpak_sandbox as fs
 from . import landlock
@@ -33,6 +33,7 @@ def _run(argv: list[str]) -> tuple[int, str]:
 
 
 def main() -> int:
+    use_saved_setting()
     if not flatpak.inside():
         print(tr("不在 Flatpak 里，这个检查只给 Flatpak 版用。"))
         return 2

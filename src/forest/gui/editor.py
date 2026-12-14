@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from ..i18n import tr, tr_noop
+from ..i18n import ZH, language, tr, tr_noop
 from ..vault import body as bodyops
 from ..vault.frontmatter import _yaml_printable
 from ..vault.library import sha256
@@ -79,6 +79,11 @@ HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
 SUMMARY_SKIP = {"name"}
 COLUMN_WIDTH = 720
 LABEL_WIDTH = 84
+LABEL_WIDTH_LATIN = 100   # English labels run longer ("Introduced by")
+
+
+def label_width() -> int:
+    return LABEL_WIDTH if language() == ZH else LABEL_WIDTH_LATIN
 
 
 def _as_list(v) -> list[str]:
@@ -141,7 +146,7 @@ class _Card(QFrame):
         if self._rows:
             sep = QHBoxLayout()
             if inset is None:
-                inset = 18 + (LABEL_WIDTH + 12 if label is not None else 0)
+                inset = 18 + (label_width() + 12 if label is not None else 0)
             sep.setContentsMargins(inset, 0, 0, 0)
             sep.addWidget(_hairline())
             self.lay.addLayout(sep)
@@ -150,7 +155,7 @@ class _Card(QFrame):
         row.setSpacing(12)
         if label is not None:
             lab = _label(label, "FieldLabel")
-            lab.setFixedWidth(LABEL_WIDTH)
+            lab.setFixedWidth(label_width())
             lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             row.addWidget(lab)
         row.addWidget(widget, 1)

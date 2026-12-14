@@ -58,6 +58,19 @@ def set_language(lang: str) -> None:
     _current = lang if lang in LANGUAGES else ZH
 
 
+def use_saved_setting() -> str:
+    """Pick the language from 设置 › 界面语言 (or the system), for the app
+    and the command-line tools alike. Never fails: unreadable settings
+    mean "follow the system"."""
+    try:
+        from ..settings import load
+        setting = load().ui_language
+    except Exception:
+        setting = AUTO
+    set_language(resolve(setting))
+    return language()
+
+
 def language() -> str:
     return _current
 

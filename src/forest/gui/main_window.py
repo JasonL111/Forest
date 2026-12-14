@@ -20,6 +20,7 @@ from .. import reminders as reminders_mod
 from .. import settings as settings_mod
 from .. import bundle, uninstall
 from .. import vaultcrypt
+from .. import i18n
 from ..i18n import tr, tr_noop, trn
 from ..search.filter import all_tags, filter_people
 from ..vault import ConflictError, Library, ReadOnlyError
@@ -373,6 +374,18 @@ class MainWindow(StorageActions, QMainWindow):
             group.addAction(a)
             fonts.addAction(a)
             self.font_actions[key] = a
+        langs = s.addMenu(tr("界面语言（Language）"))
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self.language_actions = {}
+        # Each language is named in itself, so it can be found in either UI.
+        for key, label in (("", tr("跟随系统")), ("zh", "中文"), ("en", "English")):
+            a = QAction(label, self, checkable=True)
+            a.setChecked(key == self.settings.ui_language)
+            a.triggered.connect(lambda _=False, key=key: self.action_ui_language(key))
+            group.addAction(a)
+            langs.addAction(a)
+            self.language_actions[key] = a
         # Only in the AppImage: an optional menu entry pointing at its file.
         self.act_menu_entry = QAction(tr("添加到应用菜单"), self)
         self.act_menu_entry.triggered.connect(self.action_add_to_menu)
@@ -912,6 +925,21 @@ class MainWindow(StorageActions, QMainWindow):
         self.settings.due_days, self.settings.stale_days = r
         self._save_settings()
         self.refresh_reminders()
+
+    def action_ui_language(self, key: str) -> None:
+        """设置 › 界面语言: remembered now, used from the next start (every
+        window and dialog is built in one language)."""
+        if key not in settings_mod.UI_LANGUAGES:
+            return
+        self.language_actions[key].setChecked(True)
+        if key == self.settings.ui_language:
+            return
+        self.settings.ui_language = key
+        self._save_settings()
+        if i18n.resolve(key) == i18n.language():
+            self.notify(tr("界面语言已经是这个了。"), 6000)
+        else:
+            self.notify(tr("下次启动 forest 时换成新的界面语言。"), 10000)
 
     def action_chinese_font(self, key: str) -> None:
         """设置 › 中文字体: switch at once and remember it."""

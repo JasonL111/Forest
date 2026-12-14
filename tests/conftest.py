@@ -20,6 +20,17 @@ def lib_dir(tmp_path):
 TESTS_DIR = Path(__file__).parent
 
 
+@pytest.fixture(autouse=True)
+def chinese_ui(monkeypatch):
+    """Tests read forest's Chinese text whatever the machine's locale; a test
+    that wants English sets it itself, and every test starts in Chinese."""
+    from forest import i18n
+    monkeypatch.setattr(i18n, "system_language", lambda environ=None: i18n.ZH)
+    i18n.set_language(i18n.ZH)
+    yield
+    i18n.set_language(i18n.ZH)
+
+
 def bwrap_works() -> bool:
     """Whether the real bwrap can make a sandbox on this machine."""
     import subprocess

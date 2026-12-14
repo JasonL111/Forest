@@ -42,6 +42,7 @@ DATA_LITERALS = {
     ("gui/widgets.py", "[,，、]"), ("gui/widgets.py", "[,，、]$"),     # separators the user may type
     ("vault/body.py", "[ \t\u3000（(]"),
     ("llm/flatpak_sandbox.py", "（"), ("llm/flatpak_sandbox.py", "）"),   # around the guard's detail
+    ("gui/main_window.py", "中文"),   # a language's own name, the same in every UI
 }
 # English text that keeps some Chinese on purpose.
 EN_KEEPS_CHINESE = re.compile(r"中文|日本語|往来记录|送礼记录|答应过的事")
@@ -174,6 +175,15 @@ def test_tr_formats_and_falls_back(english):
     assert i18n.trn("{n} 人", 3) == "3 人"
 
 
+_SYSTEM_LANGUAGE = i18n.system_language   # conftest pins it to Chinese per test
+
+
+@pytest.fixture()
+def real_system_language(monkeypatch):
+    monkeypatch.setattr(i18n, "system_language", _SYSTEM_LANGUAGE)
+
+
+@pytest.mark.usefixtures("real_system_language")
 @pytest.mark.parametrize("env, lang", [
     ({"LANG": "zh_CN.UTF-8"}, "zh"),
     ({"LANG": "zh_TW.UTF-8"}, "zh"),
@@ -191,6 +201,7 @@ def test_system_language(env, lang):
     assert i18n.system_language(env) == lang
 
 
+@pytest.mark.usefixtures("real_system_language")
 def test_resolve_prefers_the_setting():
     assert i18n.resolve("en", {"LANG": "zh_CN.UTF-8"}) == "en"
     assert i18n.resolve("zh", {"LANG": "en_US.UTF-8"}) == "zh"

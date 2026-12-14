@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import sys
+from . import i18n
 from .i18n import tr
 
 
@@ -43,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     bundle.refresh_menu_icon()
     app.setWindowIcon(window_icon(flatpak.app_id() or "forest", appimage=bundle.appimage() is not None))
     s = settings_mod.load()
+    i18n.set_language(i18n.resolve(s.ui_language))
     theme.install(app, s.chinese_font)
     pinned = fixed_today()
     win = MainWindow(s, today=(lambda: pinned) if pinned else dt.date.today)

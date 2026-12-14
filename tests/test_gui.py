@@ -627,7 +627,7 @@ def test_settings_store_only_paths(win, lib, tmp_path):
     data = json.loads(path.read_text(encoding="utf-8"))
     assert set(data) == {"library", "recent_libraries", "stale_days", "due_days",
                          "model", "backend", "ctx", "kv_q8", "server_path", "draft_language",
-                         "chinese_font"}
+                         "chinese_font", "ui_language"}
     assert data["library"] == str(lib.resolve())
     text = path.read_text(encoding="utf-8")
     for word in ["Alex", "Morgan", "alex-morgan", "王晓", "OSU"]:
@@ -771,6 +771,62 @@ def test_chinese_font_setting(win, tmp_path):
     assert set(theme.CHINESE_FONTS) == set(settings_mod.CHINESE_FONTS)
 
 
+def test_ui_language_setting(win, tmp_path):
+    from forest import i18n
+    from forest import settings as settings_mod
+    assert win.settings.ui_language == ""
+    assert win.language_actions[""].isChecked()
+    win.language_actions["en"].trigger()
+    assert win.settings.ui_language == "en"
+    assert win.language_actions["en"].isChecked() and not win.language_actions[""].isChecked()
+    assert settings_mod.load(tmp_path / "cfg" / "settings.json").ui_language == "en"
+    # Takes effect on the next start: this window stays as it was built.
+    assert i18n.language() == "zh"
+    win.language_actions[""].trigger()
+    assert settings_mod.load(tmp_path / "cfg" / "settings.json").ui_language == ""
+
+
+def test_ui_language_setting_is_checked_on_load(tmp_path):
+    import json
+    from forest import settings as settings_mod
+    p = tmp_path / "settings.json"
+    assert settings_mod.load(p).ui_language == ""
+    p.write_text(json.dumps({"ui_language": "en"}))
+    assert settings_mod.load(p).ui_language == "en"
+    p.write_text(json.dumps({"ui_language": "klingon"}))
+    assert settings_mod.load(p).ui_language == ""
+
+
+def test_english_window_has_no_chinese_in_menus(app, lib, tmp_path, monkeypatch):
+    import re
+    from forest import i18n
+    for var, sub in (("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_RUNTIME_DIR", "run")):
+        (tmp_path / sub).mkdir(mode=0o700, exist_ok=True)
+        monkeypatch.setenv(var, str(tmp_path / sub))
+    i18n.set_language("en")
+    try:
+        w = MainWindow(settings_mod.Settings(), settings_path=tmp_path / "cfg" / "settings.json",
+                       prompter=FakePrompter(), today=lambda: TODAY)
+        assert w.open_library(lib)
+        texts = []
+        def walk(menu):
+            texts.append(menu.title())
+            for a in menu.actions():
+                if a.menu():
+                    walk(a.menu())
+                elif a.text():
+                    texts.append(a.text())
+        for a in w.menuBar().actions():
+            walk(a.menu())
+        allowed = {"中文"}   # the language and font names are written in themselves
+        cjk = [t for t in texts if re.search(r"[\u4e00-\u9fff]", t) and t not in allowed]
+        assert not cjk, cjk
+        assert "Settings" in texts
+        w.close()
+    finally:
+        i18n.set_language("zh")
+
+
 def test_chinese_font_setting_is_checked_on_load(tmp_path):
     import json
     from forest import settings as settings_mod
@@ -875,7 +931,7 @@ def test_model_lives_in_settings_menu(win, app):
     menus = {a.text(): a.menu() for a in win.menuBar().actions()}
     assert list(menus) == ["库", "人物", "设置"]
     items = [a.text() for a in menus["设置"].actions() if not a.isSeparator()]
-    assert items == ["本地模型…", "提醒设置…", "中文字体", "添加到应用菜单", "卸载 forest…"]
+    assert items == ["本地模型…", "提醒设置…", "中文字体", "界面语言（Language）", "添加到应用菜单", "卸载 forest…"]
     assert not win.act_menu_entry.isVisible()       # only in the AppImage
     assert win.act_model.shortcut().toString() == "Ctrl+,"
     win.act_model.trigger()

@@ -48,7 +48,7 @@ import tempfile
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from .i18n import tr
+from .i18n import tr, use_saved_setting
 
 MAGIC = b"RMVAULT1"
 VERSION = 1
@@ -529,6 +529,7 @@ def main(argv: list[str] | None = None) -> int:
     import getpass
     import sys
 
+    use_saved_setting()
     ap = argparse.ArgumentParser(prog="python3 -m forest.vaultcrypt",
                                  description=tr("forest 加密导出和导入"))
     sub = ap.add_subparsers(dest="cmd", required=True)
