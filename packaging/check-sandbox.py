@@ -1,4 +1,5 @@
 """Run with the extracted AppImage's isolated Python, in its root directory."""
+import datetime as dt
 import hashlib
 import os
 import subprocess
@@ -55,6 +56,9 @@ with TemporaryDirectory() as directory:
     # the actual packaged modules, then reload the setting with no real vault.
     from forest import i18n, settings
     from forest.gui.main_window import MainWindow
+    from forest.llm import prompts
+    from forest.vault.frontmatter import Document
+    from forest.vault.person import Person
     settings_path = tmp / "settings.json"
     with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(tmp / "config"),
                                  "XDG_STATE_HOME": str(tmp / "state"),
@@ -68,6 +72,28 @@ with TemporaryDirectory() as directory:
             assert not hasattr(window.editor, "summary")
             assert window.editor.btn_contact.text() == i18n.tr("记一次互动")
             assert window.editor.btn_gift.text() == i18n.tr("记一次往来")
+            page = window.assistant_page
+            assert page.current_task() == prompts.CHAT
+            assert page.task.buttons[0].text() == i18n.tr("自由对话")
+            assert page.task.buttons[prompts.TASKS.index(prompts.TOPICS)].text() == i18n.tr("会面准备")
+            page.question.setPlainText("A general question")
+            page.refresh_notes()
+            assert not page.notes_to_send()
+            free_chat = prompts.build_messages(prompts.CHAT, "Hi", [])
+            assert free_chat[-1]["content"] == "Hi"
+            assert "<笔记 " in free_chat[0]["content"]
+            # Instantiate the profile using packaged code and a synthetic contact.
+            window.editor._today = lambda: dt.date(2027, 3, 5)
+            doc = Document.parse("---\nname: Example\nbirthday: 2007-03-08\n---\n")
+            window.editor.set_person(Person(Path("example.md"), doc))
+            assert window.editor.age_label.text() == "19"
+            layout = window.editor.column_lay
+            titles = [w.text() for index in range(layout.count())
+                      if (w := layout.itemAt(index).widget()) is not None
+                      and w.objectName() == "CardTitle"]
+            assert titles[:3] == [i18n.tr("身份"), i18n.tr("基本信息"), i18n.tr("重要日期")]
+            assert "7" in window.editor.birthday_status.text()
+            window.editor.set_person(None)
             menus = [action.menu() for top in window.menuBar().actions() if top.menu()
                      for action in top.menu().actions() if action.menu()]
             selector, = (menu for menu in menus if menu.title() == i18n.tr("界面语言（Language）"))

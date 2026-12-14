@@ -1870,7 +1870,7 @@ def test_contact_group_and_one_email_is_one_plain_line(win, lib):
     win.select("lena-fischer")
     titles = [w.text() for w in win.editor.column.findChildren(QtWidgets.QLabel)
               if w.objectName() == "CardTitle"]
-    assert titles[:3] == ["身份", "联系方式", "承诺与跟进"]
+    assert titles[:5] == ["身份", "基本信息", "重要日期", "联系方式", "承诺与跟进"]
     email = win.editor.binding("email").widget
     assert isinstance(email, TagEdit)
     email.add("lena@example.de")
@@ -2114,7 +2114,7 @@ def test_location_replaces_timezone_without_losing_it(win, lib):
     path = lib / "people" / "wang-xiao.md"
     before = path.read_bytes()
     win.select("wang-xiao")
-    assert other_labels(win) == ["家乡", "生日", "常驻地", "语言", "时区"]
+    assert other_labels(win) == ["认识日期", "经过", "介绍人", "时区"]
     assert win.editor.binding("timezone").widget.text() == "Asia/Shanghai"
     assert "timezone" in win.editor.remove_buttons() and "location" not in win.editor.remove_buttons()
     win.editor.binding("location").widget.setText("杭州")
@@ -2195,3 +2195,132 @@ def test_read_only_person_has_no_add_or_remove(win, lib):
     win.rescan()
     win.select("wang-xiao")
     assert win.editor.btn_add_field is None and win.editor.remove_buttons() == {}
+
+
+def test_profile_dates_layout_and_live_age(win, lib):
+    win.select("lena-fischer")
+    ed = win.editor
+    titles = [w.text() for w in ed.column.findChildren(QtWidgets.QLabel)
+              if w.objectName() == "CardTitle" and not w.isHidden()]
+    assert titles[:3] == ["身份", "基本信息", "重要日期"]
+    assert titles[-1] == "其他" and "相识" not in titles
+    assert other_labels(win)[:3] == ["认识日期", "经过", "介绍人"]
+    birthday = ed.binding("birthday").widget
+    birthday.setText("2007/11")
+    assert ed.age_label.text() == "未填写"
+    assert "填写完整生日" in ed.birthday_status.text()
+    birthday.setText("2007/3/8")
+    assert ed.age_label.text() == "19"
+    assert "提前 7 天提醒" in ed.birthday_status.text()
+    assert win.save_current()
+    assert win.show_reminders()
+    assert "重要日期  1" in win.reminders_page.section_titles()
+    row = next(r for r in win.reminders_page.rows if r.title.text() == "生日")
+    assert row.stem == "lena-fischer" and row.pill.text() == "3 天后"
+    assert win.nav_reminders.badge.text() == "4"
+    assert b"important_dates" not in (lib / "people" / "lena-fischer.md").read_bytes()
+    assert b"\nage:" not in (lib / "people" / "lena-fischer.md").read_bytes()
+
+
+def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
+    from PySide6.QtCore import QTimer
+    from forest.gui.important_dates import DateDialog
+    from forest.important_dates import ImportantDate, KEY
+
+    assert win.select("lena-fischer")
+    ed = win.editor
+    path = lib / "people" / "lena-fischer.md"
+    before = path.read_bytes()
+
+    def fill(title, day, repeat, lead):
+        dlg = QtWidgets.QApplication.activeModalWidget()
+        if not isinstance(dlg, DateDialog):
+            if dlg:
+                dlg.reject()
+            return
+        dlg.title.setText(title)
+        dlg.day.setText(day)
+        dlg.repeat.setCurrentIndex(dlg.repeat.findData(repeat))
+        dlg.lead.setValue(lead)
+        dlg._accept_date()
+
+    def add():
+        return ed._date_rows.findChild(QtWidgets.QPushButton, "AddImportantDate")
+
+    def button(label):
+        return next(b for b in ed._date_rows.findChildren(QtWidgets.QPushButton)
+                    if not b.isHidden() and b.accessibleName() == label)
+
+    QTimer.singleShot(0, lambda: fill("周年纪念", "2020-03-15", "yearly", 12))
+    add().click()
+    assert ed.btn_save.isEnabled() and path.read_bytes() == before
+    assert win.save_current()
+    assert "周年纪念" in path.read_text()
+    assert win.show_reminders()
+    assert [r.title for r in win.reminders.important] == ["周年纪念"]
+    assert win.select("lena-fischer")
+    QTimer.singleShot(0, lambda: fill("年度聚会", "2027-03-05", "once", 0))
+    button("编辑: 周年纪念").click()
+    assert ImportantDate.decode(win.current.doc.get(KEY)[0]) == ImportantDate("年度聚会", TODAY, "once", 0)
+    assert win.save_current()
+    button("删除: 年度聚会").click()
+    win.prompter.queue("unsaved", "discard")
+    assert win.show_reminders()
+    assert [r.title for r in win.reminders.important] == ["年度聚会"]
+    assert win.select("lena-fischer")
+    button("删除: 年度聚会").click()
+    assert win.save_current()
+    assert not win.reminders.important
+
+
+def test_free_chat_requires_explicit_references_and_forgets_removed_history(win, app, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    page = win.assistant_page
+    assert win.show_assistant()
+    monkeypatch.setattr(page.ctl, "ready", lambda: True)
+    sent = []
+    monkeypatch.setattr(page.ctl, "send",
+                        lambda task, q, notes, people, lang, channel, **kw:
+                        (sent.append(prompts.build_messages(task, q, notes, people, lang, channel, **kw)), "")[1])
+    assert page.current_task() == prompts.CHAT
+    page.question.setPlainText("Is forestry relevant to 王晓? mail@example.com")
+    page.send()
+    assert sent[-1][-1]["content"] == "Is forestry relevant to 王晓? mail@example.com"
+    assert page.retrieval is None
+    page.ctl.piece.emit("First answer")
+    page.ctl.finished.emit("", False)
+    page.question.setPlainText("Follow-up")
+    page.send()
+    assert any(m["content"] == "First answer" for m in sent[-1])
+    page.ctl.finished.emit("", False)
+
+    QTest.keyClick(page.question, Qt.Key.Key_At)
+    assert page.who.stems() == []
+    page.who.completer.activated[str].emit("小王")
+    page.who._add_text("Lena Fischer")
+    page.question.setPlainText("Compare them")
+    page.send()
+    assert set(c.person.stem for c in page.notes_to_send()) == {"wang-xiao", "lena-fischer"}
+    assert "First answer" not in str(sent[-1])
+    assert '文件="wang-xiao.md"' in sent[-1][-1]["content"]
+    assert '文件="lena-fischer.md"' in sent[-1][-1]["content"]
+    page.ctl.piece.emit("Sensitive answer")
+    page.ctl.finished.emit("", False)
+    page._toggle("lena-fischer", False)
+    page.who.remove("wang-xiao")
+    page.question.setPlainText("What about now?")
+    page.send()
+    assert "Sensitive answer" not in str(sent[-1])
+    assert "wang-xiao.md" not in str(sent[-1])
+    assert "lena-fischer.md" not in str(sent[-1])
+
+    page.task.buttons[prompts.TASKS.index(prompts.ASK)].click()
+    page.ctl.piece.emit("Stale answer")
+    page.ctl.finished.emit("", False)
+    assert not page._answer and not page.who.stems()
+    page.task.buttons[prompts.TASKS.index(prompts.CHAT)].click()
+    page.question.setPlainText("Another chat")
+    page.send()
+    assert sent[-1][-1]["content"] == "Another chat" and len(sent[-1]) == 2

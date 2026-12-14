@@ -1,8 +1,7 @@
 """The person page: a profile header, grouped field cards, promises, notes.
 
 The Person's Document is the single source of truth.  The 资料 page edits its
-frontmatter, the 笔记 page its Markdown body; the 笔记 page also shows the
-filled-in 资料 fields above the text, so both pages show the whole file.  ``flush()`` copies only
+frontmatter and the 笔记 page its Markdown body.  ``flush()`` copies only
 the widgets whose value differs from what was loaded into the Document, so a
 field you did not touch is never rewritten.  ``refresh()`` loads the widgets
 again from the Document.
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import important_dates as dates
 from .. import reminders as rem
 from ..i18n import language, tr, tr_noop
 from ..vault import body as bodyops
@@ -30,6 +30,7 @@ from ..vault.library import sha256
 from ..vault.person import CONTACT_FIELDS, VALIDATORS, Person
 from . import labels as L
 from . import theme
+from .important_dates import DateDialog, REPEAT_LABELS, lead_label
 from .people import detail_line
 from .preview import SafeBrowser
 from .promises import PromisePanel
@@ -62,10 +63,10 @@ _KNOWN = {k for k, _, _ in KNOWN_FIELDS}
 
 GROUPS: list[tuple[str, list[str]]] = [
     (L.GROUP_IDENTITY, ["name", "aliases", "tags"]),
+    (L.GROUP_INFO, ["hometown", "birthday", "age", "location", "language"]),
     (L.GROUP_CONTACT, ["email", "phone"]),
     (L.GROUP_WORK, ["role", "org", "field"]),
-    (L.GROUP_MET, ["met", "met_via", "introduced_by"]),
-    (L.GROUP_OTHER, ["hometown", "birthday", "location", "language"]),  # other keys follow
+    (L.GROUP_OTHER, ["met", "met_via", "introduced_by"]),  # other keys follow
 ]
 field_label = L.field_label
 PROMISES_AFTER = L.GROUP_CONTACT
@@ -405,6 +406,9 @@ class PersonEditor(QWidget):
 
     def _clear_form(self) -> None:
         self.btn_add_field = None
+        self.age_label = None
+        self.birthday_status = None
+        self._date_rows = None
         self.promises.setParent(self._parked)
         self.btn_delete.setParent(self._parked)
         self.btn_delete.hide()
@@ -438,12 +442,18 @@ class PersonEditor(QWidget):
             self._add_section(tr("资料"), note)
         else:
             labels = {k: (lab, kind) for k, lab, kind in KNOWN_FIELDS}
-            extras = [k for k in doc.keys() if k not in _KNOWN and not self._retired(k)]
+            extras = [k for k in doc.keys() if k not in _KNOWN and k not in ("age", dates.KEY)
+                      and not self._retired(k)]
             for title, keys in GROUPS:
                 if title == L.GROUP_OTHER:
                     keys = keys + extras
                 card = _Card()
                 for key in keys:
+                    if key == "age":
+                        self.age_label = _label("", "FieldLabel")
+                        self.age_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                        card.add_row(field_label(key), self.age_label)
+                        continue
                     kind = labels[key][1] if key in labels else None
                     label = field_label(key)
                     present = doc.has(key)
@@ -456,6 +466,8 @@ class PersonEditor(QWidget):
                     if isinstance(original, str) and not _single_line_ok(original):
                         editable = False
                     widget = self._make_widget(kind, original, editable, present, key)
+                    if key == "birthday" and isinstance(widget, QLineEdit):
+                        widget.textChanged.connect(self.refresh_date_display)
                     shown = widget
                     if key not in _KNOWN and not read_only_person:
                         shown = self._with_remove(widget, key)
@@ -474,6 +486,8 @@ class PersonEditor(QWidget):
                     rl.addStretch(1)
                     card.add_row("", row)
                 self._add_section(tr(title), card)
+                if title == L.GROUP_INFO:
+                    self._add_important_dates()
                 if title == PROMISES_AFTER:
                     self._add_promises()
                     promises_added = True
@@ -522,6 +536,8 @@ class PersonEditor(QWidget):
         key = L.key_for_name(name, p.doc.keys() if p else [])
         if key is None:
             return tr(L.ERR_NAME_FORM)
+        if key in ("age", dates.KEY):
+            return tr("请在资料页管理年龄和重要日期。")
         if key in HIDDEN_KEYS:
             return tr("「{label}」由「记一次互动」自动填写", label=field_label(key))
         if p is not None and p.doc.has(key) and not p.doc.is_editable(key):
@@ -573,6 +589,110 @@ class PersonEditor(QWidget):
         if p.doc.remove(key):
             p.dirty = True
             self.refresh()
+            self.edited.emit()
+
+    def _add_important_dates(self) -> None:
+        card = _Card()
+        self.birthday_status = _label("", "Hint")
+        self.birthday_status.setWordWrap(True)
+        card.add_row(None, self.birthday_status)
+        self._date_rows = QWidget()
+        lay = QVBoxLayout(self._date_rows)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        card.add_row(None, self._date_rows)
+        self._add_section(tr("重要日期"), card)
+        self.refresh_date_display()
+        self._refresh_important_date_rows()
+
+    def refresh_date_display(self, *_args) -> None:
+        if self.age_label is None:
+            return
+        birthday = dates.full_date(self._value("birthday"))
+        age = dates.age_on(birthday, self._today())
+        # Keep older manually recorded ages, but don't infer from partial birthdays.
+        legacy_age = self.person.field("age")
+        self.age_label.setText(str(age) if age is not None else legacy_age or tr("未填写"))
+        self.age_label.setToolTip(tr("根据完整生日计算周岁") if age is not None else "")
+        if self.birthday_status is not None:
+            if age is not None:
+                self.birthday_status.setText(tr(
+                    "生日 · 每年 {month}/{day} · 提前 7 天提醒",
+                    month=birthday.month, day=birthday.day))
+            else:
+                self.birthday_status.setText(tr("填写完整生日后，自动添加每年生日提醒。"))
+
+    def _refresh_important_date_rows(self) -> None:
+        p = self.person
+        lay = self._date_rows.layout()
+        while lay.count():
+            item = lay.takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+        entries = dates.records(p.doc.get(dates.KEY))
+        editable = p.read_only_reason is None and p.doc.is_editable(dates.KEY)
+        unreadable = p.doc.has(dates.KEY) and not p.doc.is_editable(dates.KEY)
+        for index, raw in enumerate(entries):
+            entry = dates.ImportantDate.decode(raw)
+            if entry is None:
+                unreadable = True
+                continue
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            label = _label(" · ".join((entry.title, entry.date.isoformat(),
+                                      tr(REPEAT_LABELS[entry.repeat]), lead_label(entry.lead))), "Hint")
+            label.setWordWrap(True)
+            h.addWidget(label, 1)
+            if editable:
+                for text, callback in ((tr("编辑"), self._edit_important_date),
+                                       (tr("删除"), self._delete_important_date)):
+                    btn = QPushButton(text)
+                    btn.setProperty("flat", True)
+                    btn.setAccessibleName(f"{text}: {entry.title}")
+                    btn.clicked.connect(lambda _=False, i=index, cb=callback: cb(i))
+                    h.addWidget(btn)
+            lay.addWidget(row)
+        if unreadable:
+            warning = _label(tr("部分重要日期无法在界面中读取，原始内容已保留。"), "Hint")
+            warning.setWordWrap(True)
+            lay.addWidget(warning)
+        if editable:
+            btn = QPushButton(tr("＋ 添加重要日期"))
+            btn.setObjectName("AddImportantDate")
+            btn.setProperty("flat", True)
+            btn.clicked.connect(lambda: self._edit_important_date())
+            lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def _edit_important_date(self, index=None) -> None:
+        p = self.person
+        if p is None or p.read_only_reason or not p.doc.is_editable(dates.KEY):
+            return
+        entries = dates.records(p.doc.get(dates.KEY))
+        current = dates.ImportantDate.decode(entries[index]) if index is not None else None
+        dialog = DateDialog(self, self._today(), current)
+        if dialog.exec() and self.person is p and dialog.entry is not None:
+            if index is None:
+                entries.append(dialog.entry.encode())
+            else:
+                entries[index] = dialog.entry.encode()
+            self._save_important_dates(entries)
+
+    def _delete_important_date(self, index: int) -> None:
+        p = self.person
+        if p is None or p.read_only_reason or not p.doc.is_editable(dates.KEY):
+            return
+        entries = dates.records(p.doc.get(dates.KEY))
+        if 0 <= index < len(entries):
+            del entries[index]
+            self._save_important_dates(entries)
+
+    def _save_important_dates(self, entries: list[str]) -> None:
+        # Like custom fields, this marks the same contact document dirty. No new
+        # sidecar file, autosave, background service or unencrypted storage.
+        if self.person.set(dates.KEY, entries):
+            self._refresh_important_date_rows()
             self.edited.emit()
 
     def _add_promises(self) -> None:

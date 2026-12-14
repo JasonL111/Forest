@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import QMimeData, QStringListModel, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QMimeData, QStringListModel, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCompleter, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit,
@@ -41,6 +41,7 @@ KLIPPER_HINT = "x-kde-passwordManagerHint"
 LAYER_LABELS = {rt.MANUAL: tr_noop("你选的"), rt.TAG: tr_noop("带这个标签"), rt.MENTION: tr_noop("问题里提到了"),
                 rt.KEYWORD: tr_noop("关键词相关")}
 PLACEHOLDERS = {
+    prompts.CHAT: tr_noop("聊聊你的问题。输入 @ 可搜索并添加联系人参考资料。"),
     prompts.ASK: tr_noop("问点什么，比如：Lena 在哪家公司？我答应过王晓什么？"),
     prompts.DRAFT: tr_noop("想说什么，比如：谢谢他上次的建议，问问暑期实习的时间。可以不写。"),
     prompts.TOPICS: tr_noop("有什么想补充的，比如：这次是去 office hour。可以不写。"),
@@ -55,6 +56,7 @@ class PeopleEdit(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._people: dict[str, Person] = {}
+        self._choices: dict[str, str] = {}
         self._stems: list[str] = []
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -74,9 +76,14 @@ class PeopleEdit(QWidget):
 
     def set_people(self, people: dict[str, Person]) -> None:
         self._people = people
-        self._model.setStringList(sorted({p.name for p in people.values() if p.name}
-                                         | {a for p in people.values() for a in p.aliases if a}
-                                         | set(people), key=str.casefold))
+        choices = {}
+        for stem, p in people.items():
+            for name in {stem, p.name, *p.aliases}:
+                if name.strip():
+                    choices.setdefault(name, set()).add(stem)
+        self._choices = {name if len(stems) == 1 else f"{name} [{stem}]": stem
+                         for name, stems in choices.items() for stem in stems}
+        self._model.setStringList(sorted(self._choices, key=str.casefold))
         kept = [s for s in self._stems if s in people]
         if kept != self._stems:
             self._stems = kept
@@ -95,10 +102,8 @@ class PeopleEdit(QWidget):
         t = text.strip().casefold()
         if not t:
             return None
-        for stem, p in sorted(self._people.items()):
-            if t == stem.casefold() or t == p.name.casefold() or t in (a.casefold() for a in p.aliases):
-                return stem
-        return None
+        matches = {stem for label, stem in self._choices.items() if label.casefold() == t}
+        return next(iter(matches)) if len(matches) == 1 else None
 
     def _add_text(self, text: str) -> None:
         stem = self.find(text)
@@ -180,12 +185,16 @@ class AssistantPage(QWidget):
         self.retrieval: rt.Retrieval | None = None
         self._off: set[str] = set()              # notes switched off by hand
         self._used: list[rt.Candidate] = []      # notes sent with the last question
-        self._last_task = prompts.ASK
+        self._last_task = prompts.CHAT
+        self._active_task = prompts.CHAT
+        self._history: list[tuple[str, str]] = []
+        self._sent_question = ""
+        self._accept_turn = False
         self._last_channel = "wechat"
         self._answer = ""
 
         self.title = _label(tr("助手"), "Display")
-        self.subtitle = _label(tr("只根据你的笔记回答。问题和回答只留在这个页面上，不写日志，也不会写回笔记。"),
+        self.subtitle = _label(tr("在本地讨论问题或使用人物笔记。问题和回答不写日志，也不会写回笔记。"),
                                "Subtitle")
         self.subtitle.setWordWrap(True)
         head = QWidget()
@@ -221,7 +230,7 @@ class AssistantPage(QWidget):
         self.task = _Segmented([tr(prompts.TASK_LABELS[t]) for t in prompts.TASKS])
         self.task.group.idClicked.connect(lambda _i: self._task_changed())
         self.who = PeopleEdit()
-        self.who.changed.connect(self._schedule)
+        self.who.changed.connect(self._references_changed)
         self.tag = ChevronCombo()
         self.tag.addItem(tr(NO_TAG))
         self.tag.setMinimumWidth(160)
@@ -241,6 +250,7 @@ class AssistantPage(QWidget):
         self.channel = _Segmented([tr(prompts.CHANNEL_LABELS[k]) for k in prompts.CHANNELS])
         self.channel.setFixedWidth(240)
         self.question = QPlainTextEdit()
+        self.question.installEventFilter(self)
         self.question.setObjectName("QuestionEdit")
         self.question.setTabChangesFocus(True)
         self.question.setFixedHeight(86)
@@ -283,7 +293,13 @@ class AssistantPage(QWidget):
         self.ask_card = _Card()
         self.ask_card.add_row(tr("任务"), tw)
         self.ask_card.add_row(tr("关于谁"), self.who)
-        self.ask_card.add_row(tr("标签"), _left(self.tag))
+        self.tag_row = QWidget()
+        th = QHBoxLayout(self.tag_row)
+        th.setContentsMargins(0, 0, 0, 0)
+        th.addWidget(_label(tr("标签"), "FieldLabel"))
+        th.addWidget(self.tag)
+        th.addStretch()
+        self.ask_card.add_row(None, self.tag_row)
         self.ask_card.add_row(None, qw)
 
         # ---- notes that would be sent
@@ -433,7 +449,9 @@ class AssistantPage(QWidget):
 
     def reset(self) -> None:
         """Forget the question and the answer (another library was opened)."""
-        self.ctl.stop()
+        self._forget_turn()
+        self.task.buttons[prompts.TASKS.index(prompts.CHAT)].setChecked(True)
+        self._task_changed()
         self.question.clear()
         self.who.set_stems([])
         self._off.clear()
@@ -443,8 +461,49 @@ class AssistantPage(QWidget):
         self.answer_title.hide()
         self.answer_card.hide()
 
+    def _forget_turn(self) -> None:
+        self._accept_turn = False
+        self.ctl.stop()
+        self._history.clear()
+        self._sent_question = ""
+        self._used = []
+        self._answer = ""
+        self.answer.clear()
+        self.used_label.clear()
+        self.answer_state.clear()
+        self.answer_title.hide()
+        self.answer_card.hide()
+
+    def _references_changed(self) -> None:
+        if self.current_task() == prompts.CHAT:
+            self._forget_turn()
+            self._off.intersection_update(self.who.stems())
+        self._schedule()
+
+    def eventFilter(self, watched, event):
+        if (watched is self.question and event.type() == QEvent.Type.KeyPress
+                and event.text() == "@" and self.current_task() == prompts.CHAT):
+            cursor = self.question.textCursor()
+            before = self.question.toPlainText()[:cursor.position()]
+            if not before or before[-1].isspace():
+                self.who.input.setFocus()
+                self.who.completer.complete()
+                return True
+        return super().eventFilter(watched, event)
+
     def _task_changed(self) -> None:
         task = self.current_task()
+        if task != self._active_task:
+            self._forget_turn()
+            self._active_task = task
+            self.who.input.clear()
+            self.question.clear()
+            self.who.set_stems([])
+            self._off.clear()
+            self.tag.setCurrentIndex(0)
+        self.tag_row.setVisible(task != prompts.CHAT)
+        self.who.input.setPlaceholderText(tr("@ 搜索或添加联系人") if task == prompts.CHAT
+                                          else tr("输入姓名添加"))
         self.lang_row.setVisible(task == prompts.DRAFT)
         self.question.setPlaceholderText(tr(PLACEHOLDERS[task]))
         self._schedule()
@@ -463,6 +522,8 @@ class AssistantPage(QWidget):
         system = prompts.system_prompt(task, self.current_language(), self.current_channel())
         instr = prompts.instruction(task, self.question.toPlainText(), self._people_names(self.who.stems()),
                                     self.current_language(), self.current_channel())
+        if task == prompts.CHAT:
+            instr += "\n" + "\n".join(text for pair in self._history for text in pair)
         return max(0, rt.token_budget(self.context_length(), system, instr,
                                       reserve=prompts.MAX_ANSWER_TOKENS[task]) - WRAP_OVERHEAD)
 
@@ -474,7 +535,10 @@ class AssistantPage(QWidget):
         # A draft or a topic list is about the people you picked (and the
         # tag, if any); the request text does not pull in other people.
         search = q if self.current_task() == prompts.ASK else ""
-        if not self.people or not (search.strip() or manual or tag):
+        if self.current_task() == prompts.CHAT:
+            chosen = [self.people[s] for s in manual if s in self.people]
+            self.retrieval = rt.retrieve(chosen, "", self.budget(), manual=manual) if chosen else None
+        elif not self.people or not (search.strip() or manual or tag):
             self.retrieval = None
         else:
             self.retrieval = rt.retrieve(list(self.people.values()), search, self.budget(),
@@ -495,12 +559,16 @@ class AssistantPage(QWidget):
         if not rows:
             first = (tr("还没有要发的笔记。输入问题，或者在「关于谁」里选人、选一个标签。")
                      if self.current_task() == prompts.ASK else tr("在「关于谁」里选要写给谁、要见谁。"))
+            if self.current_task() == prompts.CHAT:
+                first = tr("自由对话默认不读取人物笔记。可以用 @ 或手动选择联系人。")
             empty = _label(first if r is None else tr("没找到相关的笔记。可以在「关于谁」里直接选人。"), "ReminderDetail")
             empty.setWordWrap(True)
             self.notes_box.addWidget(empty)
         self._update_notes_hint()
 
     def _toggle(self, stem: str, on: bool) -> None:
+        if self.current_task() == prompts.CHAT:
+            self._forget_turn()
         if on:
             self._off.discard(stem)
         else:
@@ -555,15 +623,15 @@ class AssistantPage(QWidget):
         if not self.ctl.ready():
             return tr("模型就绪后才能发送")
         task = self.current_task()
-        if task == prompts.ASK and not self.question.toPlainText().strip():
+        if task in (prompts.ASK, prompts.CHAT) and not self.question.toPlainText().strip():
             return tr("先写下问题")
-        if task != prompts.ASK and not self.who.stems():
+        if task in (prompts.DRAFT, prompts.TOPICS) and not self.who.stems():
             return tr("先在「关于谁」里选一个人")
         if task == prompts.DRAFT and not self.language.text().strip():
             return tr("写上用什么语言，比如 English")
         if task == prompts.DRAFT and not self.language_ok():
             return tr("语言只写名字就好，比如 English、日本語，最多 {max} 个字", max=prompts.MAX_LANGUAGE_LEN)
-        if not self.notes_to_send() and task != prompts.ASK:
+        if not self.notes_to_send() and task in (prompts.DRAFT, prompts.TOPICS):
             return tr("要选的人的笔记一篇也没有打开")
         return ""
 
@@ -595,8 +663,14 @@ class AssistantPage(QWidget):
         if not names and task != prompts.ASK and len(send) == 1:
             names = [send[0].person.name or send[0].person.stem]
         notes = [prompts.Note(f"{c.person.stem}.md", c.text) for c in send]
-        err = self.ctl.send(task, self.question.toPlainText(), notes, names,
-                            self.current_language(), self.current_channel())
+        question = self.question.toPlainText()
+        opts = {"history": tuple(self._history)} if task == prompts.CHAT else {}
+        err = self.ctl.send(task, question, notes, names,
+                            self.current_language(), self.current_channel(), **opts)
+        self._accept_turn = not err
+        self._sent_question = question
+        if task == prompts.CHAT and not err:
+            self.question.clear()
         self._used = send
         self._last_task = task
         self._last_channel = self.current_channel()
@@ -611,19 +685,28 @@ class AssistantPage(QWidget):
         self._update_buttons()
 
     def _on_piece(self, text: str) -> None:
+        if not self._accept_turn:
+            return
         self._answer += text
         self.answer.setText(self._answer)
 
     def _on_finished(self, err: str, stopped: bool) -> None:
+        if not self._accept_turn:
+            self._update_buttons()
+            return
+        self._accept_turn = False
         if err:
             self.answer_state.setText(err)
         elif stopped:
             self.answer_state.setText(tr("已停止，回答不完整。"))
         elif not self._answer.strip():
             self.answer_state.setText(tr("模型没有给出回答。"))
+        elif self._last_task == prompts.CHAT:
+            self._history = (self._history + [(self._sent_question[:1200], self._answer[:1600])])[-2:]
+            self.answer_state.setText(tr("自由对话可使用模型自身知识。请核实重要信息。"))
         else:
             self.answer_state.setText(tr("回答只根据上面列出的笔记。请自己再核对一遍。"))
-        self.not_found.setVisible(prompts.says_not_in_notes(self._answer))
+        self.not_found.setVisible(self._last_task != prompts.CHAT and prompts.says_not_in_notes(self._answer))
         self._update_buttons()
 
     # ------------------------------------------------------------ actions
