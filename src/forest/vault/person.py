@@ -182,3 +182,12 @@ class Person:
 
     def set_task(self, task: bodyops.Task, done: bool) -> None:
         self.set_body(bodyops.set_task(self.doc.body, task.line, task.raw, done))
+
+    def add_task(self, title: str, due: dt.date | None = None) -> None:
+        self.set_body(bodyops.add_task(self.doc.body, title, due, self.doc.newline))
+
+    def edit_task(self, task: bodyops.Task, title: str, due: dt.date | None = None) -> None:
+        self.set_body(bodyops.edit_task(self.doc.body, task.line, task.raw, title, due))
+
+    def delete_task(self, task: bodyops.Task) -> None:
+        self.set_body(bodyops.delete_task(self.doc.body, task.line, task.raw))

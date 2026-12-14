@@ -16,11 +16,12 @@ from typing import Callable
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
-    QStackedWidget, QToolButton, QVBoxLayout, QWidget,
+    QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+    QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout,
+    QWidget,
 )
 
+from .. import reminders as rem
 from ..vault import body as bodyops
 from ..vault.frontmatter import FrontmatterError, _yaml_printable
 from ..vault.library import sha256
@@ -29,6 +30,7 @@ from . import labels as L
 from . import theme
 from .people import detail_line
 from .preview import SafeBrowser
+from .promises import PromisePanel
 from .widgets import DateEdit, TagEdit, valid_date_text
 
 TEXT, LIST, DATE = "text", "list", "date"
@@ -294,6 +296,7 @@ class PersonEditor(QWidget):
         self._loading = False
         self._today = today
         self._tasks: list[bodyops.Task] = []
+        self.due_days: Callable[[], int] = lambda: rem.DEFAULT_DUE_DAYS
 
         # ---- header
         self.avatar_image: Callable[[str], object] = lambda stem: None   # own picture, if any
@@ -357,22 +360,19 @@ class PersonEditor(QWidget):
         self.column_lay = QVBoxLayout(self.column)
         self.column_lay.setContentsMargins(0, 8, 0, 28)
         self.column_lay.setSpacing(6)
-        self.tasks_list = QListWidget()
-        self.tasks_list.setObjectName("TaskList")
-        self.tasks_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.tasks_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.tasks_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.tasks_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
-        self.tasks_list.itemChanged.connect(self._on_task_toggled)
-        self.tasks_empty = _label("还没有。在笔记的「答应过的事」一节写一行 - [ ]，就会出现在这里。", "Hint")
-        self.tasks_empty.setWordWrap(True)
-        # The promise list and its empty hint outlive each rebuilt form.  Between
-        # forms they wait inside this hidden holder: a widget with no parent that
-        # is shown becomes a window of its own.
+        # 答应过的事: tick, add, edit and delete promises.  They are stored as
+        # task lines in the notes, so every change goes through the notes.
+        self.promises = PromisePanel()
+        self.promises.toggled.connect(self.toggle_task)
+        self.promises.added.connect(self.add_task)
+        self.promises.edited.connect(self.edit_task)
+        self.promises.deleted.connect(self.delete_task)
+        # The promise panel outlives each rebuilt form (so a half-typed promise
+        # survives a save).  Between forms it waits inside this hidden holder:
+        # a widget with no parent that is shown becomes a window of its own.
         self._parked = QWidget(self)
         self._parked.hide()
-        self.tasks_list.setParent(self._parked)
-        self.tasks_empty.setParent(self._parked)
+        self.promises.setParent(self._parked)
         self.btn_delete = QPushButton("删除…", self._parked)
         self.btn_delete.setProperty("danger", True)
         self.btn_delete.setToolTip("移入回收站，可恢复")
@@ -431,6 +431,8 @@ class PersonEditor(QWidget):
 
     # ------------------------------------------------------------- loading
     def set_person(self, person: Person | None) -> None:
+        if person is not self.person:
+            self.promises.reset_input()
         self.person = person
         self.refresh()
 
@@ -441,14 +443,14 @@ class PersonEditor(QWidget):
             p = self.person
             self.body_edit.setPlainText(p.body if p else "")
             self._body_touched = False
-            self._refresh_tasks()
+            self._refresh_tasks(force=True)
             if self.btn_preview.isChecked():
                 self._render_preview()
             ro = p is None or p.read_only_reason is not None
             self.body_edit.setReadOnly(ro)
             self.btn_contact.setEnabled(not ro)
             self.btn_gift.setEnabled(not ro)
-            self.tasks_list.setEnabled(not ro)
+            self.promises.set_read_only(ro)
             if p is not None and p.read_only_reason:
                 reason = {"symlink": "这是一个软链接文件", "unclosed": "frontmatter 没有闭合的 ---"}
                 self.show_banner(f"只读：{reason.get(p.read_only_reason, p.read_only_reason)}，应用不会修改它。")
@@ -462,8 +464,7 @@ class PersonEditor(QWidget):
 
     def _clear_form(self) -> None:
         self.btn_add_field = None
-        self.tasks_list.setParent(self._parked)
-        self.tasks_empty.setParent(self._parked)
+        self.promises.setParent(self._parked)
         self.btn_delete.setParent(self._parked)
         self.btn_delete.hide()
         while self.column_lay.count():
@@ -634,13 +635,8 @@ class PersonEditor(QWidget):
 
     def _add_promises(self) -> None:
         card = _Card()
-        holder = QWidget()
-        hv = QVBoxLayout(holder)
-        hv.setContentsMargins(0, 0, 0, 0)
-        hv.setSpacing(0)
-        hv.addWidget(self.tasks_list)
-        hv.addWidget(self.tasks_empty)
-        card.add_row(None, holder)
+        card.add_row(None, self.promises)
+        self.promises.show()
         self._add_section(L.PROMISES, card)
 
     def _make_widget(self, kind, original, editable, present, key) -> QWidget:
@@ -666,20 +662,18 @@ class PersonEditor(QWidget):
             w.setToolTip("这个字段的写法在界面里只读，原样保留")
         return w
 
-    def _refresh_tasks(self) -> None:
-        self.tasks_list.blockSignals(True)
-        self.tasks_list.clear()
-        self._tasks = self.person.tasks() if self.person else []
-        for t in self._tasks:
-            item = QListWidgetItem(t.text)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if t.done else Qt.CheckState.Unchecked)
-            self.tasks_list.addItem(item)
-        self.tasks_list.blockSignals(False)
-        rows = sum(self.tasks_list.sizeHintForRow(i) for i in range(self.tasks_list.count()))
-        self.tasks_list.setFixedHeight(max(0, rows + 4))
-        self.tasks_list.setVisible(bool(self._tasks))
-        self.tasks_empty.setVisible(not self._tasks)
+    def refresh_promises(self) -> None:
+        """Redraw the promises, e.g. after the reminder settings changed."""
+        self._refresh_tasks(force=True)
+
+    def _refresh_tasks(self, force: bool = False) -> None:
+        """Show the promises in the notes as they stand, unsaved edits included."""
+        tasks = bodyops.list_tasks(self.body_edit.toPlainText()) if self.person else []
+        if not force and [(t.done, t.text) for t in tasks] == [(t.done, t.text) for t in self._tasks]:
+            self._tasks = tasks
+            return
+        self._tasks = tasks
+        self.promises.set_tasks(tasks, self._today(), self.due_days())
 
     # -------------------------------------------------------------- header
     def _value(self, key: str) -> str:
@@ -765,6 +759,7 @@ class PersonEditor(QWidget):
     def _on_body_changed(self) -> None:
         if not self._loading:
             self._body_touched = True
+            self._refresh_tasks()
             self.edited.emit()
 
     def validate(self) -> list[str]:
@@ -845,27 +840,68 @@ class PersonEditor(QWidget):
         self.refresh()
         self.edited.emit()
 
-    def toggle_task(self, index: int, done: bool) -> None:
-        self.flush()
-        fresh = self.person.tasks()
-        old = self._tasks[index]
-        match = next((t for t in fresh if t.line == old.line and t.raw == old.raw), None)
-        if match is None:
-            self.message.emit("正文已改动，任务列表已刷新，请再勾一次。")
-            self.refresh()
-            return
-        try:
-            self.person.set_task(match, done)
-        except bodyops.LineMismatch:
-            self.message.emit("正文已改动，任务列表已刷新，请再勾一次。")
-        self.refresh()
-        self.edited.emit()
+    # ----------------------------------------------------------- promises
+    def _change_promises(self, index: int | None, change: Callable[[bodyops.Task | None], None]) -> bool:
+        """Apply ``change`` to the notes and show the result in both places.
 
-    def _on_task_toggled(self, item: QListWidgetItem) -> None:
-        if self._loading:
-            return
-        row = self.tasks_list.row(item)
-        self.toggle_task(row, item.checkState() == Qt.CheckState.Checked)
+        Unsaved edits are kept: the notes text is copied into the Document
+        first, and the form is not rebuilt, so a half-typed field stays as it
+        is.  ``index`` is the promise's place in the panel; if the notes no
+        longer hold that promise there, nothing changes."""
+        p = self.person
+        if p is None or p.read_only_reason:
+            return False
+        shown = list(self._tasks)
+        self.flush()
+        task = None
+        if index is not None:
+            fresh = p.tasks()
+            if (not (0 <= index < len(shown)) or index >= len(fresh)
+                    or (fresh[index].done, fresh[index].text) != (shown[index].done, shown[index].text)):
+                self.message.emit("笔记已改动，答应过的事已刷新，请再试一次。")
+                self._reload_body()
+                return False
+            task = fresh[index]
+        try:
+            change(task)
+        except bodyops.LineMismatch:
+            self.message.emit("笔记已改动，答应过的事已刷新，请再试一次。")
+            self._reload_body()
+            return False
+        self._reload_body()
+        self.edited.emit()
+        return True
+
+    def _reload_body(self) -> None:
+        """Show the Document's body in the notes and the panel again."""
+        self._loading = True
+        try:
+            self.body_edit.setPlainText(self.person.body)
+            self._body_touched = False
+            self._refresh_tasks(force=True)
+            if self.btn_preview.isChecked():
+                self._render_preview()
+        finally:
+            self._loading = False
+
+    def toggle_task(self, index: int, done: bool) -> bool:
+        return self._change_promises(index, lambda t: self.person.set_task(t, done))
+
+    def add_task(self, text: str, due: dt.date | None = None) -> bool:
+        if not text.strip():
+            return False
+        ok = self._change_promises(None, lambda _t: self.person.add_task(text, due))
+        if ok:
+            self.promises.reset_input()
+        return ok
+
+    def edit_task(self, index: int, text: str, due: dt.date | None = None) -> bool:
+        if not text.strip():
+            return False
+        return self._change_promises(index, lambda t: self.person.edit_task(t, text, due))
+
+    def delete_task(self, index: int) -> bool:
+        return self._change_promises(index, lambda t: self.person.delete_task(t))
 
     # ------------------------------------------------------------ preview
     def _toggle_preview(self, on: bool) -> None:

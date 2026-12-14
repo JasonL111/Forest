@@ -151,7 +151,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.setWindowTitle("forest")
         self.resize(1200, 800)
 
-        # ---- sidebar: title, search, tag filter, list
+        # ---- sidebar: 提醒 and 助手, then the 联系人 group (title, search, tag filter, list)
         self.search = QLineEdit()
         self.search.setObjectName("SearchField")
         self.search.setPlaceholderText("搜索")
@@ -196,15 +196,17 @@ class MainWindow(StorageActions, QMainWindow):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(12, 16, 12, 10)
         ll.setSpacing(8)
+        # 提醒 and 助手 are pages of their own, so they sit above the 联系人
+        # group; everything under the 联系人 heading is about contacts.
+        ll.addWidget(self.nav_reminders)
+        ll.addWidget(self.nav_assistant)
+        ll.addSpacing(12)
         head = QHBoxLayout()
         head.setContentsMargins(6, 0, 0, 0)
         head.addWidget(self.sidebar_title)
         head.addStretch(1)
         head.addWidget(self.btn_add)
         ll.addLayout(head)
-        ll.addWidget(self.nav_reminders)
-        ll.addWidget(self.nav_assistant)
-        ll.addSpacing(2)
         ll.addWidget(self.search)
         ll.addWidget(self.tag_filter)
         ll.addWidget(self.list, 1)
@@ -235,6 +237,7 @@ class MainWindow(StorageActions, QMainWindow):
 
         self.editor = PersonEditor(confirm_link=lambda url: self.prompter.confirm_link(self, url),
                                    today=today)
+        self.editor.due_days = lambda: self.settings.due_days
         self.editor.edited.connect(self._update_title)
         self.editor.message.connect(lambda m: self.notify(m, 8000))
         self.editor.btn_contact.clicked.connect(self.action_contact)
@@ -272,7 +275,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.content.addWidget(self.reminders_page)
         self.model_page = ModelPage(self.models)
         self.content.addWidget(self.model_page)
-        self.assistant_page = AssistantPage(self.assistant, self.models)
+        self.assistant_page = AssistantPage(self.assistant, self.models, prompter=self.prompter)
         self.assistant_page.open_model_page.connect(self.show_model)
         self.assistant_page.record_contact.connect(self.log_contact_from_assistant)
         self.content.addWidget(self.assistant_page)
@@ -923,6 +926,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.settings.due_days, self.settings.stale_days = r
         self._save_settings()
         self.refresh_reminders()
+        self.editor.refresh_promises()
 
     def action_chinese_font(self, key: str) -> None:
         """设置 › 中文字体: switch at once and remember it."""

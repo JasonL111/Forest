@@ -112,6 +112,10 @@ class FakePrompter:
     def choose_library(self, parent, start):
         return self._next("library")
 
+    def prepare_mail(self, parent, addresses, subject, name=""):
+        self.asked.append(("prepare_mail", list(addresses), subject, name))
+        return self._next("prepare_mail")
+
     def info(self, parent, title, text):
         self.asked.append(("info", title))
         self.info_text = text
@@ -464,14 +468,155 @@ def test_toggle_task(win, lib):
     path = lib / "people" / "alex-morgan.md"
     before = path.read_bytes()
     win.select("alex-morgan")
-    lst = win.editor.tasks_list
-    assert lst.count() == 2
-    assert lst.item(0).checkState() == Qt.CheckState.Unchecked
-    lst.item(0).setCheckState(Qt.CheckState.Checked)
+    rows = win.editor.promises.rows
+    assert len(rows) == 2
+    assert not rows[0].check.isChecked() and rows[1].check.isChecked()
+    rows[0].check.click()
     assert win.save_current()
     d = diff_lines(before, path.read_bytes())
     assert d == ["-- [ ] 把样地照片按编号整理好发给他", "+- [x] 把样地照片按编号整理好发给他"]
-    assert win.editor.tasks_list.item(0).checkState() == Qt.CheckState.Checked
+    assert win.editor.promises.rows[0].check.isChecked()
+
+
+def _add_promise(win, text, due=""):
+    entry = win.editor.promises.entry
+    entry.text.setText(text)
+    entry.due.line.setText(due)
+    entry.due._on_edited(due)
+    entry.text.returnPressed.emit()           # Enter in the text box
+
+
+def test_add_promise_from_the_panel(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    _add_promise(win, "  下周把论文清单发给他 ", "2027-03-12")
+    panel = win.editor.promises
+    assert [r.label.text() for r in panel.rows][-1] == "下周把论文清单发给他"
+    assert panel.rows[-1].pill.text() == "7 天后截止"
+    assert panel.entry.text.text() == "" and panel.entry.due.text() == ""
+    # The notes show it at once, before saving.
+    assert "- [ ] 下周把论文清单发给他（截止 2027-03-12）" in win.editor.body_edit.toPlainText()
+    assert win.editor.has_changes() and win.windowTitle().startswith("* ")
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["+- [ ] 下周把论文清单发给他（截止 2027-03-12）"]
+
+
+def test_add_promise_needs_text_and_a_good_date(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    entry = win.editor.promises.entry
+    _add_promise(win, "   ")
+    assert not entry.btn.isEnabled()
+    _add_promise(win, "寄书", "2027-13-01")
+    assert not entry.btn.isEnabled() and entry.text.text() == "寄书"
+    assert len(win.editor.promises.rows) == 2
+    assert not win.editor.has_changes()
+    assert path.read_bytes() == before
+
+
+def test_edit_and_delete_promise(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    panel = win.editor.promises
+    panel.rows[1].act_edit.trigger()
+    edit = panel.edit_entry
+    assert edit.text.text() == "借的教材还回去" and edit.due.text() == ""
+    edit.text.setText("借的两本教材还回去")
+    edit.text.returnPressed.emit()
+    assert panel.edit_entry is None
+    assert [r.label.text() for r in panel.rows] == ["把样地照片按编号整理好发给他", "借的两本教材还回去"]
+    assert panel.rows[1].check.isChecked()                 # still kept
+    panel.rows[0].act_delete.trigger()
+    assert [r.label.text() for r in panel.rows] == ["借的两本教材还回去"]
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "-- [ ] 把样地照片按编号整理好发给他", "-- [x] 借的教材还回去", "+- [x] 借的两本教材还回去"]
+
+
+def test_cancel_promise_edit_changes_nothing(win):
+    win.select("alex-morgan")
+    panel = win.editor.promises
+    panel.start_edit(0)
+    panel.edit_entry.text.setText("别的")
+    panel.edit_entry.btn_cancel.click()
+    assert panel.edit_entry is None and panel.rows[0].isVisibleTo(panel)
+    assert panel.rows[0].label.text() == "把样地照片按编号整理好发给他"
+    assert not win.editor.has_changes()
+
+
+def test_promises_follow_unsaved_notes_and_keep_them(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    ed = win.editor
+    # Typing in the notes shows up in the panel without saving.
+    ed.body_edit.setPlainText(ed.body_edit.toPlainText().replace(
+        "- [x] 借的教材还回去", "- [x] 借的教材还回去\n- [ ] 手写的一条（截止 2027-03-04）"))
+    assert [r.label.text() for r in ed.promises.rows][-1] == "手写的一条"
+    assert ed.promises.rows[-1].pill.text() == "过期 1 天"
+    # An unsaved field and the unsaved notes both survive a change in the panel.
+    ed.binding("role").widget.setText("项目经理")
+    ed.body_edit.setPlainText(ed.body_edit.toPlainText().replace("## 引荐", "## 引荐\n没保存的一行"))
+    ed.promises.rows[0].check.click()
+    _add_promise(win, "从面板加的")
+    text = ed.body_edit.toPlainText()
+    assert "- [x] 把样地照片按编号整理好发给他" in text and "没保存的一行" in text
+    assert ed.binding("role").widget.text() == "项目经理"
+    assert win.save_current()
+    d = diff_lines(before, path.read_bytes())
+    assert "+- [ ] 手写的一条（截止 2027-03-04）" in d and "+- [ ] 从面板加的" in d
+    assert "+没保存的一行" in d and "+role: 项目经理" in d
+
+
+def test_promise_input_is_cleared_for_another_person(win):
+    win.select("alex-morgan")
+    win.editor.promises.entry.text.setText("写了一半")
+    win.prompter.queue("unsaved", "discard")
+    win.select("chen-yu")
+    assert win.editor.promises.entry.text.text() == ""
+    assert [r.label.text() for r in win.editor.promises.rows] == ["寄一份病虫害识别的论文清单", "春节后发问候"]
+
+
+def test_promises_empty_state_points_to_the_input(win, lib):
+    win.prompter.queue("new_person", ("赵六", "zhao-liu"))
+    win.action_new_person()
+    panel = win.editor.promises
+    assert panel.rows == [] and panel.empty.isVisibleTo(panel)
+    assert "- [ ]" not in panel.empty.text() and "回车" in panel.empty.text()
+    assert panel.entry.isVisibleTo(panel)
+    _add_promise(win, "第一件")
+    assert [r.label.text() for r in panel.rows] == ["第一件"] and not panel.empty.isVisibleTo(panel)
+
+
+def test_read_only_person_promises_cannot_change(win):
+    win.select("alex-morgan")
+    win.current.read_only_reason = "unclosed"
+    win.editor.refresh()
+    panel = win.editor.promises
+    assert not panel.entry.isVisibleTo(panel)
+    assert all(not r.check.isEnabled() and not r.menu_button.isVisibleTo(r) for r in panel.rows)
+    panel.start_edit(0)
+    assert panel.edit_entry is None
+    assert not win.editor.add_task("不会加上")
+    assert "不会加上" not in win.editor.body_edit.toPlainText()
+    win.current.read_only_reason = None
+
+
+def test_reminders_show_promise_due_dates(win, lib):
+    win.select("lena-fischer")
+    win.editor.promises.start_edit(0)
+    entry = win.editor.promises.edit_entry
+    entry.due.setText("2027-03-06")
+    entry._update()
+    entry.btn.click()
+    assert win.save_current()
+    assert win.show_reminders()
+    rows = [(r.title.text(), r.pill.text()) for r in win.reminders_page.rows
+            if r.title.text() == "把简历按她说的改成一页"]
+    assert rows == [("把简历按她说的改成一页", "明天截止")]
 
 
 # ------------------------------------------------------------- conflicts
@@ -918,7 +1063,7 @@ def test_no_stray_windows(win, app):
         assert strays() == []
         assert win.show_model()
         assert strays() == []
-    assert not win.editor.tasks_empty.isWindow() and not win.editor.tasks_list.isWindow()
+    assert not win.editor.promises.isWindow()
 
 
 def test_uninstall_from_settings_menu(win, app, lib, tmp_path, monkeypatch):
@@ -1265,6 +1410,35 @@ def test_sidebar_and_ctrl_r_still_open_reminders(win, app):
     assert win.select("chen-yu")
     QTest.keyClick(win, Qt.Key.Key_R, Qt.KeyboardModifier.ControlModifier)
     assert win.content.currentWidget() is win.reminders_page and win.nav_reminders.isChecked()
+
+
+def test_sidebar_puts_reminders_and_assistant_above_contacts(win, app):
+    """提醒 and 助手 are their own group at the top; the 联系人 heading only
+    has contact things under it (search, tag filter, list), top to bottom
+    and in Tab order."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    win.show()
+    win.activateWindow()
+    app.processEvents()
+    sidebar = win.nav_reminders.parentWidget()
+    order = [win.nav_reminders, win.nav_assistant, win.sidebar_title,
+             win.search, win.tag_filter, win.list]
+    ys = [w.mapTo(sidebar, w.rect().topLeft()).y() for w in order]
+    assert ys == sorted(ys) and len(set(ys)) == len(ys), ys
+    # the + for a new contact stays on the 联系人 heading
+    assert abs(win.btn_add.mapTo(sidebar, win.btn_add.rect().center()).y()
+               - win.sidebar_title.mapTo(sidebar, win.sidebar_title.rect().center()).y()) <= 2
+
+    win.nav_reminders.setFocus()
+    seen = [win.nav_reminders]
+    for _ in range(5):
+        QTest.keyClick(app.focusWidget(), Qt.Key.Key_Tab)
+        app.processEvents()
+        seen.append(app.focusWidget())
+    assert seen == [win.nav_reminders, win.nav_assistant, win.btn_add,
+                    win.search, win.tag_filter, win.list]
 
 
 def ready_model(win, app, model_env, content=b"normal model"):
@@ -1617,6 +1791,109 @@ def test_notes_summary_for_empty_profile_and_no_frontmatter(win, lib):
     win.select("plain")
     assert win.editor.summary_rows() is None and win.editor.summary.isHidden()
 
+# ------------------------------------------------------------- 准备发送
+from PySide6.QtCore import QObject, Signal  # noqa: E402
+
+from forest import mail  # noqa: E402
+from forest.gui.dialogs import MailDialog  # noqa: E402
+
+MAIL_DRAFT = "Subject: Thanks for Friday\n\nHi Lena,\n\nThanks for the tips on LiDAR.\n\nBest,\n[我的名字]"
+
+
+class FakeMailer(QObject):
+    finished = Signal(bool, str)
+
+    def __init__(self, ok=True):
+        super().__init__()
+        self.calls = []
+        self.ok = ok
+
+    def compose(self, to, subject, body, parent_window=""):
+        self.calls.append((to, subject, body))
+        self.finished.emit(self.ok, "portal" if self.ok else "没有找到能打开邮件的程序（xdg-open）")
+
+
+def mail_draft(win, app, model_env, channel="email", answer=MAIL_DRAFT, who=("lena-fischer",)):
+    content = b"answers\n" + json.dumps([["MAILTEST", answer]]).encode()
+    page = ready_model(win, app, model_env, content=content)
+    ask(page, app, "MAILTEST", task=prompts.DRAFT, who=list(who))
+    page.channel.buttons[prompts.CHANNELS.index(channel)].click()
+    page.btn_send.click()
+    assert answer_done(app, win) == answer
+    fake = FakeMailer()
+    page.mailer.finished.disconnect(page._mail_opened)
+    page.mailer = fake
+    fake.finished.connect(page._mail_opened)
+    return page, fake
+
+
+def test_prepare_mail_with_one_address_opens_directly(win, app, model_env, lib):
+    win.people["lena-fischer"].doc.set("email", "lena.fischer@cascade.example")
+    page, fake = mail_draft(win, app, model_env)
+    assert not page.btn_mail.isHidden() and page.btn_mail.isEnabled()
+    page.btn_mail.click()
+    assert "prepare_mail" not in win.prompter.kinds()
+    assert fake.calls == [(["lena.fischer@cascade.example"], "Thanks for Friday",
+                           "Hi Lena,\n\nThanks for the tips on LiDAR.\n\nBest,\n[我的名字]")]
+    state = page.answer_state.text()
+    assert "已在邮件程序里打开" in state and "[我的名字] 要换掉" in state
+
+
+def test_prepare_mail_asks_for_the_address_when_the_note_has_none(win, app, model_env):
+    page, fake = mail_draft(win, app, model_env, answer="Hi Lena,\nthanks.")
+    win.prompter.queue("prepare_mail", None, (["lena@x.example"], "Hello"))
+    page.btn_mail.click()
+    assert ("prepare_mail", [], "", "Lena Fischer") in win.prompter.asked
+    assert fake.calls == []                        # cancelled
+    page.btn_mail.click()
+    assert fake.calls == [(["lena@x.example"], "Hello", "Hi Lena,\nthanks.")]
+
+
+def test_prepare_mail_with_two_addresses_asks_which(win, app, model_env):
+    win.people["lena-fischer"].doc.set("email", ["lena@work.example", "lena@home.example"])
+    page, fake = mail_draft(win, app, model_env)
+    win.prompter.queue("prepare_mail", ([], "Thanks for Friday"))
+    page.btn_mail.click()
+    assert ("prepare_mail", ["lena@work.example", "lena@home.example"], "Thanks for Friday",
+            "Lena Fischer") in win.prompter.asked
+    assert fake.calls[0][0] == [] and "在邮件程序里填上收件人" in page.answer_state.text()
+
+
+def test_prepare_mail_long_body_goes_to_the_clipboard(win, app, model_env):
+    long = "你好" * (mail.MAX_URL // 9)
+    win.people["lena-fischer"].doc.set("email", "lena@x.example")
+    page, fake = mail_draft(win, app, model_env)
+    page._answer = "主题：问好\n" + long          # the fake model streams too slowly for this
+    page.btn_mail.click()
+    assert fake.calls == [(["lena@x.example"], "问好", "")]
+    data = app.clipboard().mimeData()
+    assert data.text() == long and bytes(data.data(KLIPPER_HINT)) == b"secret"
+    assert "已复制到剪贴板" in page.answer_state.text()
+
+
+def test_prepare_mail_failure_is_reported(win, app, model_env):
+    win.people["lena-fischer"].doc.set("email", "lena@x.example")
+    page, fake = mail_draft(win, app, model_env)
+    fake.ok = False
+    page.btn_mail.click()
+    assert "没能打开邮件程序" in page.answer_state.text()
+
+
+def test_prepare_mail_only_for_email_drafts(win, app, model_env):
+    page, _fake = mail_draft(win, app, model_env, channel="wechat", answer="谢谢")
+    assert page.btn_mail.isHidden()
+
+
+def test_mail_dialog_checks_the_address(app):
+    d = MailDialog(None, ["a@b.example", "c@d.example"], "Hi", "Lena")
+    assert d.to.currentText() == "a@b.example" and d.subject.text() == "Hi"
+    d.to.setEditText("a@b.example?bcc=x@y.example")
+    assert "看起来不对" in d.validate()
+    d.to.setEditText("x@y.example, z@w.example")
+    d.subject.setText("  Hello   there ")
+    assert d.validate() == "" and d.values() == (["x@y.example", "z@w.example"], "Hello there")
+    e = MailDialog(None, [], "", "")
+    assert e.to.currentText() == "" and e.validate() == "" and e.values() == ([], "")
 
 def test_common_keys_get_chinese_labels_but_stay_in_the_file(win, lib):
     from forest.gui.editor import field_label
