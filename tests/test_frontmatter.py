@@ -273,3 +273,25 @@ def test_random_values_read_back_exactly():
         fm = doc.render().split("---\n")[1]
         loaded = yaml.load(fm, Loader=yaml.BaseLoader)
         assert loaded["k"] == s and (loaded["list"] or []) == items
+
+
+def test_remove_field_keeps_every_other_line():
+    from forest.vault.frontmatter import Document
+    text = "---\nname: A  # n\nwechat: wx\nlist:\n  - a\n  - b\ntz: x\n---\nbody\n"
+    doc = Document.parse(text)
+    assert doc.remove("wechat") and not doc.has("wechat")
+    assert doc.render() == "---\nname: A  # n\nlist:\n  - a\n  - b\ntz: x\n---\nbody\n"
+    assert doc.remove("list")
+    assert doc.render() == "---\nname: A  # n\ntz: x\n---\nbody\n"
+    assert not doc.remove("missing")
+
+
+def test_new_keys_may_be_chinese():
+    from forest.vault.frontmatter import Document
+    doc = Document.parse("---\nname: A\n---\n")
+    doc.set("爱吃的菜", "火锅")
+    assert doc.render() == "---\nname: A\n爱吃的菜: 火锅\n---\n"
+    assert Document.parse(doc.render()).get("爱吃的菜") == "火锅"
+    for bad in ("1st", "a b", "a:b", "-x", ""):
+        with pytest.raises(ValueError):
+            doc.set(bad, "v")

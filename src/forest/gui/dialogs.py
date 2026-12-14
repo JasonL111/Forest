@@ -17,10 +17,11 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
+from .. import mail
 from ..vault.naming import is_valid_stem, suggest_stem
 from . import avatars, pickers
 from .editor import _Card
-from .widgets import DateEdit
+from .widgets import ChevronCombo, DateEdit
 
 
 def _label(text: str, name: str) -> QLabel:
@@ -121,6 +122,42 @@ class ContactDialog(_FormDialog):
         return (dt.date.fromisoformat(self.date.text().strip()), self.occasion.text(), self.content.text())
 
 
+class MailDialog(_FormDialog):
+    """Who the email goes to, and its subject, before the mail program opens."""
+
+    def __init__(self, parent, addresses: list[str], subject: str, name: str = ""):
+        who = f"{name} 的资料里" if name else "资料里"
+        if not addresses:
+            text = f"{who}没有邮箱。可以在这里填，也可以留空，到邮件程序里再填。"
+        else:
+            text = f"{who}有 {len(addresses)} 个邮箱，选一个或者改写。"
+        super().__init__(parent, "准备发送", text + "forest 不会自己发出去，在邮件程序里检查后再发。",
+                         "打开邮件程序")
+        self.setMinimumWidth(480)
+        self.to = ChevronCombo(self)
+        self.to.setEditable(True)
+        self.to.addItems(addresses)
+        self.to.setCurrentIndex(0 if addresses else -1)
+        self.to.lineEdit().setPlaceholderText("name@example.com")
+        self.to.setMinimumWidth(260)
+        self.subject = QLineEdit(subject, self)
+        self.subject.setMaxLength(mail.MAX_SUBJECT)
+        self.subject.setPlaceholderText("可以不填")
+        self.subject.setCursorPosition(0)
+        self.add_row("收件人", self.to)
+        self.add_row("主题", self.subject)
+        self.to.setFocus()
+
+    def validate(self) -> str:
+        _good, bad = mail.parse_addresses(self.to.currentText())
+        if bad:
+            return f"这个地址看起来不对：{bad[0][:60]}"
+        return ""
+
+    def values(self):
+        return mail.parse_addresses(self.to.currentText())[0], " ".join(self.subject.text().split())
+
+
 class ReminderSettingsDialog(_FormDialog):
     def __init__(self, parent, due_days: int, stale_days: int):
         super().__init__(parent, "提醒设置", "只影响「提醒」里怎么列，不改任何文件。", "完成")
@@ -203,6 +240,29 @@ class NewPersonDialog(_FormDialog):
 
     def values(self):
         return self.name.text().strip(), self.stem.text().strip()
+
+
+class AddFieldDialog(_FormDialog):
+    """Name and value of a new 资料 field.  ``check(name)`` says what is
+    wrong with a name, or "" when it can be added."""
+
+    def __init__(self, parent, check):
+        from . import labels as L
+        super().__init__(parent, L.ADD_FIELD_TITLE, L.ADD_FIELD_TEXT, L.ADD_FIELD_OK)
+        self._check = check
+        self.name = QLineEdit(self)
+        self.name.setPlaceholderText("微信")
+        self.value = QLineEdit(self)
+        self.value.setPlaceholderText("未填写")
+        self.add_row(L.ADD_FIELD_NAME, self.name)
+        self.add_row(L.ADD_FIELD_VALUE, self.value)
+        self.name.setFocus()
+
+    def validate(self) -> str:
+        return self._check(self.name.text())
+
+    def values(self):
+        return self.name.text().strip(), self.value.text().strip()
 
 
 def human_size(n: int) -> str:
@@ -350,6 +410,10 @@ class Prompter:
         dlg = ContactDialog(parent, today, occasion)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
+    def prepare_mail(self, parent, addresses: list[str], subject: str, name: str = ""):
+        dlg = MailDialog(parent, addresses, subject, name)
+        return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
+
     def reminder_settings(self, parent, due_days: int, stale_days: int):
         dlg = ReminderSettingsDialog(parent, due_days, stale_days)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
@@ -360,6 +424,10 @@ class Prompter:
 
     def new_person(self, parent, exists):
         dlg = NewPersonDialog(parent, exists)
+        return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
+
+    def add_field(self, parent, check):
+        dlg = AddFieldDialog(parent, check)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def choose_library(self, parent, start: str) -> str | None:

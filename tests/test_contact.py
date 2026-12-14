@@ -74,3 +74,20 @@ def test_search_finds_hometown_and_email(tmp_path):
     assert stems("漳州") == ["chen-yu"]
     assert stems("chen.yu@example") == ["chen-yu"]
     assert stems("林学院") == ["wang-xiao"]          # org, not in any body
+
+
+def test_labels_and_names_map_both_ways():
+    from forest.gui import labels as L
+    assert L.field_label("location") == "常驻地" and L.field_label("timezone") == "时区"
+    assert L.field_label("Home-Phone") == "家庭电话" and L.field_label("爱吃的菜") == "爱吃的菜"
+    assert L.key_for_name("生日") == "birthday" and L.key_for_name("Birthday") == "birthday"
+    assert L.key_for_name("常驻地") == "location" and L.key_for_name("微信") == "wechat"
+    assert L.key_for_name("WeChat", ["WeChat"]) == "WeChat"           # reuse as written
+    assert L.key_for_name("微信", ["weixin"]) == "weixin"
+    assert L.key_for_name("爱吃的菜") == "爱吃的菜"
+    assert L.key_for_name("fav tree") == "fav_tree"
+    assert L.key_for_name("1st") is None and L.key_for_name("a:b") is None
+    assert L.key_for_name("   ") is None
+    # Every label a person sees comes from labels.py: no two built-ins share one.
+    assert len(set(L.FIELD_LABELS.values())) == len(L.FIELD_LABELS)
+    assert not set(L.EXTRA_LABELS.values()) & set(L.FIELD_LABELS.values())
