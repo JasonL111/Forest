@@ -1084,7 +1084,7 @@ def bwrap_ok():
 
 def test_model_lives_in_settings_menu(win, app):
     menus = {a.text(): a.menu() for a in win.menuBar().actions()}
-    assert list(menus) == ["库", "人物", "设置"]
+    assert list(menus) == ["库", "设置"]
     items = [a.text() for a in menus["设置"].actions() if not a.isSeparator()]
     assert items == ["本地模型…", "提醒设置…", "中文字体", "界面语言（Language）", "添加到应用菜单", "卸载 forest…"]
     assert not win.act_menu_entry.isVisible()       # only in the AppImage
@@ -1488,10 +1488,14 @@ from forest.llm import prompts  # noqa: E402
 from forest.gui.assistant_page import KLIPPER_HINT  # noqa: E402
 
 
-def test_people_menu_has_no_quick_actions(win):
-    menu = next(a.menu() for a in win.menuBar().actions() if a.text() == "人物")
-    assert [a.text() for a in menu.actions() if not a.isSeparator()] == [
-        "新建人物…", "保存", "从磁盘重新加载", "回收站…"]
+def test_library_menu_owns_contact_actions(win):
+    top = win.menuBar().actions()
+    assert [action.text() for action in top] == ["库", "设置"]
+    menu = top[0].menu()
+    assert [a for a in menu.actions() if a in (win.act_save, win.act_reload, win.act_bin)] == [
+        win.act_save, win.act_reload, win.act_bin]
+    assert win.act_new in win.actions() and win.act_new not in menu.actions()
+    assert win.act_new.shortcut().toString() == "Ctrl+N"
     win.select("lena-fischer")
     assert win.editor.btn_contact.isVisible() or not win.isVisible()
     assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次往来"

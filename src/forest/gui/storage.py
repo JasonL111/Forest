@@ -225,7 +225,7 @@ class StorageActions:
         self._show_ext(False)
         self.assistant_page.reset()
         self.rescan()
-        self.notify(tr("已移入回收站，可从「人物 → 回收站」恢复。"))
+        self.notify(tr("已移入回收站，可从「库 → 回收站」恢复。"))
 
     def open_trash(self):
         try:

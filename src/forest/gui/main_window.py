@@ -333,25 +333,24 @@ class MainWindow(StorageActions, QMainWindow):
         self.act_import.triggered.connect(self.action_import)
         m.addAction(self.act_import)
         m.addSeparator()
-        quit_ = QAction(tr("退出"), self)
-        quit_.setShortcut(QKeySequence.StandardKey.Quit)
-        quit_.triggered.connect(self.close)
-        m.addAction(quit_)
-
-        p = self.menuBar().addMenu(tr("人物"))
+        # The contact list already has a + button; retain its keyboard route.
         self.act_new = QAction(tr("新建人物…"), self)
         self.act_new.setShortcut(QKeySequence.StandardKey.New)
         self.act_new.triggered.connect(self.action_new_person)
+        self.addAction(self.act_new)
         self.act_save = QAction(tr("保存"), self)
         self.act_save.setShortcut(QKeySequence.StandardKey.Save)
         self.act_save.triggered.connect(self.save_current)
         self.act_reload = QAction(tr("从磁盘重新加载"), self)
         self.act_reload.triggered.connect(self.reload_current)
-        # Contact, gift, avatar and delete actions belong to the person page.
-        for a in (self.act_new, self.act_save, self.act_reload):
-            p.addAction(a)
-        p.addSeparator()
-        self.act_bin = p.addAction(tr("回收站…"), self.open_trash)
+        m.addAction(self.act_save)
+        m.addAction(self.act_reload)
+        self.act_bin = m.addAction(tr("回收站…"), self.open_trash)
+        m.addSeparator()
+        quit_ = QAction(tr("退出"), self)
+        quit_.setShortcut(QKeySequence.StandardKey.Quit)
+        quit_.triggered.connect(self.close)
+        m.addAction(quit_)
 
         # Keep Ctrl+R on the window without adding a redundant View menu.
         self.act_reminders = QAction(tr("提醒"), self)
