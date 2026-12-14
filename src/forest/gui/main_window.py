@@ -652,7 +652,7 @@ class MainWindow(StorageActions, QMainWindow):
             return False
         bad = self.editor.flush()
         if bad:
-            self.prompter.info(self, "有字段格式不对", "这些日期要写成 YYYY-MM-DD 或留空：" + "、".join(bad))
+            self.prompter.info(self, "有字段格式不对", self.editor.problem_text(bad))
             return False
         while True:
             try:

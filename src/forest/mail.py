@@ -111,18 +111,13 @@ def parse_addresses(text: str) -> tuple[list[str], list[str]]:
 
 
 def addresses_of(person) -> list[str]:
-    """The good email addresses in a person's ``email`` field, first one
+    """The good addresses in a person's 邮箱 (``Person.emails``), first one
     first.  Anything that would not pass ``clean_address`` is dropped."""
-    raw = getattr(person, "emails", None)          # Person.emails (the 资料 field)
-    if raw is None:
-        v = person.doc.get("email", None)
-        raw = v if isinstance(v, list) else [v] if isinstance(v, str) else []
     found: list[str] = []
-    for item in raw:
-        if isinstance(item, str):
-            for a in parse_addresses(item)[0]:
-                if a not in found:
-                    found.append(a)
+    for item in person.emails:
+        for a in parse_addresses(item)[0]:
+            if a not in found:
+                found.append(a)
     return found
 
 
