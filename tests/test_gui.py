@@ -1494,7 +1494,7 @@ def test_people_menu_has_no_quick_actions(win):
         "新建人物…", "保存", "从磁盘重新加载", "回收站…"]
     win.select("lena-fischer")
     assert win.editor.btn_contact.isVisible() or not win.isVisible()
-    assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次送礼"
+    assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次往来"
 
 
 def test_delete_at_profile_bottom_uses_recoverable_trash(win, lib, app, monkeypatch):

@@ -62,6 +62,7 @@ with TemporaryDirectory() as directory:
         for language, target in (("zh", "en"), ("en", "zh")):
             i18n.set_language(language)
             window = MainWindow(settings.load(settings_path), settings_path=settings_path)
+            assert window.editor.btn_gift.text() == i18n.tr("记一次往来")
             menus = [action.menu() for top in window.menuBar().actions() if top.menu()
                      for action in top.menu().actions() if action.menu()]
             selector, = (menu for menu in menus if menu.title() == i18n.tr("界面语言（Language）"))

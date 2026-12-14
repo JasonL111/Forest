@@ -139,7 +139,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "久未联系": "Out of touch after",
     "下次联系在几天之内就列出来；上次联系超过几天算久未联系。":
         "A next contact this many days away is listed; a last contact longer ago than this counts as out of touch.",
-    "记一次送礼": "Log gift",
+    "记一次往来": "Log an exchange",
     "会加到「送礼记录」表格的最后一行。": "Goes in a new last row of the “送礼记录” (gifts) table.",
     "送了什么": "Gift",
     "生日、拜访、节日…": "Birthday, visit, holiday…",

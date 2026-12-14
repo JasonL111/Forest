@@ -334,7 +334,7 @@ class PersonEditor(QWidget):
         names.addStretch(1)
 
         self.btn_contact = QPushButton(tr("记一次联系"))
-        self.btn_gift = QPushButton(tr("记一次送礼"))
+        self.btn_gift = QPushButton(tr("记一次往来"))
         for b in (self.btn_contact, self.btn_gift):
             b.setProperty("pill", True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)

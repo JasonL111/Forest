@@ -182,7 +182,7 @@ class ReminderSettingsDialog(_FormDialog):
 
 class GiftDialog(_FormDialog):
     def __init__(self, parent, today: dt.date):
-        super().__init__(parent, tr("记一次送礼"), tr("会加到「送礼记录」表格的最后一行。"), tr("记下"))
+        super().__init__(parent, tr("记一次往来"), tr("会加到「送礼记录」表格的最后一行。"), tr("记下"))
         self.date = DateEdit(self)
         self.date.setText(today.isoformat())
         self.item = QLineEdit(self)
