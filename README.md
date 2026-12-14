@@ -134,7 +134,6 @@ python3 -B -m pytest
 - [使用说明](docs/USER-GUIDE.md)
 - [安全设计](docs/SECURITY-MODEL.md)
 - [开发说明](docs/DEVELOPMENT.md)
-- [设计说明](docs/DESIGN.md)
 - [Flatpak 说明](flatpak/README.md)
 
 ## 参与贡献
