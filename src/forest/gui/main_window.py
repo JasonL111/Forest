@@ -20,6 +20,7 @@ from .. import reminders as reminders_mod
 from .. import settings as settings_mod
 from .. import bundle, uninstall
 from .. import vaultcrypt
+from ..i18n import tr, tr_noop, trn
 from ..search.filter import all_tags, filter_people
 from ..vault import ConflictError, Library, ReadOnlyError
 from ..vault.frontmatter import FrontmatterError
@@ -38,7 +39,7 @@ from .vault_dialogs import VaultPrompter
 from .assistant import AssistantController
 from .assistant_page import AssistantPage
 
-ALL_TAGS = "全部标签"
+ALL_TAGS = tr_noop("全部标签")
 
 
 def _breakable(path: Path) -> str:
@@ -49,15 +50,14 @@ def _breakable(path: Path) -> str:
 def not_a_library_text(lib: Library) -> str:
     """Why ``lib.root`` cannot be opened, for the 不是库目录 message."""
     root, people = lib.root, lib.people_dir
-    where = f"你选的是：{_breakable(root)}"
+    where = tr("你选的是：{root}", root=_breakable(root))
     if not root.is_dir():
-        return f"找不到这个文件夹，可能已经被移走或删掉了。\n\n{where}"
+        return tr("找不到这个文件夹，可能已经被移走或删掉了。\n\n{where}", where=where)
     if people.is_symlink():
-        return ("这里的 people 是软链接。为了不读到库以外的文件，forest 只打开真实的 people 文件夹。"
-                f"请把它换成真正的文件夹再打开。\n\n{where}")
+        return (tr("这里的 people 是软链接。为了不读到库以外的文件，forest 只打开真实的 people 文件夹。请把它换成真正的文件夹再打开。\n\n{where}", where=where))
     if people.exists() and not people.is_dir():
-        return f"这里的 people 不是文件夹。\n\n{where}"
-    return f"请选择里面有 people 文件夹的那个目录。\n\n{where}"
+        return tr("这里的 people 不是文件夹。\n\n{where}", where=where)
+    return tr("请选择里面有 people 文件夹的那个目录。\n\n{where}", where=where)
 
 
 def _label(text: str, name: str) -> QLabel:
@@ -154,13 +154,13 @@ class MainWindow(StorageActions, QMainWindow):
         # ---- sidebar: title, search, tag filter, list
         self.search = QLineEdit()
         self.search.setObjectName("SearchField")
-        self.search.setPlaceholderText("搜索")
-        self.search.setToolTip("匹配姓名、别名、文件名和正文")
+        self.search.setPlaceholderText(tr("搜索"))
+        self.search.setToolTip(tr("匹配姓名、别名、文件名和正文"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._refill_list)
         self.tag_filter = QComboBox()
         self.tag_filter.setObjectName("TagFilter")
-        self.tag_filter.addItem(ALL_TAGS)
+        self.tag_filter.addItem(tr(ALL_TAGS))
         self.tag_filter.currentIndexChanged.connect(self._refill_list)
         self.list = QListWidget()
         self.list.setObjectName("PeopleList")
@@ -173,20 +173,20 @@ class MainWindow(StorageActions, QMainWindow):
         self.count_label = _label("", "SidebarFooter")
         self.btn_add = QPushButton("+")
         self.btn_add.setObjectName("AddButton")
-        self.btn_add.setToolTip("新建联系人")
+        self.btn_add.setToolTip(tr("新建联系人"))
         self.btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_add.clicked.connect(self.action_new_person)
-        self.sidebar_title = _label("联系人", "SidebarTitle")
-        self.nav_reminders = NavRow("提醒")
-        self.nav_reminders.setToolTip("该联系的人和答应过的事")
+        self.sidebar_title = _label(tr("联系人"), "SidebarTitle")
+        self.nav_reminders = NavRow(tr("提醒"))
+        self.nav_reminders.setToolTip(tr("该联系的人和答应过的事"))
         self.nav_reminders.clicked.connect(lambda _=False: self.show_reminders())
         self.models = ModelController(self.settings, self.prompter, lambda: self,
                                       save_settings=self._save_settings)
         self.assistant = AssistantController(self.models)
         self._assistant_autostarted = False
         self._uninstalled = False
-        self.nav_assistant = NavRow("助手", icon="chat")
-        self.nav_assistant.setToolTip("根据笔记问答、起草消息、想想下次聊什么")
+        self.nav_assistant = NavRow(tr("助手"), icon="chat")
+        self.nav_assistant.setToolTip(tr("根据笔记问答、起草消息、想想下次聊什么"))
         self.nav_assistant.clicked.connect(lambda _=False: self.show_assistant())
 
         left = QWidget()
@@ -221,8 +221,8 @@ class MainWindow(StorageActions, QMainWindow):
         self.ext_bar.setObjectName("Banner")
         eb = QHBoxLayout(self.ext_bar)
         eb.setContentsMargins(14, 6, 8, 6)
-        self.ext_label = QLabel("这个文件在别处被修改了。")
-        self.ext_reload = QPushButton("重新加载")
+        self.ext_label = QLabel(tr("这个文件在别处被修改了。"))
+        self.ext_reload = QPushButton(tr("重新加载"))
         self.ext_reload.setCursor(Qt.CursorShape.PointingHandCursor)
         self.ext_reload.clicked.connect(self.reload_current)
         eb.addWidget(self.ext_label, 1)
@@ -249,7 +249,7 @@ class MainWindow(StorageActions, QMainWindow):
         ev.addStretch(1)
         self.empty_title = _label("", "EmptyTitle")
         self.empty_text = _label("", "EmptyText")
-        self.empty_button = QPushButton("打开库…")
+        self.empty_button = QPushButton(tr("打开库…"))
         self.empty_button.setProperty("primary", True)
         self.empty_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.empty_button.clicked.connect(self.action_open_library)
@@ -313,74 +313,74 @@ class MainWindow(StorageActions, QMainWindow):
 
     # ---------------------------------------------------------------- menu
     def _build_menu(self) -> None:
-        m = self.menuBar().addMenu("库")
-        self.act_open = QAction("打开库…", self)
+        m = self.menuBar().addMenu(tr("库"))
+        self.act_open = QAction(tr("打开库…"), self)
         self.act_open.setShortcut(QKeySequence.StandardKey.Open)
         self.act_open.triggered.connect(self.action_open_library)
         m.addAction(self.act_open)
         self.storage_menu(m)
-        self.recent_menu = m.addMenu("最近的库")
+        self.recent_menu = m.addMenu(tr("最近的库"))
         m.addSeparator()
-        self.act_export = QAction("加密导出…", self)
+        self.act_export = QAction(tr("加密导出…"), self)
         self.act_export.triggered.connect(self.action_export)
         m.addAction(self.act_export)
-        self.act_import = QAction("从加密文件导入…", self)
+        self.act_import = QAction(tr("从加密文件导入…"), self)
         self.act_import.triggered.connect(self.action_import)
         m.addAction(self.act_import)
         m.addSeparator()
-        quit_ = QAction("退出", self)
+        quit_ = QAction(tr("退出"), self)
         quit_.setShortcut(QKeySequence.StandardKey.Quit)
         quit_.triggered.connect(self.close)
         m.addAction(quit_)
 
-        p = self.menuBar().addMenu("人物")
-        self.act_new = QAction("新建人物…", self)
+        p = self.menuBar().addMenu(tr("人物"))
+        self.act_new = QAction(tr("新建人物…"), self)
         self.act_new.setShortcut(QKeySequence.StandardKey.New)
         self.act_new.triggered.connect(self.action_new_person)
-        self.act_save = QAction("保存", self)
+        self.act_save = QAction(tr("保存"), self)
         self.act_save.setShortcut(QKeySequence.StandardKey.Save)
         self.act_save.triggered.connect(self.save_current)
-        self.act_reload = QAction("从磁盘重新加载", self)
+        self.act_reload = QAction(tr("从磁盘重新加载"), self)
         self.act_reload.triggered.connect(self.reload_current)
         # Contact, gift, avatar and delete actions belong to the person page.
         for a in (self.act_new, self.act_save, self.act_reload):
             p.addAction(a)
         p.addSeparator()
-        self.act_bin = p.addAction("回收站…", self.open_trash)
+        self.act_bin = p.addAction(tr("回收站…"), self.open_trash)
 
         # Keep Ctrl+R on the window without adding a redundant View menu.
-        self.act_reminders = QAction("提醒", self)
+        self.act_reminders = QAction(tr("提醒"), self)
         self.act_reminders.setShortcut(QKeySequence("Ctrl+R"))
         self.act_reminders.triggered.connect(lambda _=False: self.show_reminders())
         self.addAction(self.act_reminders)
         # 设置: the machine room.  本地模型 lives here, not in the sidebar.
-        s = self.menuBar().addMenu("设置")
-        self.act_model = QAction("本地模型…", self)
+        s = self.menuBar().addMenu(tr("设置"))
+        self.act_model = QAction(tr("本地模型…"), self)
         self.act_model.setShortcut(QKeySequence("Ctrl+,"))
         self.act_model.triggered.connect(lambda _=False: self.show_model())
         s.addAction(self.act_model)
-        self.act_reminder_settings = QAction("提醒设置…", self)
+        self.act_reminder_settings = QAction(tr("提醒设置…"), self)
         self.act_reminder_settings.triggered.connect(self.action_reminder_settings)
         s.addAction(self.act_reminder_settings)
-        fonts = s.addMenu("中文字体")
+        fonts = s.addMenu(tr("中文字体"))
         group = QActionGroup(self)
         group.setExclusive(True)
         self.font_actions = {}
         for key, (label, _names) in theme.CHINESE_FONTS.items():
-            a = QAction(label, self, checkable=True)
+            a = QAction(tr(label), self, checkable=True)
             a.setChecked(key == self.settings.chinese_font)
             a.triggered.connect(lambda _=False, key=key: self.action_chinese_font(key))
             group.addAction(a)
             fonts.addAction(a)
             self.font_actions[key] = a
         # Only in the AppImage: an optional menu entry pointing at its file.
-        self.act_menu_entry = QAction("添加到应用菜单", self)
+        self.act_menu_entry = QAction(tr("添加到应用菜单"), self)
         self.act_menu_entry.triggered.connect(self.action_add_to_menu)
         s.addAction(self.act_menu_entry)
         s.aboutToShow.connect(self._update_menu_entry_action)
         self._update_menu_entry_action()
         s.addSeparator()
-        self.act_uninstall = QAction("卸载 forest…", self)
+        self.act_uninstall = QAction(tr("卸载 forest…"), self)
         self.act_uninstall.triggered.connect(self.action_uninstall)
         s.addAction(self.act_uninstall)
         self._rebuild_recent()
@@ -414,7 +414,7 @@ class MainWindow(StorageActions, QMainWindow):
     def _update_title(self) -> None:
         title = "forest"
         if self.library:
-            title += f" — {self.library.root.name}" + (" · 加密库" if self.library.encrypted else "")
+            title += f" — {self.library.root.name}" + (tr(" · 加密库") if self.library.encrypted else "")
         dirty = False
         if self.current:
             dirty = self.editor.has_changes()
@@ -445,16 +445,16 @@ class MainWindow(StorageActions, QMainWindow):
             return
         self.content.setCurrentWidget(self.empty)
         if self.library is None:
-            self.empty_title.setText("欢迎使用 forest")
-            self.empty_text.setText("打开你的笔记库，就能看到里面的每一个人。")
+            self.empty_title.setText(tr("欢迎使用 forest"))
+            self.empty_text.setText(tr("打开你的笔记库，就能看到里面的每一个人。"))
             self.empty_button.setVisible(True)
         elif not self.people:
-            self.empty_title.setText("这个库里还没有人")
-            self.empty_text.setText("点左上角的 + 新建第一位联系人。")
+            self.empty_title.setText(tr("这个库里还没有人"))
+            self.empty_text.setText(tr("点左上角的 + 新建第一位联系人。"))
             self.empty_button.setVisible(False)
         else:
-            self.empty_title.setText("选择一位联系人")
-            self.empty_text.setText(f"库里共有 {len(self.people)} 人。")
+            self.empty_title.setText(tr("选择一位联系人"))
+            self.empty_text.setText(trn("库里共有 {n} 人。", len(self.people)))
             self.empty_button.setVisible(False)
 
     def notify(self, text: str, ms: int = 5000) -> None:
@@ -472,7 +472,7 @@ class MainWindow(StorageActions, QMainWindow):
         try:
             settings_mod.save(self.settings, self.settings_path)
         except OSError:
-            self.notify("设置没能保存", 8000)
+            self.notify(tr("设置没能保存"), 8000)
 
     # ------------------------------------------------------------- library
     def action_open_library(self) -> None:
@@ -490,7 +490,7 @@ class MainWindow(StorageActions, QMainWindow):
             if lib is None:
                 return False
         if not lib.is_library():
-            self.prompter.info(self, "不是库目录", not_a_library_text(lib))
+            self.prompter.info(self, tr("不是库目录"), not_a_library_text(lib))
             return False
         return self.activate_library(lib)
 
@@ -511,7 +511,7 @@ class MainWindow(StorageActions, QMainWindow):
         try:
             trash.expire(lib)
         except OSError:
-            self.notify("回收站清理未完成，请检查权限或重新打开库。", 15000)
+            self.notify(tr("回收站清理未完成，请检查权限或重新打开库。"), 15000)
         self.current = None
         self.view = "reminders"
         self.editor.set_person(None)
@@ -541,7 +541,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.people = fresh
         self.scan_errors = result.errors
         if result.has_temporary_files:
-            self.notify("发现未清理的保存临时文件，可能含有未保存的笔记。请检查 people/.forest-*.tmp。", 15000)
+            self.notify(tr("发现未清理的保存临时文件，可能含有未保存的笔记。请检查 people/.forest-*.tmp。"), 15000)
         self._refill_tags()
         self._refill_list()
         self.assistant_page.set_people(self.people)
@@ -559,7 +559,7 @@ class MainWindow(StorageActions, QMainWindow):
         cur = self.tag_filter.currentText()
         self.tag_filter.blockSignals(True)
         self.tag_filter.clear()
-        self.tag_filter.addItem(ALL_TAGS)
+        self.tag_filter.addItem(tr(ALL_TAGS))
         tags = all_tags(list(self.people.values()))
         self.tag_filter.addItems(tags)
         idx = self.tag_filter.findText(cur) if cur in tags else 0
@@ -568,7 +568,7 @@ class MainWindow(StorageActions, QMainWindow):
 
     def selected_tag(self) -> str | None:
         t = self.tag_filter.currentText()
-        return None if t in ("", ALL_TAGS) else t
+        return None if self.tag_filter.currentIndex() <= 0 or not t else t
 
     def visible_stems(self) -> list[str]:
         return [self.list.item(i).data(STEM_ROLE) for i in range(self.list.count())]
@@ -588,11 +588,11 @@ class MainWindow(StorageActions, QMainWindow):
                     self.list.setCurrentItem(item)
         finally:
             self._switching = False
-        text = f"{len(shown)} / {len(self.people)} 人" if len(shown) != len(self.people) \
-            else f"{len(self.people)} 人"
+        text = trn("{shown} / {n} 人", len(self.people), shown=len(shown)) if len(shown) != len(self.people) \
+            else trn("{n} 人", len(self.people))
         if self.scan_errors:
-            text += f"，{len(self.scan_errors)} 个文件无法打开"
-            self.count_label.setToolTip("<qt>" + escape("\n".join(f"{p.name}（{kind}）" for p, kind in self.scan_errors)) + "</qt>")
+            text += trn("，{n} 个文件无法打开", len(self.scan_errors))
+            self.count_label.setToolTip("<qt>" + escape("\n".join(tr("{name}（{kind}）", name=p.name, kind=kind) for p, kind in self.scan_errors)) + "</qt>")
         else:
             self.count_label.setToolTip("")
         self.count_label.setText(text)
@@ -652,21 +652,21 @@ class MainWindow(StorageActions, QMainWindow):
             return False
         bad = self.editor.flush()
         if bad:
-            self.prompter.info(self, "有字段格式不对", self.editor.problem_text(bad))
+            self.prompter.info(self, tr("有字段格式不对"), self.editor.problem_text(bad))
             return False
         while True:
             try:
                 wrote = self.library.save(p)
             except OSError:
-                self.prompter.info(self, "保存失败", "请检查空间和权限。若库已被其他窗口修改，请先保留编辑内容再重新打开。")
+                self.prompter.info(self, tr("保存失败"), tr("请检查空间和权限。若库已被其他窗口修改，请先保留编辑内容再重新打开。"))
                 return False
             except ReadOnlyError:
-                self.prompter.info(self, "只读文件", "文件只读、已不可安全访问，或保存后会超过 5 MiB。")
+                self.prompter.info(self, tr("只读文件"), tr("文件只读、已不可安全访问，或保存后会超过 5 MiB。"))
                 return False
             except ConflictError as e:
                 choice = self.prompter.conflict(self, p.name, e.reason)
                 if choice == "diff":
-                    self.prompter.show_diff(self, "和磁盘上的版本对比", self._diff_with_disk(p))
+                    self.prompter.show_diff(self, tr("和磁盘上的版本对比"), self._diff_with_disk(p))
                     continue
                 if choice == "reload":
                     self.reload_current(force=True)
@@ -677,7 +677,7 @@ class MainWindow(StorageActions, QMainWindow):
             break
         self._show_ext(False)
         self._watch_current()
-        self.notify("已保存" if wrote else "没有需要保存的修改", 4000)
+        self.notify(tr("已保存") if wrote else tr("没有需要保存的修改"), 4000)
         self._refill_tags()
         self._refill_list()
         self.refresh_reminders()
@@ -692,7 +692,7 @@ class MainWindow(StorageActions, QMainWindow):
         mine = p.doc.render()
         return "".join(difflib.unified_diff(
             disk.splitlines(keepends=True), mine.splitlines(keepends=True),
-            fromfile="磁盘上的版本", tofile="我这里的版本"))
+            fromfile=tr("磁盘上的版本"), tofile=tr("我这里的版本")))
 
     def _save_copy(self, p: Person) -> bool:
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -702,12 +702,12 @@ class MainWindow(StorageActions, QMainWindow):
                 raise OSError("invalid people directory")
             self.library.create_note(target, p.doc.to_bytes())
         except FileExistsError:
-            self.prompter.info(self, "没能另存", "副本文件名已存在，请稍后再试。")
+            self.prompter.info(self, tr("没能另存"), tr("副本文件名已存在，请稍后再试。"))
             return False
         except OSError:
-            self.prompter.info(self, "没能另存", "请检查资料库状态。")
+            self.prompter.info(self, tr("没能另存"), tr("请检查资料库状态。"))
             return False
-        self.prompter.info(self, "已另存为副本", f"你的版本保存在 {target.name}，原文件没有改动。")
+        self.prompter.info(self, tr("已另存为副本"), tr("你的版本保存在 {name}，原文件没有改动。", name=target.name))
         self.reload_current(force=True)
         self.rescan()
         return True
@@ -729,7 +729,7 @@ class MainWindow(StorageActions, QMainWindow):
             self.rescan()
             return
         except (OSError, FrontmatterError):
-            self.prompter.info(self, "无法打开", "这个文件现在读不了。")
+            self.prompter.info(self, tr("无法打开"), tr("这个文件现在读不了。"))
             return
         self.people[p.stem] = fresh
         self.current = fresh
@@ -751,8 +751,8 @@ class MainWindow(StorageActions, QMainWindow):
             return False
         changed = self.library.changed_on_disk(p)
         if changed:
-            self.ext_label.setText("这个文件在别处被删除或改名了。" if not p.path.exists()
-                                   else "这个文件在别处被修改了。重新加载会放弃这里未保存的修改。")
+            self.ext_label.setText(tr("这个文件在别处被删除或改名了。") if not p.path.exists()
+                                   else tr("这个文件在别处被修改了。重新加载会放弃这里未保存的修改。"))
             self.ext_reload.setEnabled(p.path.exists())
         self._show_ext(changed)
         # Editors that save by rename make the watcher lose the path.
@@ -788,9 +788,9 @@ class MainWindow(StorageActions, QMainWindow):
         if self.current is None or self.current.read_only_reason:
             return
         menu = QMenu(self)
-        menu.addAction("选择图片…", self.action_choose_avatar)
+        menu.addAction(tr("选择图片…"), self.action_choose_avatar)
         if self.avatars.has(self.current.stem):
-            menu.addAction("移除头像…", self.action_remove_avatar)
+            menu.addAction(tr("移除头像…"), self.action_remove_avatar)
         menu.exec(QCursor.pos())
 
     def _avatar_changed(self, stem: str) -> None:
@@ -814,7 +814,7 @@ class MainWindow(StorageActions, QMainWindow):
         try:
             image = load_source(path)
         except AvatarError as e:
-            self.prompter.info(self, "不能用这张图片", str(e))
+            self.prompter.info(self, tr("不能用这张图片"), str(e))
             return False
         cropped = self.prompter.crop_avatar(self, image)
         del image
@@ -823,10 +823,10 @@ class MainWindow(StorageActions, QMainWindow):
         try:
             self.library.set_avatar(person.stem, encode(cropped))
         except (OSError, ValueError):
-            self.prompter.info(self, "头像没有保存", "请检查库的状态、空间和权限。")
+            self.prompter.info(self, tr("头像没有保存"), tr("请检查库的状态、空间和权限。"))
             return False
         self._avatar_changed(person.stem)
-        self.notify("头像已更新", 4000)
+        self.notify(tr("头像已更新"), 4000)
         return True
 
     def action_remove_avatar(self) -> bool:
@@ -838,10 +838,10 @@ class MainWindow(StorageActions, QMainWindow):
         try:
             removed = self.library.remove_avatar(person.stem)
         except (OSError, ValueError):
-            self.prompter.info(self, "头像没有移除", "请检查库的状态和权限。")
+            self.prompter.info(self, tr("头像没有移除"), tr("请检查库的状态和权限。"))
             return False
         self._avatar_changed(person.stem)
-        self.notify("头像已移除" if removed else "没有可移除的头像", 4000)
+        self.notify(tr("头像已移除") if removed else tr("没有可移除的头像"), 4000)
         return removed
 
     def action_new_person(self) -> None:
@@ -856,10 +856,10 @@ class MainWindow(StorageActions, QMainWindow):
         try:
             person = self.library.create_person(stem, name)
         except FileExistsError:
-            self.prompter.info(self, "文件已存在", "这个文件名已经有人用了。")
+            self.prompter.info(self, tr("文件已存在"), tr("这个文件名已经有人用了。"))
             return
         except (ValueError, OSError, FrontmatterError):
-            self.prompter.info(self, "没能新建", "请检查文件名，以及库目录能否写入。")
+            self.prompter.info(self, tr("没能新建"), tr("请检查文件名，以及库目录能否写入。"))
             return
         self.current = None
         self.people[person.stem] = person
@@ -975,13 +975,13 @@ class MainWindow(StorageActions, QMainWindow):
         r = self.prompter.contact(self, self.today(), occasion)
         if r:
             self.editor.record_contact(*r)
-            self.notify("已记在往来记录里，检查后保存。")
+            self.notify(tr("已记在往来记录里，检查后保存。"))
     # ------------------------------------------------------ menu entry
     def _update_menu_entry_action(self) -> None:
         image = self.appimage
         self.act_menu_entry.setVisible(image is not None)
         here = image is not None and bundle.menu_state(image) == "this"
-        self.act_menu_entry.setText("已在应用菜单里" if here else "添加到应用菜单")
+        self.act_menu_entry.setText(tr("已在应用菜单里") if here else tr("添加到应用菜单"))
         self.act_menu_entry.setEnabled(not here)
 
     def action_add_to_menu(self) -> bool:
@@ -992,13 +992,11 @@ class MainWindow(StorageActions, QMainWindow):
         try:
             bundle.add_to_menu(image)
         except OSError as e:
-            self.prompter.info(self, "没能添加到应用菜单", str(e) or type(e).__name__)
+            self.prompter.info(self, tr("没能添加到应用菜单"), str(e) or type(e).__name__)
             return False
         self._update_menu_entry_action()
-        self.prompter.info(self, "已添加到应用菜单",
-                           f"在应用菜单的「办公」里能找到 forest，它启动的是 {image}。"
-                           "以后把这个文件挪了位置或换了新版本，再点一次「添加到应用菜单」就行。"
-                           "「卸载 forest…」会把菜单项一起删掉。")
+        self.prompter.info(self, tr("已添加到应用菜单"),
+                           tr("在应用菜单的「办公」里能找到 forest，它启动的是 {image}。以后把这个文件挪了位置或换了新版本，再点一次「添加到应用菜单」就行。「卸载 forest…」会把菜单项一起删掉。", image=image))
         return True
 
     # ------------------------------------------------------------ uninstall
@@ -1011,12 +1009,12 @@ class MainWindow(StorageActions, QMainWindow):
             libraries.append(str(self.library.root))
         items = uninstall.plan(libraries)
         if not [it for it in items if not it.blocked]:
-            self.prompter.info(self, "没有要删的", "没有找到 forest 在这台电脑上放的东西。")
+            self.prompter.info(self, tr("没有要删的"), tr("没有找到 forest 在这台电脑上放的东西。"))
             return False
-        libs = sorted({str(p) for p, why in uninstall.protected(libraries) if why == "笔记库"})
-        keep = [("笔记库", "\n".join(libs) or "（还没打开过）")]
+        libs = sorted({str(p) for p, why in uninstall.protected(libraries) if why == tr("笔记库")})
+        keep = [(tr("笔记库"), "\n".join(libs) or tr("（还没打开过）"))]
         if self.appimage is not None:
-            keep += [("程序文件", f"{self.appimage}\n这是 forest 的 AppImage，退出后自己删掉它，forest 就完全没了")]
+            keep += [(tr("程序文件"), tr("{appimage}\n这是 forest 的 AppImage，退出后自己删掉它，forest 就完全没了", appimage=self.appimage))]
         elif not uninstall.running_bundle():
             keep += uninstall.program_notes()
         if not self.prompter.uninstall(self, items, keep):
@@ -1032,15 +1030,14 @@ class MainWindow(StorageActions, QMainWindow):
         self._uninstalled = True
         failed = uninstall.remove(items)
         if failed:
-            lines = "\n".join(f"{it.path}（{err}）" for it, err in failed)
-            self.prompter.info(self, "有几项没删掉", f"下面这些没能删除，可以退出后自己删：\n{lines}")
+            lines = "\n".join(tr("{path}（{error}）", path=it.path, error=err) for it, err in failed)
+            self.prompter.info(self, tr("有几项没删掉"), tr("下面这些没能删除，可以退出后自己删：\n{lines}", lines=lines))
         elif self.appimage is not None:
-            self.prompter.info(self, "已卸载", "forest 放的东西都删掉了，笔记库没有动。"
-                               f"最后一步：退出后删掉 AppImage 文件 {self.appimage}。")
+            self.prompter.info(self, tr("已卸载"), tr("forest 放的东西都删掉了，笔记库没有动。最后一步：退出后删掉 AppImage 文件 {appimage}。", appimage=self.appimage))
         elif uninstall.running_bundle():
-            self.prompter.info(self, "已卸载", "forest 放的东西都删掉了。笔记库没有动。")
+            self.prompter.info(self, tr("已卸载"), tr("forest 放的东西都删掉了。笔记库没有动。"))
         else:
-            self.prompter.info(self, "已卸载", uninstall.done_message())
+            self.prompter.info(self, tr("已卸载"), uninstall.done_message())
         self.close()
         return True
 
@@ -1050,8 +1047,8 @@ class MainWindow(StorageActions, QMainWindow):
         if self.library is None:
             return False
         if not vaultcrypt.argon2id_available():
-            self.prompter.info(self, "没法加密", "这台机器上的 cryptography 没有 Argon2id，"
-                               "请更新 python313-cryptography 后再试。")
+            self.prompter.info(self, tr("没法加密"), tr("这台机器上的 cryptography 没有 Argon2id，"
+                               "请更新 python313-cryptography 后再试。"))
             return False
         if self.current is not None and self.editor.has_changes():
             choice = self.vault_prompts.export_unsaved(self, self.current.name)
@@ -1070,18 +1067,18 @@ class MainWindow(StorageActions, QMainWindow):
         root = self.library.root
         try:
             result = self.vault_prompts.run_busy(
-                self, "正在加密…", "正在打包、加密并读回核对，大约一两秒。",
+                self, tr("正在加密…"), tr("正在打包、加密并读回核对，大约一两秒。"),
                 lambda: (vaultcrypt.export_private(self.library, target, passphrase, overwrite=overwrite)
                          if self.library.encrypted else
                          vaultcrypt.export_library(root, target, passphrase, overwrite=overwrite)))
         except FileExistsError:
-            self.prompter.info(self, "没有导出", "目标文件已经存在，没有替换。请换一个文件名。")
+            self.prompter.info(self, tr("没有导出"), tr("目标文件已经存在，没有替换。请换一个文件名。"))
             return False
         except vaultcrypt.VaultError:
-            self.prompter.info(self, "没有导出", "加密导出失败，库里的文件没有变化。")
+            self.prompter.info(self, tr("没有导出"), tr("加密导出失败，库里的文件没有变化。"))
             return False
         except OSError:
-            self.prompter.info(self, "没有导出", "写不进保存位置。请检查 U 盘是否已挂载、有没有空间。")
+            self.prompter.info(self, tr("没有导出"), tr("写不进保存位置。请检查 U 盘是否已挂载、有没有空间。"))
             return False
         finally:
             passphrase = r = None
@@ -1091,8 +1088,8 @@ class MainWindow(StorageActions, QMainWindow):
     def action_import(self) -> bool:
         """Unpack an encrypted export into a new, empty folder."""
         if not vaultcrypt.argon2id_available():
-            self.prompter.info(self, "没法解密", "这台机器上的 cryptography 没有 Argon2id，"
-                               "请更新 python313-cryptography 后再试。")
+            self.prompter.info(self, tr("没法解密"), tr("这台机器上的 cryptography 没有 Argon2id，"
+                               "请更新 python313-cryptography 后再试。"))
             return False
         default = Path.home() / f"forest-restored-{self.today().isoformat()}"
         r = self.vault_prompts.import_(self, str(default))
@@ -1101,26 +1098,26 @@ class MainWindow(StorageActions, QMainWindow):
         src, dest, passphrase = r
         try:
             result = self.vault_prompts.run_busy(
-                self, "正在解密…", "正在核对口令并解开文件，大约一秒。",
+                self, tr("正在解密…"), tr("正在核对口令并解开文件，大约一秒。"),
                 lambda: vaultcrypt.import_library(src, dest, passphrase))
         except vaultcrypt.WrongPassphraseOrDamaged:
-            self.prompter.info(self, "解不开", "口令不对，或者文件被改动过、损坏了。没有写任何文件。")
+            self.prompter.info(self, tr("解不开"), tr("口令不对，或者文件被改动过、损坏了。没有写任何文件。"))
             return False
         except vaultcrypt.NotAnExport:
-            self.prompter.info(self, "不是加密导出文件", "这个文件不是 forest 导出的加密文件。")
+            self.prompter.info(self, tr("不是加密导出文件"), tr("这个文件不是 forest 导出的加密文件。"))
             return False
         except vaultcrypt.DestinationNotEmpty:
-            self.prompter.info(self, "没有导入", "目标文件夹已经有东西了。导入只会解到新的空文件夹，"
-                               "已有的文件一个都没动。")
+            self.prompter.info(self, tr("没有导入"), tr("目标文件夹已经有东西了。导入只会解到新的空文件夹，"
+                               "已有的文件一个都没动。"))
             return False
         except vaultcrypt.UnsupportedExport:
-            self.prompter.info(self, "没有导入", "这个文件的格式版本或参数不受支持，可能来自更新版本的 forest。")
+            self.prompter.info(self, tr("没有导入"), tr("这个文件的格式版本或参数不受支持，可能来自更新版本的 forest。"))
             return False
         except vaultcrypt.UnsafeArchive:
-            self.prompter.info(self, "没有导入", "文件里有导出时不会出现的内容，已拒绝，没有写任何文件。")
+            self.prompter.info(self, tr("没有导入"), tr("文件里有导出时不会出现的内容，已拒绝，没有写任何文件。"))
             return False
         except (vaultcrypt.VaultError, OSError):
-            self.prompter.info(self, "没有导入", "导入失败，没有留下任何文件。")
+            self.prompter.info(self, tr("没有导入"), tr("导入失败，没有留下任何文件。"))
             return False
         finally:
             passphrase = r = None

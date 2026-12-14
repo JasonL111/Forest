@@ -26,6 +26,7 @@ import subprocess
 from pathlib import Path
 
 from .. import flatpak
+from ..i18n import tr
 from . import argv as argvmod
 from .subsandbox_guard import FAIL_EXIT, MARKER
 
@@ -62,11 +63,11 @@ def spawn_argv(spawn: str, server: str, model: Path, socket_dir: Path, key_fd: i
                inner_args: list[str], *, gpu: bool = True, digest: str | None = None) -> list[str]:
     server_path = Path(server)
     if not server_path.is_absolute() or not str(server_path).startswith(("/app/", "/usr/")):
-        raise SubSandboxError("llama-server 不在 Flatpak 应用里")
+        raise SubSandboxError(tr("llama-server 不在 Flatpak 应用里"))
     model = Path(model)
     socket_dir = Path(socket_dir)
     if not model.is_absolute() or not socket_dir.is_absolute():
-        raise SubSandboxError("内部错误：路径不是绝对路径")
+        raise SubSandboxError(tr("内部错误：路径不是绝对路径"))
     a = [spawn, "--sandbox", "--no-network", "--watch-bus", "--clear-env",
          "--env=LANG=C.UTF-8", "--directory=/"]
     if gpu:
@@ -98,8 +99,18 @@ def guard_failure(text: str) -> str:
     """The guard's reason, if its line is in ``text``; else ""."""
     for line in text.splitlines():
         if line.startswith(MARKER):
-            return line[len(MARKER):].strip()
+            return _translate_guard(line[len(MARKER):].strip())
     return ""
+
+
+def _translate_guard(why: str) -> str:
+    """The guard runs without forest's code, so it writes its reason in
+    Chinese; its strings are in the catalogue like forest's own (the guard's
+    detail in （） is kept as it is)."""
+    reason, sep, detail = why.partition("（")
+    if sep and detail.endswith("）"):
+        return tr("{reason}（{detail}）", reason=tr(reason), detail=detail[:-1])
+    return tr(why)
 
 
 def self_test(server: str, model: Path, socket_dir: Path, backend: str,
@@ -109,7 +120,7 @@ def self_test(server: str, model: Path, socket_dir: Path, backend: str,
     from .server import parse_devices
     spawn = spawn_path()
     if spawn is None:
-        return False, "没有找到 flatpak-spawn，建不起模型的隔离环境", []
+        return False, tr("没有找到 flatpak-spawn，建不起模型的隔离环境"), []
     try:
         argv = spawn_argv(spawn, server, model, socket_dir, None, argvmod.LIST_DEVICES, gpu=gpu)
     except SubSandboxError as e:
@@ -118,17 +129,16 @@ def self_test(server: str, model: Path, socket_dir: Path, backend: str,
         r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, env=env(), timeout=90, close_fds=True)
     except (OSError, subprocess.TimeoutExpired) as e:
-        return False, f"模型的隔离环境没能建起来（{type(e).__name__}）", []
+        return False, tr("模型的隔离环境没能建起来（{error}）", error=type(e).__name__), []
     text = r.stdout.decode("utf-8", "replace")
     why = guard_failure(text)
     if why or r.returncode == FAIL_EXIT:
-        return False, f"模型的隔离环境不合格：{why or '自检没通过'}", []
+        return False, tr("模型的隔离环境不合格：{why}", why=why or tr("自检没通过")), []
     devices = parse_devices(text)
     if r.returncode != 0:
         if not devices and ("portal" in text.lower() or "flatpak" in text.lower()):
-            return False, "Flatpak 没能建起模型的隔离环境（门户服务拒绝了或者不可用）", []
-        return False, f"隔离环境里的 llama-server 没能列出设备（退出码 {r.returncode}）", devices
+            return False, tr("Flatpak 没能建起模型的隔离环境（门户服务拒绝了或者不可用）"), []
+        return False, tr("隔离环境里的 llama-server 没能列出设备（退出码 {code}）", code=r.returncode), devices
     if backend not in devices:
-        return False, (f"隔离环境里没找到 {backend}。可能是显卡驱动没有进到 Flatpak 里，"
-                       f"也可能这台机器本来就没有可用的 Vulkan 显卡。"), devices
+        return False, (tr("隔离环境里没找到 {backend}。可能是显卡驱动没有进到 Flatpak 里，也可能这台机器本来就没有可用的 Vulkan 显卡。", backend=backend)), devices
     return True, "", devices

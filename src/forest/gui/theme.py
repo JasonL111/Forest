@@ -26,6 +26,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QStyleFactory, QWidget
 
+from ..i18n import tr_noop
 from ..settings import DEFAULT_CHINESE_FONT
 
 DEFAULT_ACCENT = "#2f7de1"
@@ -113,9 +114,9 @@ GREEN_TEXT_DARK = "#7ad48f"
 # used when installed.  The first name in each list is the bundled family;
 # the others are the same design installed under another name.
 CHINESE_FONTS = {
-    "sourcehan": ("思源黑体", ("Source Han Sans CN", "Source Han Sans SC", "Source Han Sans",
+    "sourcehan": (tr_noop("思源黑体"), ("Source Han Sans CN", "Source Han Sans SC", "Source Han Sans",
                              "Noto Sans CJK SC")),
-    "wenkai": ("霞鹜文楷", ("LXGW WenKai", "LXGW WenKai Screen", "LXGW WenKai GB", "LXGW WenKai Lite")),
+    "wenkai": (tr_noop("霞鹜文楷"), ("LXGW WenKai", "LXGW WenKai Screen", "LXGW WenKai GB", "LXGW WenKai Lite")),
 }
 # Qt caches the engine that falls back from JetBrains Mono to the Chinese
 # font by the first family alone, so after a switch it would keep drawing

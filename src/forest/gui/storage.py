@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout,
                                QVBoxLayout)
 
 from .. import vaultcrypt as vc
+from ..i18n import tr
 from ..vault import Library, trash
 from ..vault.encrypted import META, PrivateLibrary
 from . import pickers
@@ -21,27 +22,27 @@ ERRORS = (OSError, ValueError, vc.VaultError, ImportError, RecursionError)
 
 def confirm(parent, title, message, button):
     return ChoiceDialog(parent, title, message, [
-        ("cancel", "取消", "primary"), ("ok", button, "danger")
+        ("cancel", tr("取消"), "primary"), ("ok", button, "danger")
     ]).exec_choice() == "ok"
 
 
-def password(parent, title, prompt="请输入资料库密码"):
+def password(parent, title, prompt=tr("请输入资料库密码")):
     value, ok = QInputDialog.getText(parent, title, prompt, QLineEdit.EchoMode.Password)
     return value if ok else None
 
 
 def new_password(parent):
-    value = password(parent, "设置密码", "至少 12 个字符，建议使用密码管理器。忘记密码无法恢复。")
+    value = password(parent, tr("设置密码"), tr("至少 12 个字符，建议使用密码管理器。忘记密码无法恢复。"))
     if value is None:
         return None
     if len(value) < vc.MIN_PASSPHRASE or not value.strip():
-        parent.prompter.info(parent, "密码太短", "请使用至少 12 个字符，不能全为空白。")
+        parent.prompter.info(parent, tr("密码太短"), tr("请使用至少 12 个字符，不能全为空白。"))
         return None
-    again = password(parent, "确认密码", "请再输入一次新密码")
+    again = password(parent, tr("确认密码"), tr("请再输入一次新密码"))
     if again == value:
         return value
     if again is not None:
-        parent.prompter.info(parent, "密码不一致", "没有保存。")
+        parent.prompter.info(parent, tr("密码不一致"), tr("没有保存。"))
     return None
 
 
@@ -98,14 +99,14 @@ class IdleLock(QObject):
         windows = [w for w in QApplication.topLevelWidgets() if w.isVisible() and w.windowHandle()]
         for w in windows:
             w.windowHandle().hide()
-        self.win.setWindowTitle("forest · 已锁定")
+        self.win.setWindowTitle(tr("forest · 已锁定"))
         self.win.assistant_page.reset()
         self.win.models.stop(wait=True)
-        prompt = "资料库已锁定。请输入密码继续。"
+        prompt = tr("资料库已锁定。请输入密码继续。")
         while True:
-            secret = password(None, "forest · 已锁定", prompt)
+            secret = password(None, tr("forest · 已锁定"), prompt)
             if secret is None:
-                if confirm(None, "退出 forest？", "未保存的修改将丢失。取消可返回解锁。", "退出"):
+                if confirm(None, tr("退出 forest？"), tr("未保存的修改将丢失。取消可返回解锁。"), tr("退出")):
                     QApplication.exit(0)
                     return
                 continue
@@ -113,7 +114,7 @@ class IdleLock(QObject):
                 lib.resume(secret)
                 break
             except ERRORS:
-                prompt = "密码有误或资料库已改变，请重试。"
+                prompt = tr("密码有误或资料库已改变，请重试。")
         self.win._update_title()
         for w in windows:
             try:
@@ -127,13 +128,13 @@ class IdleLock(QObject):
 
 class StorageActions:
     def storage_menu(self, menu):
-        menu.addAction("新建标准库…", lambda: self.new_library(False))
-        menu.addAction("新建加密库…", lambda: self.new_library(True))
-        self.act_convert = menu.addAction("复制当前库为加密库…", lambda: self.new_library(True, True))
+        menu.addAction(tr("新建标准库…"), lambda: self.new_library(False))
+        menu.addAction(tr("新建加密库…"), lambda: self.new_library(True))
+        self.act_convert = menu.addAction(tr("复制当前库为加密库…"), lambda: self.new_library(True, True))
         self.private_actions = [
-            menu.addAction("锁定加密库", self.idle_lock.lock),
-            menu.addAction("修改加密库密码…", self.change_password),
-            menu.addAction("导出明文 Markdown…", self.export_plain),
+            menu.addAction(tr("锁定加密库"), self.idle_lock.lock),
+            menu.addAction(tr("修改加密库密码…"), self.change_password),
+            menu.addAction(tr("导出明文 Markdown…"), self.export_plain),
         ]
         self.private_actions[0].setShortcut("Ctrl+L")
 
@@ -142,20 +143,20 @@ class StorageActions:
         return os.path.lexists(root / META)
 
     def unlock_private(self, root):
-        secret = password(self, "打开加密库")
+        secret = password(self, tr("打开加密库"))
         if secret is not None:
             try:
                 return PrivateLibrary.unlock(root, secret)
             except ERRORS:
-                self.prompter.info(self, "无法解锁", "请检查密码、资料库完整性及 Argon2id 支持。")
+                self.prompter.info(self, tr("无法解锁"), tr("请检查密码、资料库完整性及 Argon2id 支持。"))
 
     def new_library(self, private, copy=False):
         if not self._confirm_leave():
             return
-        if copy and not confirm(self, "复制到新的加密库？",
-                                "仅复制已保存的 people/ 和模板。回收站不复制，原库仍是明文。", "复制"):
+        if copy and not confirm(self, tr("复制到新的加密库？"),
+                                tr("仅复制已保存的 people/ 和模板。回收站不复制，原库仍是明文。"), tr("复制")):
             return
-        folder = pickers.folder(self, "选择独立的空目录")
+        folder = pickers.folder(self, tr("选择独立的空目录"))
         if not folder:
             return
         dest = Path(folder)
@@ -167,45 +168,45 @@ class StorageActions:
                     return
                 source = self.library if copy else None
                 lib = self.vault_prompts.run_busy(
-                    self, "创建加密库", "正在加密并核对文件…",
+                    self, tr("创建加密库"), tr("正在加密并核对文件…"),
                     lambda: PrivateLibrary.create(dest, secret, source))
             else:
                 (dest / "people").mkdir(mode=0o700)
                 lib = Library(dest)
         except ERRORS:
-            self.prompter.info(self, "无法创建库", "请使用独立空目录，检查权限、空间、隐藏文件、链接和加密支持。原库未删除。")
+            self.prompter.info(self, tr("无法创建库"), tr("请使用独立空目录，检查权限、空间、隐藏文件、链接和加密支持。原库未删除。"))
             return
         self.activate_library(lib)
         if private:
-            self.notify("加密库已打开 · 闲置 10 分钟自动锁定 · Ctrl+L 立即锁定", 12000)
+            self.notify(tr("加密库已打开 · 闲置 10 分钟自动锁定 · Ctrl+L 立即锁定"), 12000)
 
     def change_password(self):
-        old = password(self, "验证当前密码")
+        old = password(self, tr("验证当前密码"))
         if old is None:
             return
         new = new_password(self)
         if new:
             try:
                 self.library.change_password(old, new)
-                self.notify("已更新密码。此前的备份仍使用原密码。")
+                self.notify(tr("已更新密码。此前的备份仍使用原密码。"))
             except ERRORS:
-                self.prompter.info(self, "修改失败", "请检查原密码和资料库状态。")
+                self.prompter.info(self, tr("修改失败"), tr("请检查原密码和资料库状态。"))
 
     def export_plain(self):
         if self.editor.has_changes() and not self.save_current():
             return
-        folder = pickers.folder(self, "选择空目录保存明文")
-        if folder and confirm(self, "导出未加密的资料？", "将写出明文笔记、模板和附件，不含回收站。", "导出明文"):
+        folder = pickers.folder(self, tr("选择空目录保存明文"))
+        if folder and confirm(self, tr("导出未加密的资料？"), tr("将写出明文笔记、模板和附件，不含回收站。"), tr("导出明文")):
             try:
                 self.library.export_plain(Path(folder))
-                self.notify("已导出明文资料，请妥善保管。")
+                self.notify(tr("已导出明文资料，请妥善保管。"))
             except ERRORS:
-                self.prompter.info(self, "未完成导出", "请检查目标目录，可能已有部分明文写入。")
+                self.prompter.info(self, tr("未完成导出"), tr("请检查目标目录，可能已有部分明文写入。"))
 
     def move_to_trash(self):
         person = self.current
-        if not person or not confirm(self, "移入回收站？",
-                "将移动当前笔记，保留附件和其他笔记中的引用。未保存的修改会先保存。", "移入回收站"):
+        if not person or not confirm(self, tr("移入回收站？"),
+                tr("将移动当前笔记，保留附件和其他笔记中的引用。未保存的修改会先保存。"), tr("移入回收站")):
             return
         if self.current is not person:
             return
@@ -216,7 +217,7 @@ class StorageActions:
         try:
             self.library.trash(person)
         except OSError:
-            self.prompter.info(self, "移动失败", "请检查文件是否变化、目录权限和回收站。不会改用永久删除。")
+            self.prompter.info(self, tr("移动失败"), tr("请检查文件是否变化、目录权限和回收站。不会改用永久删除。"))
             return
         self.current = None
         self.editor.set_person(None)
@@ -224,13 +225,13 @@ class StorageActions:
         self._show_ext(False)
         self.assistant_page.reset()
         self.rescan()
-        self.notify("已移入回收站，可从「人物 → 回收站」恢复。")
+        self.notify(tr("已移入回收站，可从「人物 → 回收站」恢复。"))
 
     def open_trash(self):
         try:
             TrashDialog(self).exec()
         except OSError:
-            self.prompter.info(self, "无法读取回收站", "请检查目录和保留设置。")
+            self.prompter.info(self, tr("无法读取回收站"), tr("请检查目录和保留设置。"))
         self.rescan()
 
 
@@ -239,12 +240,12 @@ class TrashDialog(QDialog):
         super().__init__(win)
         self.win = win
         self.lib = win.library
-        self.setWindowTitle("回收站")
+        self.setWindowTitle(tr("回收站"))
         self.resize(520, 370)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("到期的笔记将在下次打开库时永久删除。附件保留在原处。"))
+        layout.addWidget(QLabel(tr("到期的笔记将在下次打开库时永久删除。附件保留在原处。")))
         days = QComboBox()
-        days.addItems(["保留 7 天", "保留 30 天", "保留 90 天", "永久保留"])
+        days.addItems([tr("保留 7 天"), tr("保留 30 天"), tr("保留 90 天"), tr("永久保留")])
         days.setCurrentIndex(trash.DAYS.index(self.lib.retention()))
         days.currentIndexChanged.connect(self.retention)
         layout.addWidget(days)
@@ -252,8 +253,8 @@ class TrashDialog(QDialog):
         layout.addWidget(self.list)
         row = QHBoxLayout()
         layout.addLayout(row)
-        for label, fn in (("恢复", lambda: self.apply(True)), ("永久删除…", lambda: self.apply(False)),
-                          ("关闭", self.accept)):
+        for label, fn in ((tr("恢复"), lambda: self.apply(True)), (tr("永久删除…"), lambda: self.apply(False)),
+                          (tr("关闭"), self.accept)):
             button = QPushButton(label)
             button.clicked.connect(fn)
             row.addWidget(button)
@@ -270,19 +271,19 @@ class TrashDialog(QDialog):
         try:
             self.lib.set_retention(trash.DAYS[index])
         except OSError:
-            self.win.prompter.info(self, "设置失败", "请检查权限或重新打开库。")
+            self.win.prompter.info(self, tr("设置失败"), tr("请检查权限或重新打开库。"))
             self.reject()
 
     def apply(self, restore):
         index = self.list.currentRow()
         if index < 0:
             return
-        if not restore and not confirm(self, "永久删除所选笔记？", "此操作无法撤销。", "永久删除"):
+        if not restore and not confirm(self, tr("永久删除所选笔记？"), tr("此操作无法撤销。"), tr("永久删除")):
             return
         try:
             self.lib.remove_entry(self.items[index], restore=restore)
             self.refresh()
         except FileExistsError:
-            self.win.prompter.info(self, "未恢复", "已有同名笔记。请先处理冲突，回收站中的版本仍保留。")
+            self.win.prompter.info(self, tr("未恢复"), tr("已有同名笔记。请先处理冲突，回收站中的版本仍保留。"))
         except OSError:
-            self.win.prompter.info(self, "未完成", "请重新打开库，检查文件完整性和目录权限。")
+            self.win.prompter.info(self, tr("未完成"), tr("请重新打开库，检查文件完整性和目录权限。"))

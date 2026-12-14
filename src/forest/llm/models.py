@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import paths
+from ..i18n import tr
 from ..vault.library import atomic_create, atomic_replace
 from .presets import PRESETS, Preset, by_filename
 
@@ -28,7 +29,7 @@ _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 class HashMismatch(RuntimeError):
     def __init__(self, expected: str, actual: str):
-        super().__init__("模型文件的 SHA-256 和记录的不一致，拒绝加载")
+        super().__init__(tr("模型文件的 SHA-256 和记录的不一致，拒绝加载"))
         self.expected = expected
         self.actual = actual
 
@@ -62,7 +63,7 @@ def open_model(path: Path):
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
-        raise OSError("模型不是普通文件")
+        raise OSError(tr("模型不是普通文件"))
     return os.fdopen(fd, "rb")
 
 
@@ -112,9 +113,9 @@ class ModelStore:
 
     def record(self, name: str, digest: str) -> None:
         if by_filename(name):
-            raise ValueError("预设模型的哈希写在程序里，不能改")
+            raise ValueError(tr("预设模型的哈希写在程序里，不能改"))
         if not is_sha256(digest) or "/" in name or name.startswith("."):
-            raise ValueError("哈希要是 64 位十六进制")
+            raise ValueError(tr("哈希要是 64 位十六进制"))
         data = self.recorded()
         data[name] = digest.strip().lower()
         blob = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode()
@@ -170,13 +171,13 @@ class ModelStore:
         """
         if (not name or "/" in name or "\0" in name or name.startswith(".")
                 or not name.endswith(".gguf")):
-            raise UnknownModel("只能删模型文件夹里的 .gguf 文件")
+            raise UnknownModel(tr("只能删模型文件夹里的 .gguf 文件"))
         path = self.dir / name
         st = os.lstat(path)
         if not stat.S_ISREG(st.st_mode):
-            raise UnknownModel("这不是一个普通文件，不删")
+            raise UnknownModel(tr("这不是一个普通文件，不删"))
         if os.path.realpath(path) != os.path.join(os.path.realpath(self.dir), name):
-            raise UnknownModel("这个文件不在模型文件夹里，不删")
+            raise UnknownModel(tr("这个文件不在模型文件夹里，不删"))
         os.unlink(path)
         if not by_filename(name):
             self.forget(name)
@@ -185,11 +186,11 @@ class ModelStore:
     def verify(self, m: ModelFile, progress=None, cancelled=None) -> tuple[int, ...]:
         """Hash the whole file; raise unless it matches the pinned/recorded value."""
         if not m.present:
-            raise UnknownModel("模型文件不存在")
+            raise UnknownModel(tr("模型文件不存在"))
         if m.expected is None:
-            raise UnknownModel("这个模型文件还没有记录哈希")
+            raise UnknownModel(tr("这个模型文件还没有记录哈希"))
         if m.preset and m.size != m.preset.size:
-            raise HashMismatch(m.expected, f"大小不对：{m.size} 字节")
+            raise HashMismatch(m.expected, tr("大小不对：{size} 字节", size=m.size))
         with open_model(m.path) as stream:
             before = identity(stream)
             actual = _digest(stream, progress, cancelled)

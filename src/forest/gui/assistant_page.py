@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ..i18n import tr, tr_noop, trn
 from ..llm import prompts
 from ..search import filter as tagfilter
 from ..search import retrieve as rt
@@ -31,14 +32,14 @@ from .widgets import ChevronCombo, Switch
 
 # Room for the note wrappers and the chat template around the notes.
 WRAP_OVERHEAD = 300
-NO_TAG = "不限"
+NO_TAG = tr_noop("不限")
 KLIPPER_HINT = "x-kde-passwordManagerHint"
-LAYER_LABELS = {rt.MANUAL: "你选的", rt.TAG: "带这个标签", rt.MENTION: "问题里提到了",
-                rt.KEYWORD: "关键词相关"}
+LAYER_LABELS = {rt.MANUAL: tr_noop("你选的"), rt.TAG: tr_noop("带这个标签"), rt.MENTION: tr_noop("问题里提到了"),
+                rt.KEYWORD: tr_noop("关键词相关")}
 PLACEHOLDERS = {
-    prompts.ASK: "问点什么，比如：Lena 在哪家公司？我答应过王晓什么？",
-    prompts.DRAFT: "想说什么，比如：谢谢他上次的建议，问问暑期实习的时间。可以不写。",
-    prompts.TOPICS: "有什么想补充的，比如：这次是去 office hour。可以不写。",
+    prompts.ASK: tr_noop("问点什么，比如：Lena 在哪家公司？我答应过王晓什么？"),
+    prompts.DRAFT: tr_noop("想说什么，比如：谢谢他上次的建议，问问暑期实习的时间。可以不写。"),
+    prompts.TOPICS: tr_noop("有什么想补充的，比如：这次是去 office hour。可以不写。"),
 }
 
 
@@ -56,7 +57,7 @@ class PeopleEdit(QWidget):
         self._layout.setSpacing(6)
         self._layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.input = QLineEdit(self)
-        self.input.setPlaceholderText("输入姓名添加")
+        self.input.setPlaceholderText(tr("输入姓名添加"))
         self.input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._model = QStringListModel(self)
         self.completer = QCompleter(self._model, self)
@@ -121,7 +122,7 @@ class PeopleEdit(QWidget):
             b.setText(f"{self._people[stem].name or stem}  ×")
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setProperty("chip", stem)
-            b.setToolTip("点击去掉")
+            b.setToolTip(tr("点击去掉"))
             b.clicked.connect(lambda _=False, s=stem: self.remove(s))
             self._layout.insertWidget(i, b)
 
@@ -136,22 +137,22 @@ class _NoteRow(QWidget):
         v = QVBoxLayout()
         v.setSpacing(1)
         self.title = _label(c.person.name or c.person.stem, "ReminderTitle")
-        why = LAYER_LABELS.get(c.layer, "")
+        why = tr(LAYER_LABELS.get(c.layer, ""))
         self.detail = _label(f"{self.stem}.md · {why}", "ReminderDetail")
         v.addWidget(self.title)
         v.addWidget(self.detail)
         h.addLayout(v, 1)
         if c.truncated:
-            pill = _label("只放了前面几节", "Pill")
+            pill = _label(tr("只放了前面几节"), "Pill")
             pill.setProperty("tone", "soon")
-            pill.setToolTip("笔记太长，只放了资料、一句话、关心的事和最近 10 条往来记录")
+            pill.setToolTip(tr("笔记太长，只放了资料、一句话、关心的事和最近 10 条往来记录"))
             h.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.size = _label(f"约 {c.tokens} token" if not skipped else "放不下", "ReminderDetail")
+        self.size = _label(tr("约 {tokens} token", tokens=c.tokens) if not skipped else tr("放不下"), "ReminderDetail")
         h.addWidget(self.size, 0, Qt.AlignmentFlag.AlignVCenter)
         self.switch = Switch()
         self.switch.setChecked(on and not skipped)
         self.switch.setEnabled(not skipped)
-        self.switch.setToolTip("关掉就不发给模型")
+        self.switch.setToolTip(tr("关掉就不发给模型"))
         self.switch.toggled.connect(lambda v: toggled(self.stem, v))
         h.addWidget(self.switch, 0, Qt.AlignmentFlag.AlignVCenter)
         if skipped:
@@ -174,8 +175,8 @@ class AssistantPage(QWidget):
         self._last_channel = "wechat"
         self._answer = ""
 
-        self.title = _label("助手", "Display")
-        self.subtitle = _label("只根据你的笔记回答。问题和回答只留在这个页面上，不写日志，也不会写回笔记。",
+        self.title = _label(tr("助手"), "Display")
+        self.subtitle = _label(tr("只根据你的笔记回答。问题和回答只留在这个页面上，不写日志，也不会写回笔记。"),
                                "Subtitle")
         self.subtitle.setWordWrap(True)
         head = QWidget()
@@ -189,9 +190,9 @@ class AssistantPage(QWidget):
         self.model_state = _label("", "ReminderTitle")
         self.model_hint = _label("", "ReminderDetail")
         self.model_hint.setWordWrap(True)
-        self.btn_model = _button("本地模型", flat=True)
+        self.btn_model = _button(tr("本地模型"), flat=True)
         self.btn_model.clicked.connect(self.open_model_page.emit)
-        self.btn_start = _button("启动模型", primary=True)
+        self.btn_start = _button(tr("启动模型"), primary=True)
         self.btn_start.clicked.connect(lambda: self.models.start())
         mw = QWidget()
         mh = QHBoxLayout(mw)
@@ -208,12 +209,12 @@ class AssistantPage(QWidget):
         self.model_card.add_row(None, mw)
 
         # ---- question
-        self.task = _Segmented([prompts.TASK_LABELS[t] for t in prompts.TASKS])
+        self.task = _Segmented([tr(prompts.TASK_LABELS[t]) for t in prompts.TASKS])
         self.task.group.idClicked.connect(lambda _i: self._task_changed())
         self.who = PeopleEdit()
         self.who.changed.connect(self._schedule)
         self.tag = ChevronCombo()
-        self.tag.addItem(NO_TAG)
+        self.tag.addItem(tr(NO_TAG))
         self.tag.setMinimumWidth(160)
         self.tag.currentIndexChanged.connect(self._schedule)
         # Any language the user types; default English.  Only a cleaned
@@ -223,22 +224,22 @@ class AssistantPage(QWidget):
         self.language.setPlaceholderText(prompts.DEFAULT_LANGUAGE)
         self.language.setMaxLength(prompts.MAX_LANGUAGE_LEN)
         self.language.setFixedWidth(150)
-        self.language.setToolTip("想用什么语言写都可以，比如 English、中文、日本語、Deutsch")
+        self.language.setToolTip(tr("想用什么语言写都可以，比如 English、中文、日本語、Deutsch"))
         self.language.setText(prompts.clean_language(models.settings.draft_language)
                               or prompts.DEFAULT_LANGUAGE)
         self.language.textChanged.connect(self._language_edited)
         self.language.editingFinished.connect(self._save_language)
-        self.channel = _Segmented([prompts.CHANNEL_LABELS[k] for k in prompts.CHANNELS])
+        self.channel = _Segmented([tr(prompts.CHANNEL_LABELS[k]) for k in prompts.CHANNELS])
         self.channel.setFixedWidth(240)
         self.question = QPlainTextEdit()
         self.question.setObjectName("QuestionEdit")
         self.question.setTabChangesFocus(True)
         self.question.setFixedHeight(86)
         self.question.textChanged.connect(self._schedule)
-        self.send_hint = _label("Ctrl+Enter 发送", "Hint")
-        self.btn_stop = _button("停止")
+        self.send_hint = _label(tr("Ctrl+Enter 发送"), "Hint")
+        self.btn_stop = _button(tr("停止"))
         self.btn_stop.clicked.connect(self.ctl.stop)
-        self.btn_send = _button("发送", primary=True)
+        self.btn_send = _button(tr("发送"), primary=True)
         self.btn_send.clicked.connect(self.send)
         for keys in ("Ctrl+Return", "Ctrl+Enter"):
             QShortcut(QKeySequence(keys), self.question, activated=self.send)
@@ -259,9 +260,9 @@ class AssistantPage(QWidget):
         lr = QHBoxLayout(self.lang_row)
         lr.setContentsMargins(0, 0, 0, 0)
         lr.setSpacing(8)
-        lr.addWidget(_label("用", "ReminderDetail"))
+        lr.addWidget(_label(tr("用"), "ReminderDetail"))
         lr.addWidget(self.language)
-        lr.addWidget(_label("写成", "ReminderDetail"))
+        lr.addWidget(_label(tr("写成"), "ReminderDetail"))
         lr.addWidget(self.channel)
         lr.addStretch(1)
         tw = QWidget()
@@ -271,13 +272,13 @@ class AssistantPage(QWidget):
         tv.addWidget(_left(self.task))
         tv.addWidget(self.lang_row)
         self.ask_card = _Card()
-        self.ask_card.add_row("任务", tw)
-        self.ask_card.add_row("关于谁", self.who)
-        self.ask_card.add_row("标签", _left(self.tag))
+        self.ask_card.add_row(tr("任务"), tw)
+        self.ask_card.add_row(tr("关于谁"), self.who)
+        self.ask_card.add_row(tr("标签"), _left(self.tag))
         self.ask_card.add_row(None, qw)
 
         # ---- notes that would be sent
-        self.notes_title = _section("会一起发给模型的笔记")
+        self.notes_title = _section(tr("会一起发给模型的笔记"))
         self.notes_card = _Card()
         self.notes_box = QVBoxLayout()
         self.notes_box.setContentsMargins(0, 0, 0, 0)
@@ -291,9 +292,9 @@ class AssistantPage(QWidget):
         # ---- answer
         self.used_label = _label("", "ReminderDetail")
         self.used_label.setWordWrap(True)
-        self.not_found = _label("笔记里没有", "Pill")
+        self.not_found = _label(tr("笔记里没有"), "Pill")
         self.not_found.setProperty("tone", "overdue")
-        self.not_found.setToolTip("模型说笔记里找不到问到的信息")
+        self.not_found.setToolTip(tr("模型说笔记里找不到问到的信息"))
         self.answer = QLabel()
         self.answer.setObjectName("AnswerText")
         self.answer.setWordWrap(True)
@@ -301,11 +302,11 @@ class AssistantPage(QWidget):
         self.answer.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.answer_state = _label("", "Hint")
         self.answer_state.setWordWrap(True)
-        self.btn_copy = _button("复制", flat=True)
-        self.btn_copy.setToolTip("只复制模型写的这段文字。已请求 Klipper 忽略，其他工具可能保留副本。")
+        self.btn_copy = _button(tr("复制"), flat=True)
+        self.btn_copy.setToolTip(tr("只复制模型写的这段文字。已请求 Klipper 忽略，其他工具可能保留副本。"))
         self.btn_copy.clicked.connect(self.copy_answer)
-        self.btn_log = _button("记入往来记录", flat=True)
-        self.btn_log.setToolTip("打开「记一次联系」，记下你发了这条消息。草稿本身不会写进笔记。")
+        self.btn_log = _button(tr("记入往来记录"), flat=True)
+        self.btn_log.setToolTip(tr("打开「记一次联系」，记下你发了这条消息。草稿本身不会写进笔记。"))
         self.btn_log.clicked.connect(self._log_clicked)
         aw = QWidget()
         av = QVBoxLayout(aw)
@@ -323,7 +324,7 @@ class AssistantPage(QWidget):
         foot.addWidget(self.btn_log)
         foot.addWidget(self.btn_copy)
         av.addLayout(foot)
-        self.answer_title = _section("回答")
+        self.answer_title = _section(tr("回答"))
         self.answer_card = _Card()
         self.answer_card.add_row(None, aw)
 
@@ -400,7 +401,7 @@ class AssistantPage(QWidget):
 
     def selected_tag(self) -> str | None:
         t = self.tag.currentText()
-        return None if t == NO_TAG or not t else t
+        return None if self.tag.currentIndex() <= 0 or not t else t
 
     def set_people(self, people: dict[str, Person]) -> None:
         self.people = people
@@ -408,7 +409,7 @@ class AssistantPage(QWidget):
         current = self.tag.currentText()
         self.tag.blockSignals(True)
         self.tag.clear()
-        self.tag.addItem(NO_TAG)
+        self.tag.addItem(tr(NO_TAG))
         self.tag.addItems(tagfilter.all_tags(list(people.values())))
         i = self.tag.findText(current)
         self.tag.setCurrentIndex(max(i, 0))
@@ -431,7 +432,7 @@ class AssistantPage(QWidget):
     def _task_changed(self) -> None:
         task = self.current_task()
         self.lang_row.setVisible(task == prompts.DRAFT)
-        self.question.setPlaceholderText(PLACEHOLDERS[task])
+        self.question.setPlaceholderText(tr(PLACEHOLDERS[task]))
         self._schedule()
 
     def _schedule(self) -> None:
@@ -478,9 +479,9 @@ class AssistantPage(QWidget):
                 self.notes_box.addWidget(_hairline())
             self.notes_box.addWidget(_NoteRow(c, c.person.stem not in self._off, skipped, self._toggle))
         if not rows:
-            first = ("还没有要发的笔记。输入问题，或者在「关于谁」里选人、选一个标签。"
-                     if self.current_task() == prompts.ASK else "在「关于谁」里选要写给谁、要见谁。")
-            empty = _label(first if r is None else "没找到相关的笔记。可以在「关于谁」里直接选人。", "ReminderDetail")
+            first = (tr("还没有要发的笔记。输入问题，或者在「关于谁」里选人、选一个标签。")
+                     if self.current_task() == prompts.ASK else tr("在「关于谁」里选要写给谁、要见谁。"))
+            empty = _label(first if r is None else tr("没找到相关的笔记。可以在「关于谁」里直接选人。"), "ReminderDetail")
             empty.setWordWrap(True)
             self.notes_box.addWidget(empty)
         self._update_notes_hint()
@@ -505,9 +506,10 @@ class AssistantPage(QWidget):
             return
         send = self.notes_to_send()
         used = sum(c.tokens for c in send)
-        text = f"{len(send)} 篇，约 {used} token，这次最多能放约 {r.budget} token。"
+        text = trn("{n} 篇，约 {used} token，这次最多能放约 {budget} token。", len(send),
+                   used=used, budget=r.budget)
         if r.skipped:
-            text += " 放不下的笔记没有发；想换着发，可以关掉上面几篇，或者在「关于谁」里只选要问的人。"
+            text += tr(" 放不下的笔记没有发；想换着发，可以关掉上面几篇，或者在「关于谁」里只选要问的人。")
         self.notes_hint.setText(text)
 
     # ------------------------------------------------------------- model
@@ -516,15 +518,15 @@ class AssistantPage(QWidget):
         self.model_card.setVisible(not ready)
         busy = st.phase in ("checking", "verifying", "loading", "stopping")
         if st.phase in ("idle",):
-            self.model_state.setText("模型还没启动")
-            self.model_hint.setText("启动后才能提问。第一次启动要核对模型文件，大模型要等十几秒。")
+            self.model_state.setText(tr("模型还没启动"))
+            self.model_hint.setText(tr("启动后才能提问。第一次启动要核对模型文件，大模型要等十几秒。"))
         elif busy:
             self.model_state.setText(st.text)
-            self.model_hint.setText("就绪后就可以发送。")
+            self.model_hint.setText(tr("就绪后就可以发送。"))
         else:
             self.model_state.setText(st.text)
-            self.model_hint.setText(st.hint or "可以去「本地模型」看看。")
-        self.btn_start.setText("重新启动" if st.phase == "exited" else "启动模型")
+            self.model_hint.setText(st.hint or tr("可以去「本地模型」看看。"))
+        self.btn_start.setText(tr("重新启动") if st.phase == "exited" else tr("启动模型"))
         self.btn_start.setVisible(not busy)
         self.btn_start.setEnabled(not busy)
         self._update_buttons()
@@ -535,20 +537,20 @@ class AssistantPage(QWidget):
 
     def why_not_send(self) -> str:
         if self.ctl.busy():
-            return "正在回答"
+            return tr("正在回答")
         if not self.ctl.ready():
-            return "模型就绪后才能发送"
+            return tr("模型就绪后才能发送")
         task = self.current_task()
         if task == prompts.ASK and not self.question.toPlainText().strip():
-            return "先写下问题"
+            return tr("先写下问题")
         if task != prompts.ASK and not self.who.stems():
-            return "先在「关于谁」里选一个人"
+            return tr("先在「关于谁」里选一个人")
         if task == prompts.DRAFT and not self.language.text().strip():
-            return "写上用什么语言，比如 English"
+            return tr("写上用什么语言，比如 English")
         if task == prompts.DRAFT and not self.language_ok():
-            return f"语言只写名字就好，比如 English、日本語，最多 {prompts.MAX_LANGUAGE_LEN} 个字"
+            return tr("语言只写名字就好，比如 English、日本語，最多 {max} 个字", max=prompts.MAX_LANGUAGE_LEN)
         if not self.notes_to_send() and task != prompts.ASK:
-            return "要选的人的笔记一篇也没有打开"
+            return tr("要选的人的笔记一篇也没有打开")
         return ""
 
     def _update_buttons(self) -> None:
@@ -557,7 +559,7 @@ class AssistantPage(QWidget):
         self.btn_send.setToolTip(why)
         busy = self.ctl.busy()
         self.btn_stop.setVisible(busy)
-        self.send_hint.setText(why if why and why != "正在回答" else ("正在回答…" if busy else "Ctrl+Enter 发送"))
+        self.send_hint.setText(why if why and why != tr("正在回答") else (tr("正在回答…") if busy else tr("Ctrl+Enter 发送")))
         done = not busy and bool(self._answer)
         self.btn_copy.setEnabled(done)
         self.btn_log.setVisible(self._last_task == prompts.DRAFT and len(self._used) == 1)
@@ -587,9 +589,9 @@ class AssistantPage(QWidget):
         self.not_found.hide()
         self.answer_title.show()
         self.answer_card.show()
-        used = "、".join(c.person.name or c.person.stem for c in send) or "没有"
-        self.used_label.setText(f"本次用到的笔记：{used}")
-        self.answer_state.setText(err or "正在回答…")
+        used = tr("、").join(c.person.name or c.person.stem for c in send) or tr("没有")
+        self.used_label.setText(tr("本次用到的笔记：{used}", used=used))
+        self.answer_state.setText(err or tr("正在回答…"))
         self._update_buttons()
 
     def _on_piece(self, text: str) -> None:
@@ -600,11 +602,11 @@ class AssistantPage(QWidget):
         if err:
             self.answer_state.setText(err)
         elif stopped:
-            self.answer_state.setText("已停止，回答不完整。")
+            self.answer_state.setText(tr("已停止，回答不完整。"))
         elif not self._answer.strip():
-            self.answer_state.setText("模型没有给出回答。")
+            self.answer_state.setText(tr("模型没有给出回答。"))
         else:
-            self.answer_state.setText("回答只根据上面列出的笔记。请自己再核对一遍。")
+            self.answer_state.setText(tr("回答只根据上面列出的笔记。请自己再核对一遍。"))
         self.not_found.setVisible(prompts.says_not_in_notes(self._answer))
         self._update_buttons()
 
@@ -616,9 +618,9 @@ class AssistantPage(QWidget):
         data.setText(self._answer)
         data.setData(KLIPPER_HINT, b"secret")
         QGuiApplication.clipboard().setMimeData(data)
-        self.answer_state.setText("已复制。剪贴板管理器可能保留副本。")
+        self.answer_state.setText(tr("已复制。剪贴板管理器可能保留副本。"))
 
     def _log_clicked(self) -> None:
         if len(self._used) == 1 and self._answer and not self.ctl.busy():
             self.record_contact.emit(self._used[0].person.stem,
-                                     prompts.CHANNEL_LABELS.get(self._last_channel, ""))
+                                     tr(prompts.CHANNEL_LABELS.get(self._last_channel, "")))

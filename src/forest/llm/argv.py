@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..i18n import tr
 from .presets import BACKENDS
 
 
@@ -83,20 +84,20 @@ def check(args: list[str]) -> None:
     while i < len(args):
         flag = args[i]
         if flag not in ALLOWED:
-            raise ArgvError(f"参数不在白名单里：{flag}")
+            raise ArgvError(tr("参数不在白名单里：{flag}", flag=flag))
         if flag in seen:
-            raise ArgvError(f"参数重复：{flag}")
+            raise ArgvError(tr("参数重复：{flag}", flag=flag))
         seen.add(flag)
         validator = ALLOWED[flag]
         if validator is None:
             i += 1
             continue
         if i + 1 >= len(args):
-            raise ArgvError(f"参数缺少取值：{flag}")
+            raise ArgvError(tr("参数缺少取值：{flag}", flag=flag))
         value = args[i + 1]
         if not validator(value):
-            raise ArgvError(f"参数取值不允许：{flag}")
+            raise ArgvError(tr("参数取值不允许：{flag}", flag=flag))
         i += 2
     for required in ("-m", "--host", "--api-key-file", "--device", "--no-mmproj", "--no-webui"):
         if required not in seen:
-            raise ArgvError(f"缺少必需的参数：{required}")
+            raise ArgvError(tr("缺少必需的参数：{required}", required=required))

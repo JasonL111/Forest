@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from ..i18n import tr
 
 MODEL_IN = "/models/model.gguf"
 SOCKET_DIR_IN = "/run/app"
@@ -47,10 +48,10 @@ def gpu_mounts() -> list[str]:
         entry = Path("/sys/class/drm") / node.name
         device = (entry / "device").resolve(strict=True)
         if not device.is_relative_to("/sys/devices") or device == Path("/sys/devices"):
-            raise SandboxError("显卡设备路径无效")
+            raise SandboxError(tr("显卡设备路径无效"))
         render = entry.resolve(strict=True)
         if not render.is_relative_to(device):
-            raise SandboxError("显卡渲染节点路径无效")
+            raise SandboxError(tr("显卡渲染节点路径无效"))
         args += ["--dev-bind", str(node), str(node),
                  "--ro-bind", str(device), str(device),
                  "--symlink", str(render), str(entry),
@@ -76,21 +77,21 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
     """
     server_path = Path(server)
     if not server_path.is_absolute():
-        raise SandboxError("llama-server 的路径必须是绝对路径")
+        raise SandboxError(tr("llama-server 的路径必须是绝对路径"))
     inner_server = server_path
     if server_root is not None:
         root = Path(server_root)
         if not root.is_absolute():
-            raise SandboxError("llama-server 所在文件夹的路径必须是绝对路径")
+            raise SandboxError(tr("llama-server 所在文件夹的路径必须是绝对路径"))
         try:
             rel = server_path.relative_to(root)
         except ValueError:
-            raise SandboxError("llama-server 不在它的文件夹里") from None
+            raise SandboxError(tr("llama-server 不在它的文件夹里")) from None
         if ".." in rel.parts or not rel.parts:
-            raise SandboxError("llama-server 不在它的文件夹里")
+            raise SandboxError(tr("llama-server 不在它的文件夹里"))
         inner_server = Path(SERVER_ROOT_IN, *rel.parts)
     elif not extra_ro and not str(server_path).startswith("/usr/"):
-        raise SandboxError("llama-server 不在 /usr 下，沙箱里看不到它")
+        raise SandboxError(tr("llama-server 不在 /usr 下，沙箱里看不到它"))
     a = [
         bwrap,
         "--unshare-all", "--unshare-net", "--unshare-user", "--disable-userns",
@@ -133,7 +134,7 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
     try:
         helper = Path(__file__).resolve().with_name("landlock.py").read_text(encoding="utf-8")
     except (OSError, UnicodeError):
-        raise SandboxError("无法读取 Landlock 启动程序，没有启动") from None
+        raise SandboxError(tr("无法读取 Landlock 启动程序，没有启动")) from None
     a += ["--chdir", "/tmp", "--"]
     if digest is not None:
         # Ubuntu 24.04 bwrap has no --ro-bind-fd. Recheck the exact mounted

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import sys
+from .i18n import tr
 
 
 def fixed_today() -> dt.date | None:
@@ -46,11 +47,11 @@ def main(argv: list[str] | None = None) -> int:
     pinned = fixed_today()
     win = MainWindow(s, today=(lambda: pinned) if pinned else dt.date.today)
     if not all(hardening.values()):
-        win.notify("没能完全关闭核心转储", 15000)
+        win.notify(tr("没能完全关闭核心转储"), 15000)
     elif not ptrace_restricted():
-        win.notify("无法确认系统限制了进程调试，同一账号下的程序可能读取模型内存。", 15000)
+        win.notify(tr("无法确认系统限制了进程调试，同一账号下的程序可能读取模型内存。"), 15000)
     elif pinned:
-        win.notify(f"「今天」固定为 {pinned.isoformat()}", 15000)
+        win.notify(tr("「今天」固定为 {date}", date=pinned.isoformat()), 15000)
     target = argv[1] if len(argv) > 1 else s.library
     if target:
         win.open_library(target)

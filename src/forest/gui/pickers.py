@@ -26,17 +26,18 @@ from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QFileDialog, QWidget
 
 from .. import bundle, flatpak
+from ..i18n import tr, tr_noop
 
 PORTAL = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop")
 FILE_CHOOSER = "org.freedesktop.portal.FileChooser"
 FOLDER_VERSION = 3          # choosing a folder came with version 3 of the file chooser portal
 
-NO_PORTAL_TITLE = "打不开文件选择窗口"
-NO_PORTAL_TEXT = ("Flatpak 版的 forest 只能看到你在系统文件选择窗口里选中的文件夹，"
+NO_PORTAL_TITLE = tr_noop("打不开文件选择窗口")
+NO_PORTAL_TEXT = (tr_noop("Flatpak 版的 forest 只能看到你在系统文件选择窗口里选中的文件夹，"
                   "但这台电脑的桌面门户没有提供文件选择窗口，所以这里选不了。\n\n"
                   "可以改用 AppImage 版，它不需要门户。想继续用 Flatpak 版，"
                   "需要装上和桌面配套的门户（KDE 是 xdg-desktop-portal-kde，"
-                  "GNOME 是 xdg-desktop-portal-gnome），重新登录后再试。")
+                  "GNOME 是 xdg-desktop-portal-gnome），重新登录后再试。"))
 
 
 def configure() -> None:
@@ -76,7 +77,7 @@ def _usable(parent: QWidget | None, folder: bool) -> bool:
     if file_chooser_version() >= (FOLDER_VERSION if folder else 1):
         return True
     from .dialogs import ChoiceDialog
-    ChoiceDialog(parent, NO_PORTAL_TITLE, NO_PORTAL_TEXT, [("ok", "好", "primary")]).exec_choice()
+    ChoiceDialog(parent, tr(NO_PORTAL_TITLE), tr(NO_PORTAL_TEXT), [("ok", tr("好"), "primary")]).exec_choice()
     return False
 
 

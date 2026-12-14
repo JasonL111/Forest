@@ -20,6 +20,7 @@ import subprocess
 import sys
 
 from .. import flatpak, paths
+from ..i18n import tr
 from . import argv as argvmod
 from . import flatpak_sandbox as fs
 from . import landlock
@@ -33,11 +34,11 @@ def _run(argv: list[str]) -> tuple[int, str]:
 
 def main() -> int:
     if not flatpak.inside():
-        print("不在 Flatpak 里，这个检查只给 Flatpak 版用。")
+        print(tr("不在 Flatpak 里，这个检查只给 Flatpak 版用。"))
         return 2
     spawn = fs.spawn_path()
     if spawn is None:
-        print("✗ 没有 flatpak-spawn")
+        print(tr("✗ 没有 flatpak-spawn"))
         return 1
     from .server import prepare_socket_dir, runtime_dir
     run = prepare_socket_dir(runtime_dir())
@@ -56,12 +57,12 @@ def main() -> int:
         status = next((line for line in out.splitlines() if line.startswith(landlock.STATUS)), "")
         if why or code != 0 or not status:
             ok = False
-            print(f"✗ 正常的隔离环境没通过：{why or f'退出码 {code}，请核对 Landlock 状态'}")
+            print(tr("✗ 正常的隔离环境没通过：{why}", why=why or tr("退出码 {code}，请核对 Landlock 状态", code=code)))
             print("\n".join("    " + ln for ln in out.splitlines()[-15:]))
         else:
             from .server import parse_devices
             devs = parse_devices(out)
-            print(f"✓ 正常的隔离环境通过检查，里面的 llama-server 看到的设备：{', '.join(devs) or '无'}")
+            print(tr("✓ 正常的隔离环境通过检查，里面的 llama-server 看到的设备：{devices}", devices=", ".join(devs) or tr("无")))
             print(f"  {status}")
 
         changed = base.copy()
@@ -69,35 +70,35 @@ def main() -> int:
         code, out = _run(changed)
         if code != fs.FAIL_EXIT or not fs.guard_failure(out):
             ok = False
-            print("✗ 没有拒绝哈希不匹配的模型")
+            print(tr("✗ 没有拒绝哈希不匹配的模型"))
         else:
-            print("✓ 拒绝了哈希不匹配的模型")
+            print(tr("✓ 拒绝了哈希不匹配的模型"))
 
         with_net = [a for a in base if a != "--no-network"]
         code, out = _run(with_net)
         why = fs.guard_failure(out)
         if why and code == fs.FAIL_EXIT:
-            print(f"✓ 故意给网络的隔离环境被拒绝：{why}")
+            print(tr("✓ 故意给网络的隔离环境被拒绝：{why}", why=why))
         else:
             ok = False
-            print(f"✗ 故意给网络的隔离环境没有被拒绝（退出码 {code}）")
+            print(tr("✗ 故意给网络的隔离环境没有被拒绝（退出码 {code}）", code=code))
 
         i = base.index(flatpak.PYTHON)
         extra = base[:i] + [f"--sandbox-expose-path={paths.config_dir()}"] + base[i:]
         code, out = _run(extra)
         why = fs.guard_failure(out)
         if why and code == fs.FAIL_EXIT:
-            print(f"✓ 故意多给设置文件夹的隔离环境被拒绝：{why}")
+            print(tr("✓ 故意多给设置文件夹的隔离环境被拒绝：{why}", why=why))
         else:
             ok = False
-            print(f"✗ 故意多给设置文件夹的隔离环境没有被拒绝（退出码 {code}）")
+            print(tr("✗ 故意多给设置文件夹的隔离环境没有被拒绝（退出码 {code}）", code=code))
     finally:
         try:
             probe.unlink()
             os.rmdir(probe_dir)
         except OSError:
             pass
-    print("结果：通过" if ok else "结果：没通过")
+    print(tr("结果：通过") if ok else tr("结果：没通过"))
     return 0 if ok else 1
 
 

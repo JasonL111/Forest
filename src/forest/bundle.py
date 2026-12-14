@@ -18,6 +18,7 @@ import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path
+from .i18n import tr
 
 ROOT = Path(__file__).resolve().parents[2]       # src/forest/bundle.py -> bundle root
 MANIFEST = "BUNDLE.json"
@@ -148,11 +149,11 @@ def add_to_menu(image: Path, root: Path = ROOT) -> None:
     """Write the menu entry and icon for this AppImage.  Replaces only a
     forest entry (one that runs forest), never another program's file."""
     if any(ord(c) < 32 or ord(c) == 127 for c in str(image)):
-        raise OSError("AppImage 文件的路径里有控制字符，没法写进菜单项")
+        raise OSError(tr("AppImage 文件的路径里有控制字符，没法写进菜单项"))
     entry, icon = menu_entry(), menu_icon()
     for p in (entry, icon):
         if p.is_symlink():
-            raise OSError(f"{p} 是一个链接，没有改它")
+            raise OSError(tr("{path} 是一个链接，没有改它", path=p))
     entry.parent.mkdir(parents=True, exist_ok=True)
     icon.parent.mkdir(parents=True, exist_ok=True)
     tmp = entry.with_name(".forest.desktop.tmp")

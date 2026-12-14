@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
+from ..i18n import tr
 from .presets import Preset
 
 ALLOWED_HOSTS = ("huggingface.co", "us.aws.cdn.hf.co")
@@ -40,7 +41,7 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not host_allowed(newurl):
-            raise DownloadError(f"下载被转到了不在白名单里的地址（{urlsplit(newurl).hostname}），已停止")
+            raise DownloadError(tr("下载被转到了不在白名单里的地址（{host}），已停止", host=urlsplit(newurl).hostname))
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -55,7 +56,7 @@ def download(preset: Preset, models_dir: Path,
              cancelled: Callable[[], bool] | None = None,
              opener=None) -> Path:
     if not host_allowed(preset.url):
-        raise DownloadError("下载地址不在白名单里")
+        raise DownloadError(tr("下载地址不在白名单里"))
     models_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     final = models_dir / preset.filename
     part = models_dir / (preset.filename + ".part")
@@ -66,21 +67,21 @@ def download(preset: Preset, models_dir: Path,
     try:
         with (opener or _opener()).open(req, timeout=TIMEOUT) as resp:
             if not host_allowed(resp.geturl()):
-                raise DownloadError("下载地址不在白名单里")
+                raise DownloadError(tr("下载地址不在白名单里"))
             length = resp.headers.get("Content-Length")
             if length is not None and length.isdigit() and int(length) != preset.size:
-                raise DownloadError("服务器给出的文件大小和记录的不一致，已停止")
+                raise DownloadError(tr("服务器给出的文件大小和记录的不一致，已停止"))
             fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "wb") as out:
                 while True:
                     if cancelled and cancelled():
-                        raise DownloadError("已取消")
+                        raise DownloadError(tr("已取消"))
                     b = resp.read(CHUNK)
                     if not b:
                         break
                     done += len(b)
                     if done > preset.size:
-                        raise DownloadError("下载的内容比记录的大，已停止")
+                        raise DownloadError(tr("下载的内容比记录的大，已停止"))
                     h.update(b)
                     out.write(b)
                     if progress:
@@ -91,9 +92,9 @@ def download(preset: Preset, models_dir: Path,
                 out.flush()
                 os.fsync(out.fileno())
         if done != preset.size:
-            raise DownloadError("下载的文件大小不对，已删除")
+            raise DownloadError(tr("下载的文件大小不对，已删除"))
         if h.hexdigest() != preset.sha256:
-            raise DownloadError("下载的文件 SHA-256 不对，已删除")
+            raise DownloadError(tr("下载的文件 SHA-256 不对，已删除"))
         os.replace(part, final)
         return final
     except DownloadError:
@@ -101,7 +102,7 @@ def download(preset: Preset, models_dir: Path,
         raise
     except (urllib.error.URLError, OSError, TimeoutError) as e:
         part.unlink(missing_ok=True)
-        raise DownloadError(f"下载失败（{type(e).__name__}）") from None
+        raise DownloadError(tr("下载失败（{error}）", error=type(e).__name__)) from None
     except BaseException:
         part.unlink(missing_ok=True)             # nothing unexpected leaves a partial file
         raise
