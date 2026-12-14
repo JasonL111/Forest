@@ -154,6 +154,7 @@ class ModelPage(QWidget):
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.folder = _label("", "Hint")
+        self.folder.setWordWrap(True)
         self.folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         # ---- options

@@ -52,6 +52,10 @@ bin/forest
 
 使用本地模型还需要 `bubblewrap` 和提供 llama-server 的 `llamacpp` 包。`scripts/install-desktop.sh` 可以添加菜单项。
 
+### 界面语言
+
+界面有中文和英文，默认跟随系统语言，可以在「设置 › 界面语言（Language）」里固定，见[使用说明](docs/USER-GUIDE.md#界面语言)。
+
 ### 字体
 
 界面英文使用 JetBrains Mono，中文默认使用思源黑体，「设置 › 中文字体」可切换到大一号的霞鹜文楷。AppImage 和 Flatpak 都自带这三款字体，见[使用说明](docs/USER-GUIDE.md#字体)。

@@ -207,3 +207,27 @@ def test_resolve_prefers_the_setting():
     assert i18n.resolve("zh", {"LANG": "en_US.UTF-8"}) == "zh"
     assert i18n.resolve("", {"LANG": "zh_CN.UTF-8"}) == "zh"
     assert i18n.resolve("fr", {"LANG": "zh_CN.UTF-8"}) == "zh"
+
+
+# -------------------------------------------------- desktop entry & AppStream
+ROOT = Path(__file__).resolve().parents[1]
+DESKTOP_FILES = [ROOT / "data" / "forest.desktop.in", ROOT / "flatpak" / "io.github.jasonl111.Forest.desktop"]
+
+
+@pytest.mark.parametrize("path", DESKTOP_FILES, ids=lambda p: p.name)
+def test_desktop_entry_has_english_and_chinese(path):
+    keys = dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines() if "=" in line)
+    for key in ("GenericName", "Comment", "Keywords"):
+        assert not CJK.search(keys[key]), key   # English unless the locale is Chinese
+        assert CJK.search(keys[f"{key}[zh]"]), key
+
+
+def test_metainfo_has_english_and_chinese():
+    import xml.etree.ElementTree as ET
+    lang = "{http://www.w3.org/XML/1998/namespace}lang"
+    root = ET.parse(ROOT / "flatpak" / "io.github.jasonl111.Forest.metainfo.xml").getroot()
+    for tag in ("summary", "description/p", "screenshots/screenshot/caption"):
+        found = root.findall(tag)
+        assert any(e.get(lang) is None and not CJK.search("".join(e.itertext())) for e in found), tag
+        assert any(e.get(lang) == "zh_CN" and CJK.search("".join(e.itertext())) for e in found), tag
+    assert {e.text for e in root.findall("languages/lang")} == {"en", "zh_CN"}

@@ -92,6 +92,7 @@ class RemindersPage(QWidget):
 
         self.title = _label(tr("提醒"), "Display")
         self.subtitle = _label("", "Subtitle")
+        self.subtitle.setWordWrap(True)   # English runs longer
         self.btn_settings = QPushButton(tr("提醒设置…"))
         self.btn_settings.setProperty("flat", True)
         self.btn_settings.setCursor(Qt.CursorShape.PointingHandCursor)

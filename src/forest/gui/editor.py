@@ -15,13 +15,14 @@ from dataclasses import dataclass
 from typing import Callable
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from ..i18n import ZH, language, tr, tr_noop
+from ..i18n import language, tr, tr_noop
 from ..vault import body as bodyops
 from ..vault.frontmatter import _yaml_printable
 from ..vault.library import sha256
@@ -79,11 +80,21 @@ HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
 SUMMARY_SKIP = {"name"}
 COLUMN_WIDTH = 720
 LABEL_WIDTH = 84
-LABEL_WIDTH_LATIN = 100   # English labels run longer ("Introduced by")
 
 
 def label_width() -> int:
-    return LABEL_WIDTH if language() == ZH else LABEL_WIDTH_LATIN
+    """The profile's label column: 84 px, or wider when a known field's
+    label needs it (English labels run longer, e.g. "Introduced by")."""
+    font = QApplication.font()
+    key = (language(), font.key())
+    if key not in _label_widths:
+        fm = QFontMetrics(font)
+        need = max(fm.horizontalAdvance(field_label(k)) for k in _LABELS) + 2
+        _label_widths[key] = max(LABEL_WIDTH, need)
+    return _label_widths[key]
+
+
+_label_widths: dict[tuple[str, str], int] = {}
 
 
 def _as_list(v) -> list[str]:
