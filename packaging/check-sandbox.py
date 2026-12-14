@@ -56,6 +56,7 @@ with TemporaryDirectory() as directory:
     # the actual packaged modules, then reload the setting with no real vault.
     from forest import i18n, settings
     from forest.gui.main_window import MainWindow
+    from forest.llm import prompts
     from forest.vault.frontmatter import Document
     from forest.vault.person import Person
     settings_path = tmp / "settings.json"
@@ -71,6 +72,16 @@ with TemporaryDirectory() as directory:
             assert not hasattr(window.editor, "summary")
             assert window.editor.btn_contact.text() == i18n.tr("记一次互动")
             assert window.editor.btn_gift.text() == i18n.tr("记一次往来")
+            page = window.assistant_page
+            assert page.current_task() == prompts.CHAT
+            assert page.task.buttons[0].text() == i18n.tr("自由对话")
+            assert page.task.buttons[prompts.TASKS.index(prompts.TOPICS)].text() == i18n.tr("会面准备")
+            page.question.setPlainText("A general question")
+            page.refresh_notes()
+            assert not page.notes_to_send()
+            free_chat = prompts.build_messages(prompts.CHAT, "Hi", [])
+            assert free_chat[-1]["content"] == "Hi"
+            assert "<笔记 " in free_chat[0]["content"]
             # Instantiate the profile using packaged code and a synthetic contact.
             window.editor._today = lambda: dt.date(2027, 3, 5)
             doc = Document.parse("---\nname: Example\nbirthday: 2007-03-08\n---\n")

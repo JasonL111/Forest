@@ -40,9 +40,14 @@ EN: dict[str, str | tuple[str, str]] = {
     "输入姓名添加": "Type a name to add",
     "关掉就不发给模型": "Turn off to leave it out of what the model sees",
     "助手": "Assistant",
-    "只根据你的笔记回答。问题和回答只留在这个页面上，不写日志，也不会写回笔记。":
-        "Answers come only from your notes. Questions and answers stay on this page: "
-        "nothing is logged or written back into the notes.",
+    "自由对话": "Free chat",
+    "聊聊你的问题。输入 @ 可搜索并添加联系人参考资料。": "Ask anything. Type @ to find and attach a contact reference.",
+    "@ 搜索或添加联系人": "@ Search or add contacts",
+    "自由对话默认不读取人物笔记。可以用 @ 或手动选择联系人。": "Free chat uses no people notes unless you select contacts with @ or add them by name.",
+    "自由对话可使用模型自身知识。请核实重要信息。": "Free chat can use the model’s own knowledge. Verify important information.",
+    "在本地讨论问题或使用人物笔记。问题和回答不写日志，也不会写回笔记。":
+        "Discuss a question locally or work with your people notes. "
+        "Nothing is logged or written back into the notes.",
     "本地模型": "Local model",
     "启动模型": "Start model",
     "想用什么语言写都可以，比如 English、中文、日本語、Deutsch":
@@ -774,9 +779,9 @@ EN: dict[str, str | tuple[str, str]] = {
     "默认。回答质量最好，8 GB 显存比较紧": "Default. Best answers; tight with 8 GB of VRAM",
     "快速模式，上下文更长": "Fast, with a longer context",
     "中文备用": "Alternative for Chinese",
-    "问答": "Ask",
+    "人物问答": "People Q&A",
     "起草消息": "Draft a message",
-    "下次见面聊什么": "Topics for next time",
+    "会面准备": "Meeting prep",
     "邮件": "Email",
     "微信": "WeChat",
     "llama-server 的路径必须是绝对路径": "The path to llama-server must be absolute",
