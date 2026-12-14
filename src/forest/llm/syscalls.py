@@ -3,6 +3,7 @@ import ctypes as C
 import errno
 import tempfile
 from contextlib import contextmanager
+from ..i18n import tr
 
 # Retain the GPU ioctl and thread primitives used by Vulkan and ROCm.
 _DENY = """
@@ -43,6 +44,6 @@ def policy():
         try:
             _compile(stream.fileno())
         except (AttributeError, OSError) as exc:
-            raise OSError("无法建立系统调用过滤器，请检查 libseccomp.so.2") from exc
+            raise OSError(tr("无法建立系统调用过滤器，请检查 libseccomp.so.2")) from exc
         stream.seek(0)
         yield stream.fileno()

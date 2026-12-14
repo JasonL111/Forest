@@ -15,13 +15,15 @@ from dataclasses import dataclass
 from typing import Callable
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+    QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout,
     QWidget,
 )
 
 from .. import reminders as rem
+from ..i18n import language, tr, tr_noop
 from ..vault import body as bodyops
 from ..vault.frontmatter import FrontmatterError, _yaml_printable
 from ..vault.library import sha256
@@ -74,6 +76,21 @@ HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
 SUMMARY_SKIP = {"name"}
 COLUMN_WIDTH = 720
 LABEL_WIDTH = 84
+
+
+def label_width() -> int:
+    """The profile's label column: 84 px, or wider when a known field's
+    label needs it (English labels run longer, e.g. "Introduced by")."""
+    font = QApplication.font()
+    key = (language(), font.key())
+    if key not in _label_widths:
+        fm = QFontMetrics(font)
+        need = max(fm.horizontalAdvance(field_label(k)) for k in L.FIELD_LABELS) + 2
+        _label_widths[key] = max(LABEL_WIDTH, need)
+    return _label_widths[key]
+
+
+_label_widths: dict[tuple[str, str], int] = {}
 
 
 def _as_list(v) -> list[str]:
@@ -136,7 +153,7 @@ class _Card(QFrame):
         if self._rows:
             sep = QHBoxLayout()
             if inset is None:
-                inset = 18 + (LABEL_WIDTH + 12 if label is not None else 0)
+                inset = 18 + (label_width() + 12 if label is not None else 0)
             sep.setContentsMargins(inset, 0, 0, 0)
             sep.addWidget(_hairline())
             self.lay.addLayout(sep)
@@ -145,7 +162,7 @@ class _Card(QFrame):
         row.setSpacing(12)
         if label is not None:
             lab = _label(label, "FieldLabel")
-            lab.setFixedWidth(LABEL_WIDTH)
+            lab.setFixedWidth(label_width())
             lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             row.addWidget(lab)
         row.addWidget(widget, 1)
@@ -189,9 +206,9 @@ class _ProfileSummary(QWidget):
         lay.setContentsMargins(0, 0, 0, 4)
         lay.setSpacing(2)
         head = QHBoxLayout()
-        title = _label("资料", "CardTitle")
+        title = _label(tr("资料"), "CardTitle")
         title.setContentsMargins(18, 0, 0, 0)
-        self.btn_edit = QPushButton("修改资料")
+        self.btn_edit = QPushButton(tr("修改资料"))
         self.btn_edit.setProperty("flat", True)
         self.btn_edit.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_edit.clicked.connect(self.edit_requested)
@@ -220,7 +237,7 @@ class _ProfileSummary(QWidget):
         if rows is None:
             return
         if not rows:
-            self.grid.addWidget(_label("资料页还没有填写内容。", "Hint"), 0, 0, 1, 4)
+            self.grid.addWidget(_label(tr("资料页还没有填写内容。"), "Hint"), 0, 0, 1, 4)
             return
         r = c = 0
         for label, value in rows:
@@ -265,12 +282,12 @@ class _AvatarLabel(QLabel):
         super().__init__(parent)
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setObjectName("PersonAvatar")
-        self.setAccessibleName("头像")
+        self.setAccessibleName(tr("头像"))
         self._clickable = False
 
     def set_clickable(self, on: bool) -> None:
         self.setCursor(Qt.CursorShape.PointingHandCursor if on else Qt.CursorShape.ArrowCursor)
-        self.setToolTip("点击更换头像" if on else "")
+        self.setToolTip(tr("点击更换头像") if on else "")
         self._clickable = on
 
     def mouseReleaseEvent(self, event) -> None:
@@ -316,8 +333,8 @@ class PersonEditor(QWidget):
         names.addWidget(self.hint)
         names.addStretch(1)
 
-        self.btn_contact = QPushButton("记一次联系")
-        self.btn_gift = QPushButton("记一次送礼")
+        self.btn_contact = QPushButton(tr("记一次联系"))
+        self.btn_gift = QPushButton(tr("记一次送礼"))
         for b in (self.btn_contact, self.btn_gift):
             b.setProperty("pill", True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -329,10 +346,10 @@ class PersonEditor(QWidget):
         top.addWidget(self.btn_contact, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(self.btn_gift, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        self.tabs = _Segmented(["资料", "笔记"])
+        self.tabs = _Segmented([tr("资料"), tr("笔记")])
         self.btn_profile, self.btn_notes = self.tabs.buttons
         self.save_state = _label("", "SaveState")
-        self.btn_save = QPushButton("保存")
+        self.btn_save = QPushButton(tr("保存"))
         self.btn_save.setProperty("primary", True)
         self.btn_save.setToolTip("Ctrl+S")
         self.btn_save.setEnabled(False)
@@ -373,9 +390,9 @@ class PersonEditor(QWidget):
         self._parked = QWidget(self)
         self._parked.hide()
         self.promises.setParent(self._parked)
-        self.btn_delete = QPushButton("删除…", self._parked)
+        self.btn_delete = QPushButton(tr("删除…"), self._parked)
         self.btn_delete.setProperty("danger", True)
-        self.btn_delete.setToolTip("移入回收站，可恢复")
+        self.btn_delete.setToolTip(tr("移入回收站，可恢复"))
         self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
         profile = QScrollArea()
         profile.setWidgetResizable(True)
@@ -393,7 +410,7 @@ class PersonEditor(QWidget):
         self.body_stack = QStackedWidget()
         self.body_stack.addWidget(self.body_edit)
         self.body_stack.addWidget(self.preview)
-        self.btn_preview = QPushButton("预览")
+        self.btn_preview = QPushButton(tr("预览"))
         self.btn_preview.setCheckable(True)
         self.btn_preview.setProperty("flat", True)
         self.btn_preview.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -452,8 +469,8 @@ class PersonEditor(QWidget):
             self.btn_gift.setEnabled(not ro)
             self.promises.set_read_only(ro)
             if p is not None and p.read_only_reason:
-                reason = {"symlink": "这是一个软链接文件", "unclosed": "frontmatter 没有闭合的 ---"}
-                self.show_banner(f"只读：{reason.get(p.read_only_reason, p.read_only_reason)}，应用不会修改它。")
+                reason = {"symlink": tr("这是一个软链接文件"), "unclosed": tr("frontmatter 没有闭合的 ---")}
+                self.show_banner(tr("只读：{reason}，应用不会修改它。", reason=reason.get(p.read_only_reason, p.read_only_reason)))
             else:
                 self.hide_banner()
             self._update_header()
@@ -493,8 +510,8 @@ class PersonEditor(QWidget):
         promises_added = False
         if not doc.has_frontmatter:
             note = _Card()
-            note.add_row(None, _label("这个文件没有 frontmatter，只能在「笔记」里编辑正文。", "Hint"))
-            self._add_section("资料", note)
+            note.add_row(None, _label(tr("这个文件没有 frontmatter，只能在「笔记」里编辑正文。"), "Hint"))
+            self._add_section(tr("资料"), note)
         else:
             labels = {k: (lab, kind) for k, lab, kind in KNOWN_FIELDS}
             extras = [k for k in doc.keys() if k not in _KNOWN and not self._retired(k)]
@@ -503,7 +520,8 @@ class PersonEditor(QWidget):
                     keys = keys + extras
                 card = _Card()
                 for key in keys:
-                    label, kind = labels.get(key, (field_label(key), None))
+                    kind = labels[key][1] if key in labels else None
+                    label = field_label(key)
                     present = doc.has(key)
                     original = doc.get(key) if present else None
                     editable = doc.is_editable(key) and not read_only_person
@@ -521,7 +539,7 @@ class PersonEditor(QWidget):
                     self._bindings.append(_Binding(key, kind, widget, original,
                                                    editable and widget.isEnabled()))
                 if title == L.GROUP_OTHER and not read_only_person:
-                    self.btn_add_field = QPushButton(L.ADD_FIELD)
+                    self.btn_add_field = QPushButton(tr(L.ADD_FIELD))
                     self.btn_add_field.setProperty("flat", True)
                     self.btn_add_field.setCursor(Qt.CursorShape.PointingHandCursor)
                     self.btn_add_field.clicked.connect(self.add_field_requested)
@@ -531,7 +549,7 @@ class PersonEditor(QWidget):
                     rl.addWidget(self.btn_add_field)
                     rl.addStretch(1)
                     card.add_row("", row)
-                self._add_section(title, card)
+                self._add_section(tr(title), card)
                 if title == PROMISES_AFTER:
                     self._add_promises()
                     promises_added = True
@@ -559,8 +577,8 @@ class PersonEditor(QWidget):
         btn.setObjectName("RemoveField")
         btn.setText("×")
         btn.setAutoRaise(True)
-        btn.setToolTip(L.REMOVE_FIELD_TIP)
-        btn.setAccessibleName(f"{L.REMOVE_FIELD_TIP}：{field_label(key)}")
+        btn.setToolTip(tr(L.REMOVE_FIELD_TIP))
+        btn.setAccessibleName(tr("{tip}：{label}", tip=tr(L.REMOVE_FIELD_TIP), label=field_label(key)))
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setProperty("field_key", key)
         btn.clicked.connect(lambda _=False, k=key: self.remove_field(k))
@@ -576,14 +594,14 @@ class PersonEditor(QWidget):
         """Why ``name`` can't be added as a field; "" if it can."""
         p = self.person
         if not name.strip():
-            return L.ERR_NAME_EMPTY
+            return tr(L.ERR_NAME_EMPTY)
         key = L.key_for_name(name, p.doc.keys() if p else [])
         if key is None:
-            return L.ERR_NAME_FORM
+            return tr(L.ERR_NAME_FORM)
         if key in HIDDEN_KEYS:
-            return f"「{field_label(key)}」由「记一次联系」自动填写"
+            return tr("「{label}」由「记一次联系」自动填写", label=field_label(key))
         if p is not None and p.doc.has(key) and not p.doc.is_editable(key):
-            return f"「{field_label(key)}」是多行写法，请在文本编辑器里修改"
+            return tr("「{label}」是多行写法，请在文本编辑器里修改", label=field_label(key))
         return ""
 
     def add_field(self, name: str, value: str) -> str:
@@ -591,7 +609,7 @@ class PersonEditor(QWidget):
         is already there gets the value instead.  Returns an error or ""."""
         p = self.person
         if p is None or p.read_only_reason or not p.doc.has_frontmatter:
-            return "这个文件不能添加资料"
+            return tr("这个文件不能添加资料")
         err = self.check_field_name(name)
         if err:
             return err
@@ -600,21 +618,21 @@ class PersonEditor(QWidget):
         b = self.binding(key)
         if b is not None:
             if not b.editable:
-                return f"「{field_label(key)}」在界面里只读"
+                return tr("「{label}」在界面里只读", label=field_label(key))
             if value:
                 if b.kind == LIST:
                     b.widget.add(value)
                 else:
                     b.widget.setText(value)
                 self._on_edited()
-            self.message.emit(L.MSG_FIELD_EXISTS.format(label=field_label(key)))
+            self.message.emit(tr(L.MSG_FIELD_EXISTS, label=field_label(key)))
             (b.widget.input if b.kind == LIST else b.widget).setFocus()
             return ""
         self.flush()
         try:
             p.set(key, value)
         except (ValueError, TypeError, FrontmatterError):
-            return "内容里有没法写进文件的字符"
+            return tr("内容里有没法写进文件的字符")
         self.refresh()
         self.edited.emit()
         b = self.binding(key)
@@ -637,15 +655,15 @@ class PersonEditor(QWidget):
         card = _Card()
         card.add_row(None, self.promises)
         self.promises.show()
-        self._add_section(L.PROMISES, card)
+        self._add_section(tr(L.PROMISES), card)
 
     def _make_widget(self, kind, original, editable, present, key) -> QWidget:
         if present and not self.person.doc.is_editable(key) and original is None:
-            w = _label("多行或特殊写法，原样保留；请在文本编辑器里修改", "Verbatim")
+            w = _label(tr("多行或特殊写法，原样保留；请在文本编辑器里修改"), "Verbatim")
             w.setEnabled(False)
             return w
         if kind == LIST:
-            w = TagEdit(placeholder=L.PLACEHOLDERS.get(key, "添加…"))
+            w = TagEdit(placeholder=tr(L.PLACEHOLDERS.get(key, tr_noop("添加…"))))
             w.set_values(_as_list(original))
             w.changed.connect(self._on_edited)
         elif kind == DATE:
@@ -655,11 +673,11 @@ class PersonEditor(QWidget):
         else:
             w = QLineEdit()
             w.setText(original or "")
-            w.setPlaceholderText("未填写")
+            w.setPlaceholderText(tr("未填写"))
             w.textEdited.connect(self._on_edited)
         if not editable:
             w.setReadOnly(True)
-            w.setToolTip("这个字段的写法在界面里只读，原样保留")
+            w.setToolTip(tr("这个字段的写法在界面里只读，原样保留"))
         return w
 
     def refresh_promises(self) -> None:
@@ -705,11 +723,11 @@ class PersonEditor(QWidget):
         self.subtitle.setVisible(bool(sub))
         nxt, why, last = self._value("next_contact"), self._value("next_reason"), self._value("last_contact")
         if nxt:
-            hint = f"下次联系 {nxt}" + (f"，{why}" if why else "")
+            hint = tr("下次联系 {date}", date=nxt) + (tr("，{why}", why=why) if why else "")
         elif last:
-            hint = f"上次联系 {last}"
+            hint = tr("上次联系 {date}", date=last)
         else:
-            hint = "还没有联系记录"
+            hint = tr("还没有联系记录")
         self.hint.setText(hint)
 
     def set_dirty(self, dirty: bool) -> None:
@@ -719,9 +737,9 @@ class PersonEditor(QWidget):
         if p is None:
             text = ""
         elif not editable:
-            text = "只读"
+            text = tr("只读")
         else:
-            text = "有未保存的修改" if dirty else "已保存"
+            text = tr("有未保存的修改") if dirty else tr("已保存")
         self.save_state.setText(text)
         self.save_state.setProperty("dirty", bool(dirty and editable))
         theme.repolish(self.save_state)
@@ -750,7 +768,7 @@ class PersonEditor(QWidget):
             values = [v.strip() for v in (_as_list(cur) if b.kind == LIST else [cur])]
             values = [v for v in values if v]
             if values:
-                rows.append((field_label(b.key), "、".join(values)))
+                rows.append((field_label(b.key), tr("、").join(values)))
         return rows
 
     def _update_summary(self) -> None:
@@ -782,10 +800,11 @@ class PersonEditor(QWidget):
             b = self.binding(key)
             if key in VALIDATORS and b is not None:
                 wrong = [v for v in _as_list(b.current()) if not VALIDATORS[key](v)]
-                parts.append(f"{label}「{'、'.join(wrong)}」{L.BAD_HINTS[key]}")
+                parts.append(tr("{label}「{values}」{hint}", label=label,
+                                values=tr("、").join(wrong), hint=tr(L.BAD_HINTS[key])))
             else:
-                parts.append(f"{label}{L.BAD_DATE}")
-        return "；".join(parts) + "。"
+                parts.append(tr("{label}要写成 YYYY-MM-DD 或留空", label=label))
+        return tr("；").join(parts) + tr("。")
 
     def flush(self) -> list[str]:
         """Copy changed widgets into the Document.  Returns fields that were invalid."""
@@ -830,7 +849,7 @@ class PersonEditor(QWidget):
         self.person.record_contact(day, occasion, content)
         # A due (or overdue) next contact is done once you've been in touch.
         if self.person.clear_due_next_contact(day) is None:
-            self.message.emit("下次联系的写法特殊，没有自动清掉，请在文本编辑器里改。")
+            self.message.emit(tr("下次联系的写法特殊，没有自动清掉，请在文本编辑器里改。"))
         self.refresh()
         self.edited.emit()
 
@@ -858,14 +877,14 @@ class PersonEditor(QWidget):
             fresh = p.tasks()
             if (not (0 <= index < len(shown)) or index >= len(fresh)
                     or (fresh[index].done, fresh[index].text) != (shown[index].done, shown[index].text)):
-                self.message.emit("笔记已改动，答应过的事已刷新，请再试一次。")
+                self.message.emit(tr("笔记已改动，答应过的事已刷新，请再试一次。"))
                 self._reload_body()
                 return False
             task = fresh[index]
         try:
             change(task)
         except bodyops.LineMismatch:
-            self.message.emit("笔记已改动，答应过的事已刷新，请再试一次。")
+            self.message.emit(tr("笔记已改动，答应过的事已刷新，请再试一次。"))
             self._reload_body()
             return False
         self._reload_body()
@@ -908,10 +927,10 @@ class PersonEditor(QWidget):
         if on:
             self._render_preview()
             self.body_stack.setCurrentWidget(self.preview)
-            self.btn_preview.setText("编辑")
+            self.btn_preview.setText(tr("编辑"))
         else:
             self.body_stack.setCurrentWidget(self.body_edit)
-            self.btn_preview.setText("预览")
+            self.btn_preview.setText(tr("预览"))
 
     def _render_preview(self) -> None:
         base = self.person.path.parent if self.person else None

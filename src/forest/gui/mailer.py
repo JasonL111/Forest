@@ -25,6 +25,7 @@ from PySide6.QtCore import QObject, QProcess, QStandardPaths, Signal
 from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBusPendingCallWatcher
 
 from .. import mail
+from ..i18n import tr
 
 PORTAL = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
           "org.freedesktop.portal.Email", "ComposeEmail")
@@ -93,4 +94,4 @@ class Mailer(QObject):
         if self._launch(url):
             self.finished.emit(True, "xdg-open")
         else:
-            self.finished.emit(False, "没有找到能打开邮件的程序（xdg-open）")
+            self.finished.emit(False, tr("没有找到能打开邮件的程序（xdg-open）"))

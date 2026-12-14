@@ -20,6 +20,7 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, QSiz
 from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSlider, QWidget
 
+from ..i18n import tr
 from ..vault import avatar as store
 
 SIZE = 256                       # stored picture, square
@@ -83,17 +84,17 @@ def read_source(path: str | os.PathLike) -> bytes:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError:
-        raise AvatarError("打不开这个文件，请检查权限。") from None
+        raise AvatarError(tr("打不开这个文件，请检查权限。")) from None
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode):
         os.close(fd)
-        raise AvatarError("这不是一个普通文件。")
+        raise AvatarError(tr("这不是一个普通文件。"))
     with os.fdopen(fd, "rb") as f:
         if st.st_size > SOURCE_MAX_BYTES:
-            raise AvatarError("图片文件太大了（最多 40 MB）。")
+            raise AvatarError(tr("图片文件太大了（最多 40 MB）。"))
         data = f.read(SOURCE_MAX_BYTES + 1)
     if len(data) > SOURCE_MAX_BYTES:
-        raise AvatarError("图片文件太大了（最多 40 MB）。")
+        raise AvatarError(tr("图片文件太大了（最多 40 MB）。"))
     return data
 
 
@@ -104,12 +105,12 @@ def load_source(path: str | os.PathLike) -> QImage:
     fmt = sniff(data)
     names = {b"jpeg": "JPEG", b"png": "PNG", b"webp": "WebP"}
     if fmt is None or fmt not in readable_formats():
-        accepted = "、".join(names[f] for f in readable_formats())
-        raise AvatarError(f"只能用 {accepted} 图片。")
+        accepted = tr("、").join(names[f] for f in readable_formats())
+        raise AvatarError(tr("只能用 {formats} 图片。", formats=accepted))
     image = decode(data, SOURCE_MAX_PIXELS, auto_transform=True)
     del data
     if image is None:
-        raise AvatarError("读不了这张图片：文件可能已损坏，或者尺寸太大（最多 4000 万像素）。")
+        raise AvatarError(tr("读不了这张图片：文件可能已损坏，或者尺寸太大（最多 4000 万像素）。"))
     if max(image.width(), image.height()) > WORK_SIDE:
         image = image.scaled(WORK_SIDE, WORK_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
                              Qt.TransformationMode.SmoothTransformation)
@@ -204,7 +205,7 @@ class CropView(QWidget):
         self._drag: QPointF | None = None
         self.setFixedSize(self.VIEW + 40, self.VIEW + 40)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.setToolTip("拖动调整位置，滚轮缩放")
+        self.setToolTip(tr("拖动调整位置，滚轮缩放"))
 
     def side(self) -> float:
         return self.base / self.zoom
@@ -282,7 +283,7 @@ def zoom_slider(view: CropView) -> QSlider:
     s = QSlider(Qt.Orientation.Horizontal)
     s.setRange(100, int(CropView.MAX_ZOOM * 100))
     s.setValue(100)
-    s.setToolTip("缩放")
+    s.setToolTip(tr("缩放"))
     s.valueChanged.connect(lambda v: view.set_zoom(v / 100))
 
     def follow():

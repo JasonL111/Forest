@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import bundle, flatpak
+from ..i18n import tr
 from ..llm.presets import BACKENDS
 from .dialogs import human_size
 from .editor import _Card, _centered, _label, _Segmented
@@ -102,7 +103,7 @@ class _ModelRow(QFrame):
         self.bar.setFixedWidth(120)
         self.bar.setRange(0, 1000)
         self.action = _button("")
-        self.delete = _button("删除", flat=True)
+        self.delete = _button(tr("删除"), flat=True)
         self.delete.setProperty("danger", True)
         self.delete.setVisible(False)
         h.addWidget(self.radio, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -118,10 +119,10 @@ class ModelPage(QWidget):
         self.ctl = ctl
         self.rows: dict[str, _ModelRow] = {}
 
-        self.eyebrow = _label("设置", "SectionLabel")
-        self.title = _label("本地模型", "Display")
-        self.subtitle = _label("llama-server 只在这台电脑上运行：关在沙箱里，不联网，"
-                               "只通过一个本机的 socket 和 forest 说话。", "Subtitle")
+        self.eyebrow = _label(tr("设置"), "SectionLabel")
+        self.title = _label(tr("本地模型"), "Display")
+        self.subtitle = _label(tr("llama-server 只在这台电脑上运行：关在沙箱里，不联网，"
+                               "只通过一个本机的 socket 和 forest 说话。"), "Subtitle")
         self.subtitle.setWordWrap(True)
         head = QWidget()
         hl = QVBoxLayout(head)
@@ -139,8 +140,8 @@ class ModelPage(QWidget):
         self.verify_bar.setObjectName("ThinProgress")
         self.verify_bar.setTextVisible(False)
         self.verify_bar.setRange(0, 100)
-        self.btn_start = _button("启动", primary=True)
-        self.btn_stop = _button("停止")
+        self.btn_start = _button(tr("启动"), primary=True)
+        self.btn_stop = _button(tr("停止"))
         self.btn_start.clicked.connect(self._start_clicked)
         self.btn_stop.clicked.connect(lambda: self.ctl.stop())
         top = QWidget()
@@ -177,9 +178,9 @@ class ModelPage(QWidget):
         self.status_card.lay.addWidget(self.hint_row)
 
         # ---- test sentence
-        self.btn_test = _button("试一句", flat=True)
+        self.btn_test = _button(tr("试一句"), flat=True)
         self.btn_test.clicked.connect(self._test_clicked)
-        self.test_q = _label(f"问：{TEST_PROMPT}", "ReminderDetail")
+        self.test_q = _label(tr("问：{prompt}", prompt=tr(TEST_PROMPT)), "ReminderDetail")
         self.test_a = _label("", "ReminderTitle")
         self.test_a.setWordWrap(True)
         tw = QWidget()
@@ -199,12 +200,18 @@ class ModelPage(QWidget):
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.folder = _label("", "Hint")
+        self.folder.setWordWrap(True)
         self.folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         # ---- options
         self.backend = _Segmented([BACKEND_LABELS[b] for b in BACKENDS])
         self.backend.setFixedWidth(200)
         self.backend.group.idClicked.connect(self._backend_clicked)
+        self.ctx = QSpinBox()
+        self.ctx.setRange(0, 131072)
+        self.ctx.setSingleStep(1024)
+        self.ctx.setSpecialValueText(tr("按模型默认"))
+        self.ctx.setSuffix(" token")
         self.ctx = _CtxSpin()
         self.ctx.setFixedWidth(160)
         self.ctx.valueChanged.connect(self._ctx_changed)
@@ -215,13 +222,13 @@ class ModelPage(QWidget):
         kh.setContentsMargins(0, 4, 0, 4)
         kh.setSpacing(10)
         kh.addWidget(self.kv)
-        kh.addWidget(_label("KV 缓存用 q8_0，省显存，回答质量略有下降", "ReminderDetail"), 1)
+        kh.addWidget(_label(tr("KV 缓存用 q8_0，省显存，回答质量略有下降"), "ReminderDetail"), 1)
         self.server_path = QLineEdit()
         self.server_path.setPlaceholderText("/usr/bin/llama-server")
         self.server_path.editingFinished.connect(self._path_changed)
         # All-in-one bundle: its own llama-server (Vulkan), or one given by path
         # (for example the system's ROCm build from the llamacpp package).
-        self.server_kind = _Segmented(["内置", "指定路径"])
+        self.server_kind = _Segmented([tr("内置"), tr("指定路径")])
         self.server_kind.setFixedWidth(200)
         self.server_kind.group.idClicked.connect(self._server_kind_clicked)
         self.server_note = _label("", "ReminderDetail")
@@ -236,20 +243,20 @@ class ModelPage(QWidget):
         self.server_kind.setVisible(bundled)
         self.server_note.setVisible(bundled)
         self.options_card = _Card()
-        self.options_card.add_row("后端", _left(self.backend))
-        self.options_card.add_row("上下文", _left(self.ctx))
-        self.options_card.add_row("省显存", kv_row)
+        self.options_card.add_row(tr("后端"), _left(self.backend))
+        self.options_card.add_row(tr("上下文"), _left(self.ctx))
+        self.options_card.add_row(tr("省显存"), kv_row)
         if flatpak.inside():  # one llama-server, no choice: only the note
-            self.options_card.add_row("程序", server_box)
-            self.options_hint = _label("改动在下次启动时生效。模型只在隔离环境里运行，"
-                                       "隔离环境建不起来就不启动。", "Hint")
+            self.options_card.add_row(tr("程序"), server_box)
+            self.options_hint = _label(tr("改动在下次启动时生效。模型只在隔离环境里运行，"
+                                       "隔离环境建不起来就不启动。"), "Hint")
         elif bundled:        # 程序: 内置 | 指定路径, then the path and a note under it
-            self.options_card.add_row("程序", _left(self.server_kind))
+            self.options_card.add_row(tr("程序"), _left(self.server_kind))
             self.options_card.add_row("", server_box)
-            self.options_hint = _label("改动在下次启动时生效。模型只在沙箱里运行，沙箱建不起来就不启动。", "Hint")
+            self.options_hint = _label(tr("改动在下次启动时生效。模型只在沙箱里运行，沙箱建不起来就不启动。"), "Hint")
         else:
-            self.options_card.add_row("程序", server_box)
-            self.options_hint = _label("改动在下次启动时生效。模型只在沙箱里运行，沙箱建不起来就不启动。", "Hint")
+            self.options_card.add_row(tr("程序"), server_box)
+            self.options_hint = _label(tr("改动在下次启动时生效。模型只在沙箱里运行，沙箱建不起来就不启动。"), "Hint")
 
         col = QWidget()
         cl = QVBoxLayout(col)
@@ -258,11 +265,11 @@ class ModelPage(QWidget):
         cl.addWidget(self.status_card)
         cl.addWidget(self.test_card)
         cl.addSpacing(10)
-        cl.addWidget(_section("模型"))
+        cl.addWidget(_section(tr("模型")))
         cl.addWidget(self.models_card)
         cl.addWidget(_indent(self.folder))
         cl.addSpacing(10)
-        cl.addWidget(_section("运行方式"))
+        cl.addWidget(_section(tr("运行方式")))
         cl.addWidget(self.options_card)
         cl.addWidget(_indent(self.options_hint))
         holder = QWidget()
@@ -295,9 +302,9 @@ class ModelPage(QWidget):
     # ---------------------------------------------------------------- state
     def show_status(self, st: Status) -> None:
         self.state.setText(st.text)
-        names = {"idle": "未启动", "checking": "检查中", "verifying": f"核对 {max(st.progress, 0)}%",
-                 "loading": "加载中", "ready": "就绪", "stopping": "停止中", "exited": "已退出",
-                 "failed": "没启动"}
+        names = {"idle": tr("未启动"), "checking": tr("检查中"), "verifying": tr("核对 {percent}%", percent=max(st.progress, 0)),
+                 "loading": tr("加载中"), "ready": tr("就绪"), "stopping": tr("停止中"), "exited": tr("已退出"),
+                 "failed": tr("没启动")}
         self.pill.setText(names.get(st.phase, ""))
         self.pill.setProperty("tone", PHASE_TONE.get(st.phase, "neutral"))
         self.pill.style().unpolish(self.pill)
@@ -305,7 +312,7 @@ class ModelPage(QWidget):
         m = self.ctl.current_model()
         detail = m.label
         if self.ctl.running() or st.phase == "stopping":
-            detail += f" · {BACKEND_LABELS.get(self.ctl.server.backend, self.ctl.server.backend)} · 沙箱里"
+            detail += tr(" · {backend} · 沙箱里", backend=BACKEND_LABELS.get(self.ctl.server.backend, self.ctl.server.backend))
         self.model_label.setText(detail)
         self.verify_bar.setVisible(st.phase == "verifying")
         self.verify_bar.setValue(max(st.progress, 0))
@@ -316,10 +323,10 @@ class ModelPage(QWidget):
         self.btn_log.setText("复制日志")
         busy = self.ctl.busy()
         running = self.ctl.running()
-        self.btn_start.setText("重新启动" if st.phase == "exited" else "启动")
+        self.btn_start.setText(tr("重新启动") if st.phase == "exited" else tr("启动"))
         self.btn_start.setEnabled(not busy and not running)
         self.btn_stop.setEnabled(running or st.phase in ("checking", "verifying"))
-        self.btn_stop.setText("取消" if st.phase == "verifying" else "停止")
+        self.btn_stop.setText(tr("取消") if st.phase == "verifying" else tr("停止"))
         self.btn_test.setEnabled(st.phase == "ready")
         for row in self.rows.values():
             row.radio.setEnabled(not busy and not running)
@@ -341,20 +348,19 @@ class ModelPage(QWidget):
         if flatpak.inside():
             self.server_kind.setVisible(False)
             self.server_path.setVisible(False)
-            self.server_note.setText("用 Flatpak 自带的 llama-server，只有 Vulkan。"
-                                     "它在 Flatpak 另开的隔离环境里运行：不能联网，看不到你的文件，只能读模型文件。")
+            self.server_note.setText(tr("用 Flatpak 自带的 llama-server，只有 Vulkan。"
+                                     "它在 Flatpak 另开的隔离环境里运行：不能联网，看不到你的文件，只能读模型文件。"))
         elif self.ctl.is_bundle():
             by_path = s.server_path != bundle.BUILTIN
             self.server_kind.buttons[1 if by_path else 0].setChecked(True)
             self.server_path.setVisible(by_path)
             if choice.builtin and s.server_path != bundle.BUILTIN:
-                note = (f"{s.server_path} 不存在，先用内置的。内置的 llama-server 只有 Vulkan；"
-                        "要用 ROCm，装上系统的 llamacpp 后选「指定路径」。")
+                note = (tr("{server_path} 不存在，先用内置的。内置的 llama-server 只有 Vulkan；要用 ROCm，装上系统的 llamacpp 后选「指定路径」。", server_path=s.server_path))
             elif choice.builtin:
-                note = ("用 forest 自带的 llama-server，只有 Vulkan。要用 ROCm，装上系统的 llamacpp "
-                        "（sudo zypper install llamacpp）后选「指定路径」，填 /usr/bin/llama-server。")
+                note = (tr("用 forest 自带的 llama-server，只有 Vulkan。要用 ROCm，装上系统的 llamacpp "
+                        "（sudo zypper install llamacpp）后选「指定路径」，填 /usr/bin/llama-server。"))
             else:
-                note = "用这个路径上的 llama-server，后端 ROCm 和 Vulkan 都能选（看它支持哪个）。"
+                note = tr("用这个路径上的 llama-server，后端 ROCm 和 Vulkan 都能选（看它支持哪个）。")
             self.server_note.setText(note)
 
     def refresh_models(self) -> None:
@@ -370,41 +376,41 @@ class ModelPage(QWidget):
             row.title.setText(m.label)
             parts = []
             if m.preset:
-                parts.append(m.preset.note)
+                parts.append(tr(m.preset.note))
                 parts.append(human_size(m.preset.size))
             elif m.size is not None:
                 parts.append(human_size(m.size))
             if self.ctl.downloading(m.name):
-                parts.append("正在下载")
+                parts.append(tr("正在下载"))
             elif not m.present:
-                parts.append("未下载")
+                parts.append(tr("未下载"))
             elif m.expected is None:
-                parts.append("还没记录哈希")
+                parts.append(tr("还没记录哈希"))
             else:
-                parts.append("已下载")
+                parts.append(tr("已下载"))
             row.detail.setText(" · ".join(parts))
             row.radio.setChecked(m.name == current)
             row.radio.toggled.connect(lambda on, n=m.name: on and self.ctl.choose(n))
             self.group.addButton(row.radio)
             row.bar.setVisible(self.ctl.downloading(m.name))
             if self.ctl.downloading(m.name):
-                row.action.setText("取消")
+                row.action.setText(tr("取消"))
                 row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.cancel_download(n))
             elif m.preset and not m.present:
-                row.action.setText("下载")
+                row.action.setText(tr("下载"))
                 row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.download(n))
             elif not m.preset and m.expected is None:
-                row.action.setText("信任…")
+                row.action.setText(tr("信任…"))
                 row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.trust(n))
             else:
                 row.action.setVisible(False)
             if m.present and not self.ctl.downloading(m.name):
                 row.delete.setVisible(True)
-                row.delete.setToolTip("<qt>" + escape(f"从模型文件夹删掉 {m.name}，腾出 {human_size(m.size or 0)}") + "</qt>")
+                row.delete.setToolTip("<qt>" + escape(tr("从模型文件夹删掉 {name}，腾出 {size}", name=m.name, size=human_size(m.size or 0))) + "</qt>")
                 row.delete.clicked.connect(lambda _=False, n=m.name: self.ctl.delete_model(n))
             self.rows[m.name] = row
             self.models_card.add_row(None, row, inset=18 + 28)
-        self.folder.setText(f"模型文件夹：{self.ctl.store.dir}　自己的 .gguf 文件放进去就会出现在这里。")
+        self.folder.setText(tr("模型文件夹：{dir}　自己的 .gguf 文件放进去就会出现在这里。", dir=self.ctl.store.dir))
         self.show_status(self.ctl.status)
 
     # --------------------------------------------------------------- events
@@ -471,17 +477,17 @@ class ModelPage(QWidget):
         else:
             row.bar.setRange(0, 1000)
             row.bar.setValue(value)
-        p = row.detail.text().split(" · 正在下载")[0]
+        p = row.detail.text().split(tr(" · 正在下载"))[0]
         of = f" / {human_size(total)}" if total > 0 else ""
-        row.detail.setText(f"{p} · 正在下载 {human_size(max(done, 0))}{of}")
+        row.detail.setText(tr("{status} · 正在下载 {done}{of}", status=p, done=human_size(max(done, 0)), of=of))
 
     def _on_download_finished(self, name: str, err: str) -> None:
-        if err and err != "已取消":
-            self.ctl.prompter.info(self, "下载没有完成", err)
+        if err and err != tr("已取消"):
+            self.ctl.prompter.info(self, tr("下载没有完成"), err)
 
     def _on_trust_finished(self, name: str, err: str) -> None:
         if err:
-            self.ctl.prompter.info(self, "没有记录", err)
+            self.ctl.prompter.info(self, tr("没有记录"), err)
 
 
 def permille(done: int, total: int) -> int | None:

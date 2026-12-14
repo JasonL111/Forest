@@ -17,7 +17,8 @@ what forest asked for:
   not exist in here, and the document portal shows no files.
 
 If any check fails it prints one line that starts with ``forest-subsandbox:``
-and exits with code 121; llama-server is never started.  If all pass, it sets
+and exits with code 121 (the reason is in Chinese, followed by any detail in
+（）; forest translates it with ``flatpak_sandbox.guard_failure``); llama-server is never started.  If all pass, it sets
 RLIMIT_CORE to 0 (the sub-sandbox is started by the Flatpak portal, not by
 forest, so forest's own limit is not inherited) and replaces itself with
 llama-server, with an environment built from nothing.
@@ -227,19 +228,19 @@ def main(argv: list[str]) -> int:
         try:
             helper["install"](opts["ro"][0], opts["rw"][0], flatpak=True)
         except OSError as e:
-            raise Refused(f"Landlock 附加隔离失败（errno {e.errno}）") from None
+            raise Refused("Landlock 附加隔离失败" + f"（errno {e.errno}）") from None
     except Refused as e:
         print(f"{MARKER} {e}", flush=True)
         return FAIL_EXIT
     except Exception as e:                 # never start the server on a surprise
-        print(f"{MARKER} 检查隔离环境时出错（{type(e).__name__}）", flush=True)
+        print(MARKER, "检查隔离环境时出错" + f"（{type(e).__name__}）", flush=True)
         return FAIL_EXIT
     cmd = opts["cmd"]
     env = {"PATH": "/app/bin:/usr/bin", "HOME": "/tmp", "LANG": "C.UTF-8"}
     try:
         os.execve(cmd[0], cmd, env)
     except OSError as e:
-        print(f"{MARKER} 启动不了 llama-server（{type(e).__name__}）", flush=True)
+        print(MARKER, "启动不了 llama-server" + f"（{type(e).__name__}）", flush=True)
         return FAIL_EXIT
     return FAIL_EXIT                       # not reached
 

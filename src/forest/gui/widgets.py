@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QCalendarWidget, QDialog, QHBoxLayout, QLineEdit, QToolButton, QVBoxLayout,
     QWidget, QDialogButtonBox, QSizePolicy, QLayout,
 )
+from ..i18n import tr
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -35,7 +36,7 @@ class TagEdit(QWidget):
 
     changed = Signal()
 
-    def __init__(self, parent=None, placeholder: str = "输入后回车添加"):
+    def __init__(self, parent=None, placeholder: str = tr("输入后回车添加")):
         super().__init__(parent)
         self._values: list[str] = []
         self._layout = QHBoxLayout(self)
@@ -105,7 +106,7 @@ class TagEdit(QWidget):
             b.setText(f"{v}  ×")
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setProperty("chip", v)
-            b.setToolTip("点击删除")
+            b.setToolTip(tr("点击删除"))
             b.setAutoRaise(False)
             b.clicked.connect(lambda _=False, v=v: self.remove(v))
             self._layout.insertWidget(i, b)
@@ -125,7 +126,7 @@ class DateEdit(QWidget):
         self.line.textEdited.connect(self._on_edited)
         self.button = QToolButton(self)
         self.button.setObjectName("CalendarButton")
-        self.button.setText("日历")
+        self.button.setText(tr("日历"))
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.button.clicked.connect(self.pick)
         lay.addWidget(self.line)
@@ -152,17 +153,17 @@ class DateEdit(QWidget):
 
     def pick(self) -> None:
         dlg = QDialog(self)
-        dlg.setWindowTitle("选择日期")
+        dlg.setWindowTitle(tr("选择日期"))
         cal = QCalendarWidget(dlg)
         cal.setFirstDayOfWeek(Qt.DayOfWeek.Monday)
         if self.is_valid() and self.line.text().strip():
             d = dt.date.fromisoformat(self.line.text().strip())
             cal.setSelectedDate(QDate(d.year, d.month, d.day))
         box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dlg)
-        box.button(QDialogButtonBox.StandardButton.Ok).setText("选定")
+        box.button(QDialogButtonBox.StandardButton.Ok).setText(tr("选定"))
         box.button(QDialogButtonBox.StandardButton.Ok).setProperty("primary", True)
-        box.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
-        clear = box.addButton("清空", QDialogButtonBox.ButtonRole.ResetRole)
+        box.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("取消"))
+        clear = box.addButton(tr("清空"), QDialogButtonBox.ButtonRole.ResetRole)
         box.accepted.connect(dlg.accept)
         box.rejected.connect(dlg.reject)
         clear.clicked.connect(lambda: dlg.done(2))
@@ -189,7 +190,7 @@ class DateEdit(QWidget):
         self.line.setProperty("invalid", not self.is_valid())
         self.line.style().unpolish(self.line)
         self.line.style().polish(self.line)
-        self.line.setToolTip("" if self.is_valid() else "日期要写成 YYYY-MM-DD，或者留空")
+        self.line.setToolTip("" if self.is_valid() else tr("日期要写成 YYYY-MM-DD，或者留空"))
 
 
 class Switch(QAbstractButton):

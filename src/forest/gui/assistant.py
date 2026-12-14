@@ -12,6 +12,7 @@ import threading
 from PySide6.QtCore import QObject, Signal
 
 from .. import safelog
+from ..i18n import tr
 from ..llm import client, prompts
 from .llm_control import ModelController
 
@@ -41,9 +42,9 @@ class AssistantController(QObject):
              language: str = prompts.DEFAULT_LANGUAGE, channel: str = "wechat") -> str:
         """Start a request.  Returns an error message, or "" once it has started."""
         if self._busy:
-            return "上一个回答还没结束"
+            return tr("上一个回答还没结束")
         if not self.ready():
-            return "模型还没就绪"
+            return tr("模型还没就绪")
         messages = prompts.build_messages(task, question, notes, list(people), language, channel)
         max_tokens = prompts.MAX_ANSWER_TOKENS[task]
         temperature = prompts.TEMPERATURE[task]
@@ -64,8 +65,7 @@ class AssistantController(QObject):
                 except client.ClientError:
                     n = None            # counting failed; the server will refuse if it is too long
                 if n is not None and ctx and n + max_tokens > ctx:
-                    self._finished.emit(rid, f"这次的笔记和问题有 {n} 个 token，再留出回答的 {max_tokens} 个，"
-                                             f"超过了上下文长度 {ctx}。去掉几篇笔记再试。", False)
+                    self._finished.emit(rid, tr("这次的笔记和问题有 {n} 个 token，再留出回答的 {max_tokens} 个，超过了上下文长度 {ctx}。去掉几篇笔记再试。", n=n, max_tokens=max_tokens, ctx=ctx), False)
                     return
                 for p in client.stream_chat(sock, key, messages, should_stop=stop.is_set,
                                             max_tokens=max_tokens, temperature=temperature,
@@ -93,7 +93,7 @@ class AssistantController(QObject):
         if stopped:
             safelog.event("assistant_stopped")
         elif err:
-            safelog.event("assistant_error", kind="too_long" if "上下文长度" in err else "server")
+            safelog.event("assistant_error", kind="too_long" if tr("上下文长度") in err else "server")
         else:
             safelog.event("assistant_done")
         self.finished.emit("" if stopped else err, stopped)

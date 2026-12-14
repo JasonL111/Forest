@@ -19,13 +19,14 @@ from PySide6.QtWidgets import (
 )
 
 from .. import reminders as rem
+from ..i18n import tr, tr_noop
 from ..vault.body import Task
 from . import theme
 from .widgets import DateEdit, valid_date_text
 
-EMPTY_HINT = "还没有。在下面写下答应对方的事，按回车就记上了。"
-ADD_PLACEHOLDER = "答应了什么？写好按回车"
-DUE_PLACEHOLDER = "截止日期（可不填）"
+EMPTY_HINT = tr_noop("还没有。在下面写下答应对方的事，按回车就记上了。")
+ADD_PLACEHOLDER = tr_noop("答应了什么？写好按回车")
+DUE_PLACEHOLDER = tr_noop("截止日期（可不填）")
 
 
 def _label(text: str, name: str) -> QLabel:
@@ -114,11 +115,11 @@ class _Entry(QWidget):
         self.text = QLineEdit()
         self.text.setObjectName("PromiseInput")
         self.text.setPlaceholderText(placeholder)
-        self.text.setAccessibleName("答应的事")
+        self.text.setAccessibleName(tr("答应的事"))
         self.due = DateEdit()
         self.due.setObjectName("PromiseDue")
-        self.due.line.setPlaceholderText(DUE_PLACEHOLDER)
-        self.due.line.setAccessibleName("截止日期")
+        self.due.line.setPlaceholderText(tr(DUE_PLACEHOLDER))
+        self.due.line.setAccessibleName(tr("截止日期"))
         self.due.line.setFixedWidth(158)
         self.btn = QPushButton(button)
         self.btn.setProperty("primary", True)
@@ -128,7 +129,7 @@ class _Entry(QWidget):
         h.addWidget(self.btn)
         self.btn_cancel = None
         if cancel:
-            self.btn_cancel = QPushButton("取消")
+            self.btn_cancel = QPushButton(tr("取消"))
             self.btn_cancel.setProperty("flat", True)
             self.btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
             self.btn_cancel.clicked.connect(self.cancelled)
@@ -181,7 +182,7 @@ class _Row(QWidget):
         self.check.setObjectName("PromiseCheck")
         self.check.setChecked(task.done)
         self.check.setAccessibleName(task.title)
-        self.check.setToolTip("标记为没做完" if task.done else "标记为做到了")
+        self.check.setToolTip(tr("标记为没做完") if task.done else tr("标记为做到了"))
         self.label = _label(task.title or task.text, "PromiseText")
         self.label.setProperty("done", task.done)
         self.label.setWordWrap(True)
@@ -189,20 +190,20 @@ class _Row(QWidget):
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self.label.setCursor(Qt.CursorShape.PointingHandCursor)
         if task.due is not None:
-            self.label.setToolTip(f"截止 {task.due.isoformat()}")
+            self.label.setToolTip(tr("截止 {date}", date=task.due.isoformat()))
         self.pill = _label(pill[0], "Pill")
         self.pill.setProperty("tone", pill[1] or "plain")
         self.pill.setVisible(bool(pill[0]))
         self.menu_button = QToolButton()
         self.menu_button.setObjectName("RowMenu")
         self.menu_button.setText("⋯")
-        self.menu_button.setToolTip("编辑或删除")
-        self.menu_button.setAccessibleName("编辑或删除")
+        self.menu_button.setToolTip(tr("编辑或删除"))
+        self.menu_button.setAccessibleName(tr("编辑或删除"))
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu = QMenu(self.menu_button)
-        self.act_edit = self.menu.addAction("编辑")
-        self.act_delete = self.menu.addAction("删除")
+        self.act_edit = self.menu.addAction(tr("编辑"))
+        self.act_delete = self.menu.addAction(tr("删除"))
         self.menu_button.setMenu(self.menu)
         h.addWidget(self.check, 0, Qt.AlignmentFlag.AlignTop)
         h.addWidget(self.label, 1)
@@ -241,11 +242,11 @@ class PromisePanel(QWidget):
         self.list_lay = QVBoxLayout(self.list)
         self.list_lay.setContentsMargins(0, 0, 0, 0)
         self.list_lay.setSpacing(0)
-        self.empty = _label(EMPTY_HINT, "Hint")
+        self.empty = _label(tr(EMPTY_HINT), "Hint")
         self.empty.setWordWrap(True)
         self.empty.setContentsMargins(0, 6, 0, 6)
         self.add_line = _hairline()
-        self.entry = _Entry(ADD_PLACEHOLDER, "添加", cancel=False)
+        self.entry = _Entry(tr(ADD_PLACEHOLDER), tr("添加"), cancel=False)
         self.entry.setContentsMargins(0, 8, 0, 2)
         self.entry.submitted.connect(self._on_add)
         self.edit_entry: _Entry | None = None
@@ -291,7 +292,7 @@ class PromisePanel(QWidget):
             row.menu_button.setVisible(not ro)
         self.add_line.setVisible(not ro)
         self.entry.setVisible(not ro)
-        self.empty.setText("还没有。" if ro else EMPTY_HINT)
+        self.empty.setText(tr("还没有。") if ro else tr(EMPTY_HINT))
 
     def reset_input(self) -> None:
         self.entry.clear()
@@ -307,7 +308,7 @@ class PromisePanel(QWidget):
         if self.editing is not None:
             self.cancel_edit()
         row = self.rows[index]
-        entry = _Entry("答应了什么？", "保存", cancel=True)
+        entry = _Entry(tr("答应了什么？"), tr("保存"), cancel=True)
         entry.setContentsMargins(0, 4, 0, 4)
         entry.set_values(row.task.title or row.task.text, row.task.due)
         entry.submitted.connect(lambda text, due, i=index: self.edited.emit(i, text, due))

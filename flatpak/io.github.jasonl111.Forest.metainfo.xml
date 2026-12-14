@@ -23,6 +23,10 @@
       model. Nothing is ever sent anywhere; the network is only used when you
       choose to download a model.
     </p>
+    <p>
+      The interface is in English and Chinese. It follows the system language,
+      and you can change it under Settings › Language.
+    </p>
     <p xml:lang="zh_CN">
       forest 把你认识的人的笔记存成普通的 Markdown 文件，放在你选的文件夹里：怎么认识的、聊过什么、
       上次联系是什么时候、答应过什么。它会提醒你生日、很久没联系的人和快到期的承诺。
@@ -30,6 +34,9 @@
     <p xml:lang="zh_CN">
       可以选用本地语言模型来回答关于笔记的问题、起草消息。模型用 Vulkan 在你自己的显卡上运行，
       关在单独的沙箱里：不联网，除了模型文件什么都看不到。什么都不会发出去；只有你点下载模型时才联网。
+    </p>
+    <p xml:lang="zh_CN">
+      界面有中文和英文两种，默认跟随系统语言，也可以在「设置 › 界面语言」里切换。
     </p>
   </description>
   <launchable type="desktop-id">io.github.jasonl111.Forest.desktop</launchable>
@@ -39,10 +46,12 @@
   <screenshots>
     <screenshot type="default">
       <caption>People, notes and reminders</caption>
+      <caption xml:lang="zh_CN">联系人、笔记和提醒</caption>
       <image>https://raw.githubusercontent.com/JasonL111/Forest/main/flatpak/screenshots/main-window.png</image>
     </screenshot>
     <screenshot>
       <caption>The local model, in its own sandbox</caption>
+      <caption xml:lang="zh_CN">关在单独沙箱里的本地模型</caption>
       <image>https://raw.githubusercontent.com/JasonL111/Forest/main/flatpak/screenshots/local-model.png</image>
     </screenshot>
   </screenshots>
@@ -67,7 +76,12 @@
     <keyword>networking</keyword>
     <keyword>notes</keyword>
     <keyword xml:lang="zh_CN">人脉</keyword>
+    <keyword xml:lang="zh_CN">笔记</keyword>
   </keywords>
+  <languages>
+    <lang>en</lang>
+    <lang>zh_CN</lang>
+  </languages>
   <!-- The build adds this version's <release> line from the git tag
        (packaging/version.py metainfo); do not add one by hand. -->
   <releases>

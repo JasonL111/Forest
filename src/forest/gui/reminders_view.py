@@ -17,24 +17,24 @@ from PySide6.QtWidgets import (
 )
 
 from .. import reminders as rem
+from ..i18n import tr, trn
 from ..vault.person import Person
 from . import theme
-from .editor import _Card, _centered, _label
+from .editor import _Card, _centered, _label, field_label
 from .people import detail_line
 
-FIELD_NAMES = {"last_contact": "上次联系", "next_contact": "下次联系", "met": "认识日期"}
 AVATAR = 32
 
 
 def due_text(days: int) -> tuple[str, str]:
     """Human wording for a due date and its tone (overdue, today, soon)."""
     if days < 0:
-        return f"过期 {-days} 天", "overdue"
+        return trn("过期 {n} 天", -days), "overdue"
     if days == 0:
-        return "今天", "today"
+        return tr("今天"), "today"
     if days == 1:
-        return "明天", "soon"
-    return f"{days} 天后", "soon"
+        return tr("明天"), "soon"
+    return trn("{n} 天后", days), "soon"
 
 
 class _Row(QFrame):
@@ -49,7 +49,7 @@ class _Row(QFrame):
         self.stem = person.stem
         self.person_name = person.name
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("<qt>" + escape(f"打开 {person.name}") + "</qt>")
+        self.setToolTip("<qt>" + escape(tr("打开 {name}", name=person.name)) + "</qt>")
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 4, 0, 4)
         h.setSpacing(12)
@@ -90,9 +90,10 @@ class RemindersPage(QWidget):
         self.rows: list[_Row] = []
         self.avatar = lambda stem: None      # the person's own picture, if any
 
-        self.title = _label("提醒", "Display")
+        self.title = _label(tr("提醒"), "Display")
         self.subtitle = _label("", "Subtitle")
-        self.btn_settings = QPushButton("提醒设置…")
+        self.subtitle.setWordWrap(True)   # English runs longer
+        self.btn_settings = QPushButton(tr("提醒设置…"))
         self.btn_settings.setProperty("flat", True)
         self.btn_settings.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_settings.clicked.connect(self.settings_requested)
@@ -164,13 +165,13 @@ class RemindersPage(QWidget):
     def show_reminders(self, data: rem.Reminders, today: dt.date, due_days: int, stale_days: int) -> None:
         self.data = data
         self._clear()
-        self.subtitle.setText(f"今天 {today.isoformat()} · 提前 {due_days} 天提醒 · 超过 {stale_days} 天算久未联系")
+        self.subtitle.setText(tr("今天 {today} · 提前 {due_days} 天提醒 · 超过 {stale_days} 天算久未联系", today=today.isoformat(), due_days=due_days, stale_days=stale_days))
         if not (data.due or data.stale or data.never or data.open_tasks or data.bad_dates):
             box = QWidget()
             bv = QVBoxLayout(box)
             bv.setContentsMargins(0, 80, 0, 0)
-            t = _label("都处理好了", "EmptyTitle")
-            s = _label("没有到期的联系，也没有没做完的事。", "EmptyText")
+            t = _label(tr("都处理好了"), "EmptyTitle")
+            s = _label(tr("没有到期的联系，也没有没做完的事。"), "EmptyText")
             for w in (t, s):
                 w.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 bv.addWidget(w)
@@ -180,23 +181,24 @@ class RemindersPage(QWidget):
             rows = []
             for d in data.due:
                 pill, tone = due_text(d.days)
-                detail = d.reason or f"约在 {d.date.isoformat()}"
+                detail = d.reason or tr("约在 {date}", date=d.date.isoformat())
                 rows.append(_Row(d.person, d.person.name, detail, pill, tone))
-            self._section("该联系了", len(data.due), rows)
+            self._section(tr("该联系了"), len(data.due), rows)
         if data.open_tasks:
             rows = [_Row(p, t.title or t.text, p.name, *rem.promise_due(t, today, due_days))
                     for p, t in data.open_tasks]
-            self._section("答应过的事", len(data.open_tasks), rows)
+            self._section(tr("答应过的事"), len(data.open_tasks), rows)
         if data.stale:
-            rows = [_Row(s.person, s.person.name, f"上次联系 {s.last.isoformat()}", f"{s.days} 天")
+            rows = [_Row(s.person, s.person.name, tr("上次联系 {date}", date=s.last.isoformat()),
+                         trn("{n} 天", s.days))
                     for s in data.stale]
-            self._section("很久没联系", len(data.stale), rows)
+            self._section(tr("很久没联系"), len(data.stale), rows)
         if data.never:
             rows = [_Row(p, p.name, detail_line(p)) for p in data.never]
-            self._section("还没有联系记录", len(data.never), rows,
-                          "点开一个人，用「记一次联系」记下第一次联系。")
+            self._section(tr("还没有联系记录"), len(data.never), rows,
+                          tr("点开一个人，用「记一次联系」记下第一次联系。"))
         if data.bad_dates:
-            rows = [_Row(p, p.name, f"{FIELD_NAMES.get(k, k)}的日期要写成 YYYY-MM-DD", "", "")
+            rows = [_Row(p, p.name, tr("{field}的日期要写成 YYYY-MM-DD", field=field_label(k)), "", "")
                     for p, k in data.bad_dates]
-            self._section("日期写法不对", len(data.bad_dates), rows,
-                          "这些字段在提醒里被跳过了，请在文本编辑器里改正。")
+            self._section(tr("日期写法不对"), len(data.bad_dates), rows,
+                          tr("这些字段在提醒里被跳过了，请在文本编辑器里改正。"))

@@ -15,12 +15,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from ..i18n import tr_noop
 
 NOT_IN_NOTES = "笔记里没有"
 
 ASK, DRAFT, TOPICS = "ask", "draft", "topics"
 TASKS = (ASK, DRAFT, TOPICS)
-TASK_LABELS = {ASK: "问答", DRAFT: "起草消息", TOPICS: "下次见面聊什么"}
+TASK_LABELS = {ASK: tr_noop("问答"), DRAFT: tr_noop("起草消息"), TOPICS: tr_noop("下次见面聊什么")}   # UI only
 
 # The draft language is whatever the user types (English, 中文, 日本語,
 # Deutsch, Português (Brasil) …).  It goes into the prompt only after
@@ -29,7 +30,8 @@ TASK_LABELS = {ASK: "问答", DRAFT: "起草消息", TOPICS: "下次见面聊什
 DEFAULT_LANGUAGE = "English"
 MAX_LANGUAGE_LEN = 24
 CHANNELS = ("email", "linkedin", "wechat")
-CHANNEL_LABELS = {"email": "邮件", "linkedin": "LinkedIn", "wechat": "微信"}
+# Written into the prompt as they are; the UI shows them with tr().
+CHANNEL_LABELS = {"email": tr_noop("邮件"), "linkedin": "LinkedIn", "wechat": tr_noop("微信")}
 
 MAX_ANSWER_TOKENS = {ASK: 1024, DRAFT: 1024, TOPICS: 768}
 TEMPERATURE = {ASK: 0.2, DRAFT: 0.7, TOPICS: 0.5}

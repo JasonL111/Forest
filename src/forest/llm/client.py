@@ -10,6 +10,7 @@ import http.client
 import json
 import socket
 from typing import Callable, Iterator
+from ..i18n import tr
 
 
 NO_THINKING = {"enable_thinking": False}
@@ -78,17 +79,17 @@ def stream_chat(socket_path: str, key: str, messages: list[dict],
             "Content-Type": "application/json", "Authorization": f"Bearer {key}"})
         r = conn.getresponse()
         if r.status == 401:
-            raise AuthError("推理进程拒绝了密钥")
+            raise AuthError(tr("推理进程拒绝了密钥"))
         if r.status != 200:
             msg = _error_message(r.read())
-            raise ClientError(f"推理进程返回 {r.status}" + (f"：{msg}" if msg else ""))
+            raise ClientError(tr("推理进程返回 {status}", status=r.status) + (tr("：{msg}", msg=msg) if msg else ""))
         while True:
             if should_stop():
                 return
             line = r.readline()
             if not line:
                 # Ended without [DONE]: the server went away mid-answer.
-                raise ClientError("推理进程中途断开了，回答不完整")
+                raise ClientError(tr("推理进程中途断开了，回答不完整"))
             line = line.strip()
             if not line.startswith(b"data:"):
                 continue
@@ -100,13 +101,13 @@ def stream_chat(socket_path: str, key: str, messages: list[dict],
             except ValueError:
                 continue
             if "error" in chunk:
-                raise ClientError(_error_message(payload) or "推理出错")
+                raise ClientError(_error_message(payload) or tr("推理出错"))
             for choice in chunk.get("choices") or ():
                 piece = (choice.get("delta") or {}).get("content")
                 if piece:
                     yield piece
     except (OSError, http.client.HTTPException) as e:
-        raise ClientError(f"和推理进程的连接断了（{type(e).__name__}）") from None
+        raise ClientError(tr("和推理进程的连接断了（{error}）", error=type(e).__name__)) from None
     finally:
         conn.close()
 
@@ -119,18 +120,18 @@ def _post_json(socket_path: str, key: str, path: str, body: dict, timeout: float
         r = conn.getresponse()
         raw = r.read()
         if r.status == 401:
-            raise AuthError("推理进程拒绝了密钥")
+            raise AuthError(tr("推理进程拒绝了密钥"))
         if r.status != 200:
-            raise ClientError(f"推理进程返回 {r.status}")
+            raise ClientError(tr("推理进程返回 {status}", status=r.status))
         try:
             out = json.loads(raw)
         except ValueError:
-            raise ClientError("推理进程的回复看不懂") from None
+            raise ClientError(tr("推理进程的回复看不懂")) from None
         if not isinstance(out, dict):
-            raise ClientError("推理进程的回复看不懂")
+            raise ClientError(tr("推理进程的回复看不懂"))
         return out
     except (OSError, http.client.HTTPException) as e:
-        raise ClientError(f"和推理进程的连接断了（{type(e).__name__}）") from None
+        raise ClientError(tr("和推理进程的连接断了（{error}）", error=type(e).__name__)) from None
     finally:
         conn.close()
 
@@ -144,11 +145,11 @@ def prompt_tokens(socket_path: str, key: str, messages: list[dict],
         body["chat_template_kwargs"] = NO_THINKING
     prompt = _post_json(socket_path, key, "/apply-template", body, timeout).get("prompt")
     if not isinstance(prompt, str):
-        raise ClientError("推理进程没有给出套好模板的提示词")
+        raise ClientError(tr("推理进程没有给出套好模板的提示词"))
     toks = _post_json(socket_path, key, "/tokenize", {"content": prompt, "add_special": True},
                       timeout).get("tokens")
     if not isinstance(toks, list):
-        raise ClientError("推理进程没有给出分词结果")
+        raise ClientError(tr("推理进程没有给出分词结果"))
     return len(toks)
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
+from .i18n import tr, tr_noop, trn
 from .vault.body import Task
 from .vault.person import DATE_FIELDS, BadDate, Person
 
@@ -40,6 +41,11 @@ class Reminders:
     bad_dates: list[tuple[Person, str]]
 
 
+# Month names for promise due dates ("3月5日截止" / "Due Mar 5").
+MONTHS = (tr_noop("1月"), tr_noop("2月"), tr_noop("3月"), tr_noop("4月"), tr_noop("5月"), tr_noop("6月"),
+          tr_noop("7月"), tr_noop("8月"), tr_noop("9月"), tr_noop("10月"), tr_noop("11月"), tr_noop("12月"))
+
+
 def promise_due(task: Task, today: dt.date, due_days: int = DEFAULT_DUE_DAYS) -> tuple[str, str]:
     """Wording and tone for an open promise's due date: ``("", "")`` when it
     has none or is done.  Within ``due_days`` it reads as soon; further out it
@@ -48,16 +54,16 @@ def promise_due(task: Task, today: dt.date, due_days: int = DEFAULT_DUE_DAYS) ->
         return "", ""
     days = (task.due - today).days
     if days < 0:
-        return f"过期 {-days} 天", "overdue"
+        return trn("过期 {n} 天", -days), "overdue"
     if days == 0:
-        return "今天截止", "today"
+        return tr("今天截止"), "today"
     if days == 1:
-        return "明天截止", "soon"
+        return tr("明天截止"), "soon"
     if days <= due_days:
-        return f"{days} 天后截止", "soon"
+        return trn("{n} 天后截止", days), "soon"
     if task.due.year == today.year:
-        return f"{task.due.month}月{task.due.day}日截止", "neutral"
-    return f"{task.due.isoformat()} 截止", "neutral"
+        return tr("{month}{day}日截止", month=tr(MONTHS[task.due.month - 1]), day=task.due.day), "neutral"
+    return tr("{date} 截止", date=task.due.isoformat()), "neutral"
 
 
 def _safe_date(p: Person, key: str, bad: list[tuple[Person, str]]) -> dt.date | None:

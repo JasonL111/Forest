@@ -48,6 +48,7 @@ import tempfile
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from .i18n import tr, use_saved_setting
 
 MAGIC = b"RMVAULT1"
 VERSION = 1
@@ -528,70 +529,71 @@ def main(argv: list[str] | None = None) -> int:
     import getpass
     import sys
 
+    use_saved_setting()
     ap = argparse.ArgumentParser(prog="python3 -m forest.vaultcrypt",
-                                 description="forest 加密导出和导入")
+                                 description=tr("forest 加密导出和导入"))
     sub = ap.add_subparsers(dest="cmd", required=True)
-    e = sub.add_parser("export", help="把库加密导出成一个文件")
+    e = sub.add_parser("export", help=tr("把库加密导出成一个文件"))
     e.add_argument("library")
     e.add_argument("out")
-    i = sub.add_parser("import", help="把加密文件解到一个新的空目录")
+    i = sub.add_parser("import", help=tr("把加密文件解到一个新的空目录"))
     i.add_argument("file")
     i.add_argument("dest")
-    c = sub.add_parser("check", help="只在内存里解密，列出文件数，不写任何东西")
+    c = sub.add_parser("check", help=tr("只在内存里解密，列出文件数，不写任何东西"))
     c.add_argument("file")
     args = ap.parse_args(argv)
 
     try:
         if args.cmd == "export":
-            p1 = getpass.getpass("口令（至少 12 个字符）：")
+            p1 = getpass.getpass(tr("口令（至少 12 个字符）："))
             if len(p1) < MIN_PASSPHRASE:
-                print("口令太短，至少 12 个字符。", file=sys.stderr)
+                print(tr("口令太短，至少 12 个字符。"), file=sys.stderr)
                 return 2
             if len(set(p1)) == 1:
-                print("口令只有一种字符，容易被猜到。建议使用多个无关的词。", file=sys.stderr)
-            if getpass.getpass("再输一次：") != p1:
-                print("两次输入的口令不一样。", file=sys.stderr)
+                print(tr("口令只有一种字符，容易被猜到。建议使用多个无关的词。"), file=sys.stderr)
+            if getpass.getpass(tr("再输一次：")) != p1:
+                print(tr("两次输入的口令不一样。"), file=sys.stderr)
                 return 2
             r = export_library(args.library, args.out, p1)
-            print(f"已导出：{r.people} 人，共 {r.files} 个文件，{r.size} 字节 → {r.path}")
+            print(tr("已导出：{people} 人，共 {files} 个文件，{size} 字节 → {path}", people=r.people, files=r.files, size=r.size, path=r.path))
             if r.skipped:
-                print(f"没有导出的隐藏文件或链接：{len(r.skipped)} 个")
-            print("已读回核对：能用这个口令解开。")
+                print(tr("没有导出的隐藏文件或链接：{n} 个", n=len(r.skipped)))
+            print(tr("已读回核对：能用这个口令解开。"))
         elif args.cmd == "import":
             dest = check_destination(args.dest)
-            r = import_library(args.file, dest, getpass.getpass("口令："))
-            print(f"已导入：{r.people} 人，共 {r.files} 个文件 → {r.root}")
+            r = import_library(args.file, dest, getpass.getpass(tr("口令：")))
+            print(tr("已导入：{people} 人，共 {files} 个文件 → {root}", people=r.people, files=r.files, root=r.root))
         else:
-            names = inspect(args.file, getpass.getpass("口令："))
+            names = inspect(args.file, getpass.getpass(tr("口令：")))
             people = sum(1 for n in names if n.startswith(PEOPLE + "/") and n.endswith(".md"))
-            print(f"口令正确，文件完好：{people} 人，共 {len(names)} 个文件。")
+            print(tr("口令正确，文件完好：{people} 人，共 {files} 个文件。", people=people, files=len(names)))
     except PassphraseTooShort:
-        print("口令太短，至少 12 个字符。", file=sys.stderr)
+        print(tr("口令太短，至少 12 个字符。"), file=sys.stderr)
         return 2
     except WrongPassphraseOrDamaged:
-        print("解不开：口令不对，或者文件被改动过、损坏了。", file=sys.stderr)
+        print(tr("解不开：口令不对，或者文件被改动过、损坏了。"), file=sys.stderr)
         return 1
     except NotAnExport:
-        print("这不是 forest 的加密导出文件。", file=sys.stderr)
+        print(tr("这不是 forest 的加密导出文件。"), file=sys.stderr)
         return 1
     except DestinationNotEmpty:
-        print("目标目录已存在且不是空的。导入只会解到一个新的空目录，不会覆盖已有的库。",
+        print(tr("目标目录已存在且不是空的。导入只会解到一个新的空目录，不会覆盖已有的库。"),
               file=sys.stderr)
         return 1
     except FileExistsError:
-        print("目标文件已存在，没有覆盖。请换一个文件名。", file=sys.stderr)
+        print(tr("目标文件已存在，没有覆盖。请换一个文件名。"), file=sys.stderr)
         return 1
     except KdfUnavailable:
-        print("这台机器上的 cryptography 没有 Argon2id，无法加密或解密。", file=sys.stderr)
+        print(tr("这台机器上的 cryptography 没有 Argon2id，无法加密或解密。"), file=sys.stderr)
         return 1
     except UnsupportedExport:
-        print("这个文件的格式版本或参数不受支持。", file=sys.stderr)
+        print(tr("这个文件的格式版本或参数不受支持。"), file=sys.stderr)
         return 1
     except UnsafeArchive:
-        print("文件里有不该出现的内容，已拒绝导入，没有写任何文件。", file=sys.stderr)
+        print(tr("文件里有不该出现的内容，已拒绝导入，没有写任何文件。"), file=sys.stderr)
         return 1
     except VaultError as err:
-        print(f"失败：{err}", file=sys.stderr)
+        print(tr("失败：{error}", error=err), file=sys.stderr)
         return 1
     return 0
 

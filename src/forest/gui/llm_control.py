@@ -16,12 +16,13 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import bundle, flatpak, safelog
 from .. import settings as settings_mod
+from ..i18n import tr, tr_noop
 from ..llm import client, download
 from ..llm.models import HashMismatch, ModelFile, ModelStore, UnknownModel, sha256_file
 from ..llm.presets import CPU_BACKEND, PRESETS, by_filename
 from ..llm.server import LaunchOptions, LlamaServer, ServerError, State
 
-TEST_PROMPT = "用一句话介绍你自己。"
+TEST_PROMPT = tr_noop("用一句话介绍你自己。")
 
 
 def permille_step(done: int, total: int) -> int:
@@ -68,7 +69,7 @@ class ModelController(QObject):
         self.save_settings = save_settings
         self.extra_ro: tuple[Path, ...] = ()   # tests only
         self.bundle_root: Path = bundle.ROOT    # tests point this at a fake bundle
-        self.status = Status("idle", "未启动")
+        self.status = Status("idle", tr("未启动"))
         self.running_ctx = 0          # context length the running server was started with
         # Set when the GPU could not start and forest went on with the CPU:
         # why, and the GPU attempt's output for 复制日志 (memory only).
@@ -184,13 +185,14 @@ class ModelController(QObject):
             return
         m = self.current_model()
         if not m.present:
-            self._set(Status("failed", "还没有模型文件", hint="先在下面下载一个模型，或者把 .gguf 文件放进模型文件夹。"))
+            self._set(Status("failed", tr("还没有模型文件"), hint=tr("先在下面下载一个模型，或者把 .gguf 文件放进模型文件夹。")))
             return
         if m.expected is None:
-            self._set(Status("failed", "这个模型文件还没有记录哈希", hint="先点它旁边的「信任…」。"))
+            self._set(Status("failed", tr("这个模型文件还没有记录哈希"), hint=tr("先点它旁边的「信任…」。")))
             return
         if self.server.proc is not None and self.server.returncode is not None:
             self.server.clear()
+        self._set(Status("checking", tr("正在检查沙箱…")))
         self.cpu_reason = ""
         self._gpu_log = ""
         self._set(Status("checking", "正在检查沙箱…"))
@@ -210,15 +212,15 @@ class ModelController(QObject):
         safelog.event("sandbox_check_failed", self.server.log)
         reason = result.reason
         if flatpak.inside():
-            self._set(Status("failed", "模型的隔离环境建不起来，模型没有启动",
-                             hint=f"{reason}\nforest 只在隔离环境里运行模型；笔记、提醒和导出照常能用。"))
+            self._set(Status("failed", tr("模型的隔离环境建不起来，模型没有启动"),
+                             hint=tr("{reason}\nforest 只在隔离环境里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
             return
-        self._set(Status("failed", "沙箱建不起来，模型没有启动",
-                         hint=f"{reason}\nforest 只在沙箱里运行模型；笔记、提醒和导出照常能用。"))
+        self._set(Status("failed", tr("沙箱建不起来，模型没有启动"),
+                         hint=tr("{reason}\nforest 只在沙箱里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
 
     def _launch(self, m: ModelFile) -> None:
         self._cancel_verify.clear()
-        self._set(Status("verifying", "正在核对模型文件…", progress=0))
+        self._set(Status("verifying", tr("正在核对模型文件…"), progress=0))
         opts = self._options()
 
         self._pending = (m, opts)
@@ -240,24 +242,25 @@ class ModelController(QObject):
 
     def _on_verify_progress(self, pct: int) -> None:
         if self.status.phase == "verifying" and pct != self.status.progress:
-            self._set(Status("verifying", "正在核对模型文件…", progress=pct))
+            self._set(Status("verifying", tr("正在核对模型文件…"), progress=pct))
 
     def _on_started(self, err: str) -> None:
         if err == "hash":
-            self._set(Status("failed", "模型文件和记录的不一致，没有加载",
-                             hint="文件可能下载不完整或被改过。删掉它重新下载，或者重新信任。"))
+            self._set(Status("failed", tr("模型文件和记录的不一致，没有加载"),
+                             hint=tr("文件可能下载不完整或被改过。删掉它重新下载，或者重新信任。")))
         elif err == "cancel":
-            self._set(Status("idle", "未启动"))
+            self._set(Status("idle", tr("未启动")))
         elif err:
-            self._set(Status("failed", "没能启动", hint=err))
+            self._set(Status("failed", tr("没能启动"), hint=err))
         else:
             m, opts = self._pending
             try:
                 self.server.start(m, opts, verify=False)
             except (ServerError, OSError, ValueError) as e:
-                self._set(Status("failed", "没能启动", hint=str(e) or type(e).__name__))
+                self._set(Status("failed", tr("没能启动"), hint=str(e) or type(e).__name__))
                 return
             self.running_ctx = opts.ctx
+            self._set(Status("loading", tr("正在加载模型…")))
             if self.cpu_reason:
                 self._set(Status("loading", "正在用 CPU 加载模型…", hint=self._cpu_hint()))
             else:
@@ -267,6 +270,10 @@ class ModelController(QObject):
     def _poll(self) -> None:
         s = self.server.poll()
         if s is State.READY and self.status.phase != "ready":
+            self._set(Status("ready", tr("就绪")))
+        elif s is State.EXITED:
+            self._timer.stop()
+            self._set(Status("exited", tr("推理进程已退出"), hint=self.server.exit_hint()))
             if self.cpu_reason:
                 self._set(Status("ready", "就绪（用 CPU）", hint=self._cpu_hint()))
             else:
@@ -288,13 +295,13 @@ class ModelController(QObject):
         self._test_stop.set()
         if self.server.proc is None or self.server.returncode is not None:
             self._timer.stop()
-            self._set(Status("idle", "未启动"))
+            self._set(Status("idle", tr("未启动")))
             return
         self._timer.stop()
-        self._set(Status("stopping", "正在停止…"))
+        self._set(Status("stopping", tr("正在停止…")))
         if wait:
             self.server.stop()
-            self._set(Status("idle", "未启动"))
+            self._set(Status("idle", tr("未启动")))
             return
 
         def work():
@@ -307,7 +314,7 @@ class ModelController(QObject):
         if t.is_alive():
             QTimer.singleShot(100, lambda: self._wait_stopped(t))
         else:
-            self._set(Status("idle", "未启动"))
+            self._set(Status("idle", tr("未启动")))
 
     def restart(self) -> None:
         if self.server.proc is not None and self.server.returncode is not None:
@@ -324,7 +331,7 @@ class ModelController(QObject):
 
         def work():
             try:
-                for piece in client.stream_chat(sock, key, [{"role": "user", "content": TEST_PROMPT}],
+                for piece in client.stream_chat(sock, key, [{"role": "user", "content": tr(TEST_PROMPT)}],
                                                 should_stop=self._test_stop.is_set, max_tokens=80):
                     self.test_piece.emit(piece)
                 self.test_finished.emit("")
@@ -387,7 +394,7 @@ class ModelController(QObject):
             return
         parent = self.parent_widget()
         if self.busy():
-            self.prompter.info(parent, "等一下再删", "模型正在检查、启动或停止，等它停下来再删。")
+            self.prompter.info(parent, tr("等一下再删"), tr("模型正在检查、启动或停止，等它停下来再删。"))
             return
         in_use = self.running() and self.server.model_name == filename
         if not self.prompter.delete_model(parent, m.label, m.name, m.size or 0, in_use):
@@ -398,7 +405,7 @@ class ModelController(QObject):
             self.store.delete(filename)
         except (OSError, UnknownModel) as e:
             reason = str(e) if isinstance(e, UnknownModel) else type(e).__name__
-            self.prompter.info(parent, "没有删掉", f"{m.name}：{reason}")
+            self.prompter.info(parent, tr("没有删掉"), tr("{name}：{reason}", name=m.name, reason=reason))
             self.models_changed.emit()
             return
         safelog.event("model_deleted", self.server.log, model=m.preset.key if m.preset else "custom")
@@ -422,10 +429,10 @@ class ModelController(QObject):
             try:
                 digest = sha256_file(m.path)
             except OSError as e:
-                self.trust_finished.emit(filename, f"读不了这个文件（{type(e).__name__}）")
+                self.trust_finished.emit(filename, tr("读不了这个文件（{error}）", error=type(e).__name__))
                 return
             if official and digest != official.strip().lower():
-                self.trust_finished.emit(filename, "算出来的 SHA-256 和你贴的不一致，没有记录")
+                self.trust_finished.emit(filename, tr("算出来的 SHA-256 和你贴的不一致，没有记录"))
                 return
             self.store.record(m.name, digest)
             safelog.event("model_trusted", self.server.log)

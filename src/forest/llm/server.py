@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import flatpak, safelog
+from ..i18n import tr
 from . import argv as argvmod
 from . import client, flatpak_sandbox, landlock, sandbox
 from .models import ModelFile, ModelStore, identity, open_model
@@ -109,11 +110,11 @@ def runtime_dir() -> Path:
     if flatpak.inside():
         root = flatpak.runtime_root()
         if root is None:
-            raise ServerError("没有 XDG_RUNTIME_DIR，无法建立私有的 socket 目录")
+            raise ServerError(tr("没有 XDG_RUNTIME_DIR，无法建立私有的 socket 目录"))
         return root
     base = os.environ.get("XDG_RUNTIME_DIR", "")
     if not base or not os.path.isabs(base):
-        raise ServerError("没有 XDG_RUNTIME_DIR，无法建立私有的 socket 目录")
+        raise ServerError(tr("没有 XDG_RUNTIME_DIR，无法建立私有的 socket 目录"))
     return Path(base) / "forest"
 
 
@@ -128,7 +129,7 @@ def prepare_socket_dir(root: Path) -> Path:
             pass
         st = os.lstat(d)
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
-            raise ServerError(f"{d} 不是本用户的目录，拒绝使用")
+            raise ServerError(tr("{path} 不是本用户的目录，拒绝使用", path=d))
         if stat.S_IMODE(st.st_mode) != 0o700:
             os.chmod(d, 0o700)
     sock = run / "llama.sock"
@@ -136,7 +137,7 @@ def prepare_socket_dir(root: Path) -> Path:
         if stat.S_ISSOCK(os.lstat(sock).st_mode):
             sock.unlink()
         else:
-            raise ServerError(f"{sock} 不是 socket，拒绝覆盖")
+            raise ServerError(tr("{path} 不是 socket，拒绝覆盖", path=sock))
     except FileNotFoundError:
         pass
     return run
@@ -157,11 +158,11 @@ def bwrap_failure(text: str) -> str:
     own message, never llama-server output or anything from the notes."""
     line = next((l for l in text.splitlines() if l.startswith("bwrap:")), "bwrap:")
     msg = line[len("bwrap:"):].strip()[:200]
-    why = f"沙箱没能建起来（bwrap 说：{msg}）。" if msg else "沙箱没能建起来。"
+    why = tr("沙箱没能建起来（bwrap 说：{msg}）。", msg=msg) if msg else tr("沙箱没能建起来。")
     low = msg.lower()
     if any(w in low for w in ("namespace", "uid map", "operation not permitted", "permission denied")):
-        why += ("这台电脑不让普通用户建沙箱（user namespace 被系统关掉或被 AppArmor 限制）。"
-                "比如 Ubuntu 24.04 起默认这样，要在系统里给 bwrap 放行才行。")
+        why += (tr("这台电脑不让普通用户建沙箱（user namespace 被系统关掉或被 AppArmor 限制）。"
+                "比如 Ubuntu 24.04 起默认这样，要在系统里给 bwrap 放行才行。"))
     return why
 
 
@@ -192,7 +193,7 @@ class LlamaServer:
             return SelfTest(ok, reason, devices, missing=reason.startswith(flatpak_sandbox.MISSING))
         bw = sandbox.bwrap_path()
         if bw is None:
-            return SelfTest(False, "没有找到 bwrap（bubblewrap），建不了沙箱。")
+            return SelfTest(False, tr("没有找到 bwrap（bubblewrap），建不了沙箱。"))
         run = prepare_socket_dir(self.root or runtime_dir())
         try:
             with policy() as sec:
@@ -205,15 +206,19 @@ class LlamaServer:
         except sandbox.SandboxError as e:
             return SelfTest(False, str(e))
         except (OSError, subprocess.TimeoutExpired) as e:
-            return SelfTest(False, f"沙箱没能启动（{type(e).__name__}）")
+            return SelfTest(False, tr("沙箱没能启动（{error}）", error=type(e).__name__))
         text = r.stdout.decode("utf-8", "replace")
         self._keep(["$ llama-server --list-devices", *text.splitlines()])
         if text.startswith("bwrap:") or "\nbwrap:" in text:
             return SelfTest(False, bwrap_failure(text))
         if any(line.startswith(landlock.FAILURE) for line in text.splitlines()):
-            return SelfTest(False, "Landlock 附加隔离失败，没有启动")
+            return SelfTest(False, tr("Landlock 附加隔离失败，没有启动"))
         devices = parse_devices(text)
         if r.returncode != 0:
+            return SelfTest(False, tr("沙箱里的 llama-server 没能列出设备（退出码 {code}）", code=r.returncode), devices)
+        if opts.backend not in devices:
+            return SelfTest(False, tr("沙箱里没找到 {backend}。可能是沙箱挡住了显卡，也可能这台机器本来就没有这个后端。", backend=opts.backend), devices)
+        return SelfTest(True, devices=devices)
             why = last_error(text.splitlines())
             return SelfTest(False, f"沙箱里的 llama-server 没能列出设备（{_code_text(r.returncode)}）"
                                    + (f"。它最后说：{why}" if why else ""), devices)
@@ -264,7 +269,7 @@ class LlamaServer:
         bwrap's --die-with-parent kills the sandbox when the thread that
         started it ends."""
         if self.proc is not None and self.proc.poll() is None:
-            raise ServerError("推理进程已经在运行")
+            raise ServerError(tr("推理进程已经在运行"))
         if verify:
             self.verify(model, progress, cancelled)
         verified, self._verified = self._verified, None
@@ -283,9 +288,9 @@ class LlamaServer:
             if flatpak.inside():
                 spawn = flatpak_sandbox.spawn_path()
                 if spawn is None:
-                    raise ServerError("没有找到 flatpak-spawn，建不起模型的隔离环境，所以没有启动")
+                    raise ServerError(tr("没有找到 flatpak-spawn，建不起模型的隔离环境，所以没有启动"))
                 if not verified or verified[:2] != (model.path, model.expected) or not model.expected:
-                    raise ServerError("模型文件尚未校验")
+                    raise ServerError(tr("模型文件尚未校验"))
                 cfg = flatpak_sandbox.server_config(model.path, run, rfd, opts.ctx, opts.backend,
                                                     opts.kv_q8)
                 inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
@@ -298,10 +303,10 @@ class LlamaServer:
             else:
                 bw = sandbox.bwrap_path()
                 if bw is None:
-                    raise ServerError("没有找到 bwrap（bubblewrap），建不了沙箱，所以没有启动")
+                    raise ServerError(tr("没有找到 bwrap（bubblewrap），建不了沙箱，所以没有启动"))
                 stream = stack.enter_context(open_model(model.path))
                 if verified != (model.path, model.expected, identity(stream)):
-                    raise ServerError("校验后模型文件发生变化，拒绝启动")
+                    raise ServerError(tr("校验后模型文件发生变化，拒绝启动"))
                 sec = stack.enter_context(policy())
                 passed += (sec,)
                 cfg = argvmod.ServerConfig(sandbox.MODEL_IN, opts.ctx, sandbox.SOCKET_IN,
@@ -400,6 +405,24 @@ class LlamaServer:
         if text.startswith("bwrap:") or "\nbwrap:" in text:
             return bwrap_failure(text)
         if any(line.startswith(landlock.FAILURE) for line in text.splitlines()):
+            return tr("Landlock 附加隔离失败，没有启动。")
+        why = flatpak_sandbox.guard_failure(text)
+        if why:
+            return tr("模型的隔离环境不合格，没有启动：{why}", why=why)
+        if any(w.lower() in text.lower() for w in OOM_WORDS):
+            return tr("显存或内存不够。可以把上下文长度调小，或者打开「省显存」再试。")
+        # A signal shows as a negative code, or, through bwrap (which exits
+        # with 128 + the signal of the program it ran), as a code above 128.
+        sig = -code if code is not None and code < 0 else (code - 128 if code and 128 < code < 160 else 0)
+        if sig:
+            try:
+                name = signal.Signals(sig).name
+            except ValueError:
+                name = str(sig)
+            return tr("推理进程崩溃了（信号 {name}）。", name=name)
+        if code:
+            return tr("推理进程退出了（退出码 {code}）。", code=code)
+        return ""
             return "Landlock 附加隔离失败，没有启动。"
         guard = flatpak_sandbox.guard_failure(text)
         if guard:
@@ -450,7 +473,7 @@ class LlamaServer:
     def clear(self) -> None:
         """Forget an exited process (and its in-memory output)."""
         if self.proc is not None and self.proc.poll() is None:
-            raise ServerError("推理进程还在运行")
+            raise ServerError(tr("推理进程还在运行"))
         self.proc = None
         self.key = None
         with self._lock:

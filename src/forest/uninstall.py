@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import bundle, flatpak, paths
+from .i18n import tr, trn
 
 APP = paths.APP
 REPO = Path(__file__).resolve().parents[2]       # src/forest/uninstall.py -> checkout
@@ -62,7 +63,7 @@ def _human(n: int) -> str:
     for unit, k in (("GB", 1000**3), ("MB", 1000**2), ("KB", 1000)):
         if n >= k:
             return f"{n / k:.1f} {unit}"
-    return f"{n} 字节"
+    return trn("{n} 字节", n)
 
 
 def _size(p: Path) -> int:
@@ -101,9 +102,9 @@ def protected(libraries: list[str]) -> list[tuple[Path, str]]:
     for lib in libraries:
         r = _real(lib) if lib else None
         if r is not None:
-            out.append((r, "笔记库"))
+            out.append((r, tr("笔记库")))
     if not running_bundle():
-        out.append((REPO, "forest 程序所在的文件夹"))
+        out.append((REPO, tr("forest 程序所在的文件夹")))
     return out
 
 
@@ -154,22 +155,22 @@ def _contains_notes(path: Path) -> bool:
 def plan(libraries: list[str] = ()) -> list[Item]:
     """Everything forest put here, with sizes.  Nothing is removed."""
     targets: list[tuple[str, Path, str]] = [
-        ("模型和记录", paths.data_dir(), "dir"),
-        ("设置", paths.config_dir(), "dir"),
-        ("日志", paths.state_dir(), "dir"),
+        (tr("模型和记录"), paths.data_dir(), "dir"),
+        (tr("设置"), paths.config_dir(), "dir"),
+        (tr("日志"), paths.state_dir(), "dir"),
     ]
     run = os.environ.get("XDG_RUNTIME_DIR", "")
     in_flatpak = flatpak.inside()
     if in_flatpak:
         root = flatpak.runtime_root()
         if root is not None:
-            targets.append(("运行时", root, "dir"))
-        targets.append(("缓存", flatpak.app_dir() / "cache", "dir"))
+            targets.append((tr("运行时"), root, "dir"))
+        targets.append((tr("缓存"), flatpak.app_dir() / "cache", "dir"))
     else:
         if run and os.path.isabs(run):
-            targets.append(("运行时", Path(run) / APP, "dir"))
-        targets.append(("菜单项", _data_home() / "applications" / f"{APP}.desktop", "file"))
-        targets.append(("图标", _data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{APP}.svg", "file"))
+            targets.append((tr("运行时"), Path(run) / APP, "dir"))
+        targets.append((tr("菜单项"), _data_home() / "applications" / f"{APP}.desktop", "file"))
+        targets.append((tr("图标"), _data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{APP}.svg", "file"))
     private_dirs = {flatpak.app_dir() / "cache", flatpak.app_dir() / ".runtime"} if in_flatpak else set()
 
     keep = protected(list(libraries))
@@ -184,7 +185,7 @@ def plan(libraries: list[str] = ()) -> list[Item]:
         except OSError:
             continue
         if stat.S_ISLNK(st.st_mode):
-            items.append(Item(label, p, "link", 0, "是一个链接，只删链接本身", identity=(st.st_dev, st.st_ino)))
+            items.append(Item(label, p, "link", 0, tr("是一个链接，只删链接本身"), identity=(st.st_dev, st.st_ino)))
             continue
         if want == "dir" and not stat.S_ISDIR(st.st_mode):
             continue
@@ -192,23 +193,23 @@ def plan(libraries: list[str] = ()) -> list[Item]:
             continue
         item = Item(label, p, want, _size(p), identity=(st.st_dev, st.st_ino))
         if want == "file" and not (_ours_desktop(p) if p.suffix == ".desktop" else _ours_icon(p)):
-            item.blocked = "不是 forest 装的，不删"
+            item.blocked = tr("不是 forest 装的，不删")
         real = _real(p)
         if real is None or real == Path("/") or real == home:
-            item.blocked = "位置不对，不删"
+            item.blocked = tr("位置不对，不删")
         else:
             for k, why in keep:
                 if _overlaps(real, k):
-                    item.blocked = f"和{why}重叠，不删"
+                    item.blocked = tr("和{why}重叠，不删", why=why)
                     break
         if want == "dir" and not item.blocked and _contains_notes(p):
-            item.blocked = "可能包含笔记库或未能检查全部内容，不删"
+            item.blocked = tr("可能包含笔记库或未能检查全部内容，不删")
         if want == "dir" and p == paths.data_dir() and not item.blocked:
             models = _size(paths.models_dir())
             if models:
-                item.detail = f"其中模型 {_human(models)}"
-        if want == "dir" and label == "运行时" and not item.blocked:
-            item.detail = "模型的 socket 放在这里"
+                item.detail = tr("其中模型 {models}", models=_human(models))
+        if want == "dir" and label == tr("运行时") and not item.blocked:
+            item.detail = tr("模型的 socket 放在这里")
         items.append(item)
     return items
 
@@ -228,11 +229,11 @@ def remove(items: list[Item]) -> list[tuple[Item, str]]:
             continue
         try:
             if it.identity != (st.st_dev, st.st_ino):
-                failed.append((it, "确认后路径已改变，未删除"))
+                failed.append((it, tr("确认后路径已改变，未删除")))
                 continue
             if it.kind == "dir":
                 if not stat.S_ISDIR(st.st_mode) or _contains_notes(it.path):
-                    failed.append((it, "可能包含笔记库，未删除"))
+                    failed.append((it, tr("可能包含笔记库，未删除")))
                     continue
             if it.kind != "dir":
                 os.unlink(it.path)
@@ -252,16 +253,14 @@ def program_notes() -> list[tuple[str, str]]:
     itself and how to remove it."""
     if flatpak.inside():
         app = flatpak.app_id()
-        return [("程序", f"Flatpak 应用 {app}。退出后在软件中心里卸载，"
-                         f"或在终端运行 flatpak uninstall --delete-data {app}"),
-                ("访问授权", "你给过的笔记库访问授权由 Flatpak 保存，"
-                             f"要清掉的话运行 flatpak permission-reset {app}")]
-    return [("程序", f"{REPO}\n不需要的话，退出后自己删掉这个文件夹"),
-            ("软件包", "用 zypper 装的 PySide6、llama.cpp 等，要卸的话用 zypper 自己卸")]
+        return [(tr("程序"), tr("Flatpak 应用 {app}。退出后在软件中心里卸载，或在终端运行 flatpak uninstall --delete-data {app}", app=app)),
+                (tr("访问授权"), tr("你给过的笔记库访问授权由 Flatpak 保存，要清掉的话运行 flatpak permission-reset {app}", app=app))]
+    return [(tr("程序"), tr("{folder}\n不需要的话，退出后自己删掉这个文件夹", folder=REPO)),
+            (tr("软件包"), tr("用 zypper 装的 PySide6、llama.cpp 等，要卸的话用 zypper 自己卸"))]
 
 
 def done_message() -> str:
     if flatpak.inside():
-        return ("forest 放的东西都删掉了。笔记库没有动。"
-                f"应用本身还在，可以在软件中心里卸载，或运行 flatpak uninstall --delete-data {flatpak.app_id()}。")
-    return f"forest 放的东西都删掉了。笔记库没有动。程序文件夹 {REPO} 还在，不需要的话自己删掉。"
+        return (tr("forest 放的东西都删掉了。笔记库没有动。应用本身还在，可以在软件中心里卸载，或运行 flatpak uninstall --delete-data {app}。",
+                   app=flatpak.app_id()))
+    return tr("forest 放的东西都删掉了。笔记库没有动。程序文件夹 {folder} 还在，不需要的话自己删掉。", folder=REPO)
