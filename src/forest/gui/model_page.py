@@ -41,7 +41,7 @@ class _CtxSpin(QSpinBox):
     def __init__(self):
         super().__init__()
         self.setRange(CTX_STEPS[0], CTX_STEPS[-1])
-        self.setSpecialValueText("按模型默认")
+        self.setSpecialValueText(tr("按模型默认"))
         self.setSuffix(" token")
         le = self.lineEdit()
         le.setReadOnly(True)
@@ -170,9 +170,9 @@ class ModelPage(QWidget):
         hr = QHBoxLayout(self.hint_row)
         hr.setContentsMargins(18, 0, 18, 8)
         hr.addWidget(self.hint, 1)
-        self.btn_log = _button("复制日志", flat=True)
-        self.btn_log.setToolTip("复制 llama-server 最后的输出，方便交给别人看。"
-                                "只在内存里，不写文件；已请求 Klipper 不记录。")
+        self.btn_log = _button(tr("复制日志"), flat=True)
+        self.btn_log.setToolTip(tr("复制 llama-server 最后的输出，方便交给别人看。"
+                                   "只在内存里，不写文件；已请求 Klipper 不记录。"))
         self.btn_log.clicked.connect(self.copy_log)
         hr.addWidget(self.btn_log, 0, Qt.AlignmentFlag.AlignTop)
         self.status_card.lay.addWidget(self.hint_row)
@@ -207,11 +207,6 @@ class ModelPage(QWidget):
         self.backend = _Segmented([BACKEND_LABELS[b] for b in BACKENDS])
         self.backend.setFixedWidth(200)
         self.backend.group.idClicked.connect(self._backend_clicked)
-        self.ctx = QSpinBox()
-        self.ctx.setRange(0, 131072)
-        self.ctx.setSingleStep(1024)
-        self.ctx.setSpecialValueText(tr("按模型默认"))
-        self.ctx.setSuffix(" token")
         self.ctx = _CtxSpin()
         self.ctx.setFixedWidth(160)
         self.ctx.valueChanged.connect(self._ctx_changed)
@@ -320,7 +315,7 @@ class ModelPage(QWidget):
         self.hint_row.setVisible(bool(st.hint))
         self.btn_log.setVisible((st.phase in ("exited", "failed") or bool(self.ctl.cpu_reason))
                                 and self.ctl.has_log())
-        self.btn_log.setText("复制日志")
+        self.btn_log.setText(tr("复制日志"))
         busy = self.ctl.busy()
         running = self.ctl.running()
         self.btn_start.setText(tr("重新启动") if st.phase == "exited" else tr("启动"))
@@ -435,7 +430,7 @@ class ModelPage(QWidget):
         data.setText(self.ctl.log_text())
         data.setData(KLIPPER_HINT, b"secret")
         QGuiApplication.clipboard().setMimeData(data)
-        self.btn_log.setText("已复制")
+        self.btn_log.setText(tr("已复制"))
 
     def _ctx_changed(self, v: int) -> None:
         if v and v < 1024:

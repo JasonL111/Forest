@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..i18n import tr
-from .presets import BACKENDS
 from .presets import BACKENDS, CPU_BACKEND
 
 
