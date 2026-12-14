@@ -1173,14 +1173,21 @@ def test_sandbox_failure_never_starts_the_model(win, app, model_env, stand_in_bw
         assert page.btn_start.isEnabled()
     assert "uid map" not in page.hint.text() and "bwrap" in page.hint.text()
     assert win.prompter.asked == []
-    # the backend not showing up inside the sandbox is a failure too
+    log = (Path(os.environ["XDG_STATE_HOME"]) / "forest" / "forest.log").read_text()
+    assert log.count("sandbox_check_failed") == 2 and "server_start" not in log
+    # a GPU backend that does not show up in the sandbox is not a sandbox
+    # failure: the model runs on the CPU, in the same sandbox, and says why
     stand_in_bwrap("fake")
     ctl.settings.backend = "Vulkan0"          # the fake server only offers ROCm0
     page.btn_start.click()
-    assert wait_for(app, lambda: ctl.status.phase == "failed")
-    assert ctl.server.proc is None and "Vulkan0" in page.hint.text()
+    assert wait_for(app, lambda: ctl.status.phase == "ready")
+    assert page.state.text() == "就绪（用 CPU）" and "Vulkan0" in page.hint.text()
+    assert "CPU" in page.model_label.text() and page.btn_log.isVisibleTo(page)
+    assert ctl.server.proc.args[ctl.server.proc.args.index("--device") + 1] == "none"
+    assert "--dev-bind" not in ctl.server.proc.args       # no GPU nodes for a CPU run
     log = (Path(os.environ["XDG_STATE_HOME"]) / "forest" / "forest.log").read_text()
-    assert log.count("sandbox_check_failed") == 3 and "server_start" not in log
+    assert "gpu_fallback_cpu" in log and "backend=none" in log
+    ctl.stop(wait=True)
     assert win.select("lena-fischer")         # notes still open and save as usual
     win.editor.binding("role").widget.setText("Senior GIS analyst")
     assert win.save_current()
@@ -1196,6 +1203,31 @@ def test_crash_on_load_offers_restart(win, app, model_env):
     assert wait_for(app, lambda: ctl.status.phase == "exited")
     assert page.btn_start.text() == "重新启动" and "省显存" in page.hint.text()
     assert page.pill.text() == "已退出"
+
+
+def test_gpu_crash_while_loading_falls_back_to_cpu(win, app, model_env):
+    ctl, add = model_env
+    add("mine.gguf", b"segv-on-load")
+    ctl.choose("mine.gguf")
+    win.show_model()
+    page = win.model_page
+    page.btn_start.click()
+    assert wait_for(app, lambda: ctl.status.phase == "ready")
+    assert page.state.text() == "就绪（用 CPU）"
+    assert "回答会慢很多" in page.hint.text() and "SIGSEGV" in page.hint.text()
+    assert "在加载模型时" in page.hint.text() and page.btn_log.isVisibleTo(page)
+    args = ctl.server.proc.args
+    assert args[args.index("--device") + 1] == "none" and "/dev/kfd" not in args
+    text = ctl.log_text()
+    gpu, cpu = text.split("—— 显卡没能启动，改用 CPU ——")
+    assert "后端 ROCm0" in gpu and "退出：信号 SIGSEGV" in gpu and "ggml_cuda_init" in gpu
+    assert "后端 CPU" in cpu and "fake llama-server" in cpu
+    ctl.stop(wait=True)
+    # the next start tries the GPU again
+    page.btn_start.click()
+    assert wait_for(app, lambda: ctl.status.phase == "ready")
+    assert ctl.cpu_reason and ctl.server.backend == "none"
+    ctl.stop(wait=True)
 
 
 def test_tampered_model_is_not_loaded(win, app, model_env):
@@ -1335,6 +1367,64 @@ def test_model_options_saved(win, app):
     page.server_path.editingFinished.emit()
     assert page.server_path.text() == ""            # still the default (builtin)
     assert win.settings.server_path == "builtin"
+
+
+def test_context_steps_only_with_buttons(win, app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from forest.gui.model_page import CTX_STEPS
+    win.show_model()
+    page = win.model_page
+    page.ctx.setValue(0)
+    assert page.ctx.text() == "按模型默认"
+    assert page.ctx.lineEdit().isReadOnly()
+    page.ctx.stepUp()
+    assert page.ctx.value() == 2048
+    page.ctx.stepBy(2)
+    assert page.ctx.value() == 8192
+    page.ctx.setFocus()
+    QTest.keyClick(page.ctx, Qt.Key.Key_Up)
+    assert page.ctx.value() == 16384
+    QTest.keyClicks(page.ctx, "5")              # typing does nothing
+    assert page.ctx.value() == 16384
+    page.ctx.stepBy(100)
+    assert page.ctx.value() == CTX_STEPS[-1]
+    page.ctx.stepDown()
+    assert page.ctx.value() == 65536
+    page.ctx.setValue(5000)                     # an older saved value
+    page.ctx.stepDown()
+    assert page.ctx.value() == 4096
+    page.ctx.stepBy(-100)
+    assert page.ctx.value() == 0 and page.ctx.text() == "按模型默认"
+    assert json.loads(win.settings_path.read_text())["ctx"] == 0
+
+
+def test_crash_shows_reason_and_copies_log(win, app):
+    import subprocess
+    from PySide6.QtGui import QGuiApplication
+    from forest.gui.llm_control import Status
+    win.show_model()
+    page = win.model_page
+    ctl = page.ctl
+    srv = ctl.server
+    srv.proc = subprocess.Popen(["sh", "-c", "exit 139"])
+    srv.proc.wait()
+    srv.backend = "ROCm0"
+    srv._keep(["0.00.047.326 I srv    load_model: loading model '/models/model.gguf'",
+               "0.00.061.473 E llama_model_load: error loading model: boom"])
+    ctl._set(Status("exited", "推理进程已退出", hint=srv.exit_hint()))
+    assert "在加载模型时" in page.hint.text() and "error loading model: boom" in page.hint.text()
+    assert page.btn_log.isVisibleTo(page)
+    page.btn_log.click()
+    data = QGuiApplication.clipboard().mimeData()
+    assert bytes(data.data("x-kde-passwordManagerHint")) == b"secret"
+    text = data.text()
+    assert text.startswith("forest ") and "后端 ROCm0" in text and "退出：信号 SIGSEGV" in text
+    assert "error loading model: boom" in text
+    assert page.btn_log.text() == "已复制"
+    srv.clear()
+    ctl._set(Status("idle", "未启动"))
+    assert not page.btn_log.isVisibleTo(page)
 
 
 # ------------------------------------------------------------------ stage 5

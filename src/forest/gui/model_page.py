@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QMimeData, Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
     QPushButton, QRadioButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
@@ -25,7 +26,47 @@ from .widgets import Switch
 
 PHASE_TONE = {"idle": "neutral", "checking": "soon", "verifying": "soon", "loading": "soon",
               "ready": "ready", "stopping": "soon", "exited": "overdue", "failed": "overdue"}
-BACKEND_LABELS = {"ROCm0": "ROCm", "Vulkan0": "Vulkan"}
+BACKEND_LABELS = {"ROCm0": "ROCm", "Vulkan0": "Vulkan", "none": "CPU"}
+KLIPPER_HINT = "x-kde-passwordManagerHint"
+# 上下文 steps (token).  0 = the model's own default.  An 8 GB card fits the
+# 12B model with 8192, the E4B model with 32768.
+CTX_STEPS = (0, 2048, 4096, 8192, 16384, 32768, 65536, 131072)
+
+
+class _CtxSpin(QSpinBox):
+    """上下文: only the arrows (buttons, keys, wheel) change it, in CTX_STEPS;
+    the text can't be typed into or selected."""
+
+    def __init__(self):
+        super().__init__()
+        self.setRange(CTX_STEPS[0], CTX_STEPS[-1])
+        self.setSpecialValueText("按模型默认")
+        self.setSuffix(" token")
+        le = self.lineEdit()
+        le.setReadOnly(True)
+        le.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        le.setCursor(Qt.CursorShape.ArrowCursor)
+        le.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        le.selectionChanged.connect(lambda: le.deselect())
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def stepBy(self, steps: int) -> None:
+        v = self.value()
+        if steps > 0:
+            higher = [s for s in CTX_STEPS if s > v]
+            target = higher[min(steps, len(higher)) - 1] if higher else v
+        else:
+            lower = [s for s in CTX_STEPS if s < v]
+            target = lower[max(len(lower) + steps, 0)] if lower else v
+        self.setValue(target)
+
+    def stepEnabled(self):
+        flags = QSpinBox.StepEnabledFlag.StepNone
+        if self.value() < CTX_STEPS[-1]:
+            flags |= QSpinBox.StepEnabledFlag.StepUpEnabled
+        if self.value() > CTX_STEPS[0]:
+            flags |= QSpinBox.StepEnabledFlag.StepDownEnabled
+        return flags
 
 
 def _button(text: str, primary: bool = False, flat: bool = False) -> QPushButton:
@@ -127,7 +168,12 @@ class ModelPage(QWidget):
         self.hint_row = QWidget()
         hr = QHBoxLayout(self.hint_row)
         hr.setContentsMargins(18, 0, 18, 8)
-        hr.addWidget(self.hint)
+        hr.addWidget(self.hint, 1)
+        self.btn_log = _button("复制日志", flat=True)
+        self.btn_log.setToolTip("复制 llama-server 最后的输出，方便交给别人看。"
+                                "只在内存里，不写文件；已请求 Klipper 不记录。")
+        self.btn_log.clicked.connect(self.copy_log)
+        hr.addWidget(self.btn_log, 0, Qt.AlignmentFlag.AlignTop)
         self.status_card.lay.addWidget(self.hint_row)
 
         # ---- test sentence
@@ -159,11 +205,7 @@ class ModelPage(QWidget):
         self.backend = _Segmented([BACKEND_LABELS[b] for b in BACKENDS])
         self.backend.setFixedWidth(200)
         self.backend.group.idClicked.connect(self._backend_clicked)
-        self.ctx = QSpinBox()
-        self.ctx.setRange(0, 131072)
-        self.ctx.setSingleStep(1024)
-        self.ctx.setSpecialValueText("按模型默认")
-        self.ctx.setSuffix(" token")
+        self.ctx = _CtxSpin()
         self.ctx.setFixedWidth(160)
         self.ctx.valueChanged.connect(self._ctx_changed)
         self.kv = Switch()
@@ -269,6 +311,9 @@ class ModelPage(QWidget):
         self.verify_bar.setValue(max(st.progress, 0))
         self.hint.setText(st.hint)
         self.hint_row.setVisible(bool(st.hint))
+        self.btn_log.setVisible((st.phase in ("exited", "failed") or bool(self.ctl.cpu_reason))
+                                and self.ctl.has_log())
+        self.btn_log.setText("复制日志")
         busy = self.ctl.busy()
         running = self.ctl.running()
         self.btn_start.setText("重新启动" if st.phase == "exited" else "启动")
@@ -378,6 +423,13 @@ class ModelPage(QWidget):
         if err:
             self.test_a.setText(err)
         self.btn_test.setEnabled(self.ctl.status.phase == "ready")
+
+    def copy_log(self) -> None:
+        data = QMimeData()
+        data.setText(self.ctl.log_text())
+        data.setData(KLIPPER_HINT, b"secret")
+        QGuiApplication.clipboard().setMimeData(data)
+        self.btn_log.setText("已复制")
 
     def _ctx_changed(self, v: int) -> None:
         if v and v < 1024:
