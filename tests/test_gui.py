@@ -2271,3 +2271,55 @@ def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
     button("删除: 年度聚会").click()
     assert win.save_current()
     assert not win.reminders.important
+
+
+def test_free_chat_requires_explicit_references_and_forgets_removed_history(win, app, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    page = win.assistant_page
+    assert win.show_assistant()
+    monkeypatch.setattr(page.ctl, "ready", lambda: True)
+    sent = []
+    monkeypatch.setattr(page.ctl, "send",
+                        lambda task, q, notes, people, lang, channel, **kw:
+                        (sent.append(prompts.build_messages(task, q, notes, people, lang, channel, **kw)), "")[1])
+    assert page.current_task() == prompts.CHAT
+    page.question.setPlainText("Is forestry relevant to 王晓? mail@example.com")
+    page.send()
+    assert sent[-1][-1]["content"] == "Is forestry relevant to 王晓? mail@example.com"
+    assert page.retrieval is None
+    page.ctl.piece.emit("First answer")
+    page.ctl.finished.emit("", False)
+    page.question.setPlainText("Follow-up")
+    page.send()
+    assert any(m["content"] == "First answer" for m in sent[-1])
+    page.ctl.finished.emit("", False)
+
+    QTest.keyClick(page.question, Qt.Key.Key_At)
+    assert page.who.stems() == []
+    page.who.completer.activated[str].emit("小王")
+    page.who._add_text("Lena Fischer")
+    page.question.setPlainText("Compare them")
+    page.send()
+    assert set(c.person.stem for c in page.notes_to_send()) == {"wang-xiao", "lena-fischer"}
+    assert "First answer" not in str(sent[-1])
+    assert '文件="wang-xiao.md"' in sent[-1][-1]["content"]
+    assert '文件="lena-fischer.md"' in sent[-1][-1]["content"]
+    page.ctl.piece.emit("Sensitive answer")
+    page.ctl.finished.emit("", False)
+    page.who.remove("wang-xiao")
+    page.question.setPlainText("What about now?")
+    page.send()
+    assert "Sensitive answer" not in str(sent[-1])
+    assert "wang-xiao.md" not in str(sent[-1])
+    assert "lena-fischer.md" in str(sent[-1])
+
+    page.task.buttons[prompts.TASKS.index(prompts.ASK)].click()
+    page.ctl.piece.emit("Stale answer")
+    page.ctl.finished.emit("", False)
+    assert not page._answer and not page.who.stems()
+    page.task.buttons[prompts.TASKS.index(prompts.CHAT)].click()
+    page.question.setPlainText("Another chat")
+    page.send()
+    assert sent[-1][-1]["content"] == "Another chat" and len(sent[-1]) == 2
