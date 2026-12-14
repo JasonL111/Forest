@@ -95,3 +95,38 @@ def test_no_network_code_outside_llm():
             assert word not in text, f"{rel} mentions {word}"
     client = (src / "llm" / "client.py").read_text(encoding="utf-8")
     assert "AF_UNIX" in client and "create_connection" not in client
+
+
+def _task(text, done=False):
+    from forest.vault.body import Task
+    return Task(0, done, text, "- [ ] " + text)
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("寄书（截止 2027-03-01）", ("过期 4 天", "overdue")),
+    ("寄书（截止 2027-03-05）", ("今天截止", "today")),
+    ("寄书（截止 2027-03-06）", ("明天截止", "soon")),
+    ("寄书（截止 2027-03-12）", ("7 天后截止", "soon")),
+    ("寄书（截止 2027-04-01）", ("4月1日截止", "neutral")),
+    ("寄书（截止 2028-01-02）", ("2028-01-02 截止", "neutral")),
+    ("寄书", ("", "")),
+])
+def test_promise_due_wording(text, expected):
+    assert reminders.promise_due(_task(text), TODAY) == expected
+
+
+def test_kept_promise_has_no_due_wording():
+    assert reminders.promise_due(_task("寄书（截止 2027-03-01）", done=True), TODAY) == ("", "")
+
+
+def test_promises_with_a_due_date_come_first(lib_dir):
+    path = lib_dir / "people" / "wang-xiao.md"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "- [ ] 下周发一份影像拼接脚本", "- [ ] 下周发一份影像拼接脚本（截止 2027-03-09）"), encoding="utf-8")
+    path = lib_dir / "people" / "lena-fischer.md"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "- [ ] 把简历按她说的改成一页", "- [ ] 把简历按她说的改成一页（截止 2027-03-06）"), encoding="utf-8")
+    r = reminders.build(Library(lib_dir).scan().people, TODAY)
+    titles = [t.title for _p, t in r.open_tasks]
+    assert titles[:2] == ["把简历按她说的改成一页", "下周发一份影像拼接脚本"]
+    assert len(titles) == 5

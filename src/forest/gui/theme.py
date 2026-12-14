@@ -421,12 +421,17 @@ QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
 #BodyEdit, #Preview {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 14px;
                        color: {t.text}; selection-background-color: {t.accent};
                        selection-color: {t.accent_text}; }}
-#TaskList {{ background: transparent; border: none; color: {t.text}; }}
-#TaskList::item {{ padding: 6px 2px; }}
-#TaskList::item:selected {{ background: transparent; color: {t.text}; }}
-#TaskList::indicator {{ width: 16px; height: 16px; border-radius: 8px; border: 1.5px solid {t.border};
-                        background: {t.card}; }}
-#TaskList::indicator:checked {{ background: {t.accent}; border-color: {t.accent}; }}
+#PromiseText {{ color: {t.text}; font-size: 14px; padding: 1px 0; }}
+#PromiseText[done="true"] {{ color: {t.tertiary}; text-decoration: line-through; }}
+QToolButton#RowMenu {{ background: transparent; border: none; border-radius: 6px; color: {t.secondary};
+                       padding: 0 6px; font-size: 16px; }}
+QToolButton#RowMenu:hover {{ background: {t.field}; color: {t.text}; }}
+QToolButton#RowMenu::menu-indicator {{ image: none; width: 0; }}
+#Card QLineEdit#PromiseInput {{ background: {t.field}; padding: 5px 10px; }}
+#Card QLineEdit#PromiseInput:focus {{ background: {t.card}; padding: 4px 9px; }}
+#Card #PromiseDue QLineEdit {{ background: {t.field}; padding: 5px 10px; }}
+#Card #PromiseDue QLineEdit:focus {{ background: {t.card}; padding: 4px 9px; }}
+#Card #PromiseDue QLineEdit[invalid="true"] {{ padding: 4px 9px; }}
 
 #Banner {{ background: {t.warn_bg}; color: {t.warn_text}; border-radius: 10px; padding: 9px 14px; }}
 #Banner QLabel {{ color: {t.warn_text}; background: transparent; }}

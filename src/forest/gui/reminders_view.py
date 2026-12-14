@@ -185,7 +185,8 @@ class RemindersPage(QWidget):
                 rows.append(_Row(d.person, d.person.name, detail, pill, tone))
             self._section(tr("该联系了"), len(data.due), rows)
         if data.open_tasks:
-            rows = [_Row(p, t.text, p.name) for p, t in data.open_tasks]
+            rows = [_Row(p, t.title or t.text, p.name, *rem.promise_due(t, today, due_days))
+                    for p, t in data.open_tasks]
             self._section(tr("答应过的事"), len(data.open_tasks), rows)
         if data.stale:
             rows = [_Row(s.person, s.person.name, tr("上次联系 {date}", date=s.last.isoformat()),

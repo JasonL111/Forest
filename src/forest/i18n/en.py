@@ -245,8 +245,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "资料": "Profile",
     "修改资料": "Edit profile",
     "头像": "Photo",
-    "还没有。在笔记的「答应过的事」一节写一行 - [ ]，就会出现在这里。":
-        "None yet. Write a line - [ ] in the “答应过的事” section of the note and it shows up here.",
     "删除…": "Delete…",
     "移入回收站，可恢复": "Moves it to the trash; it can be restored",
     "预览": "Preview",
@@ -263,8 +261,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "只读": "Read-only",
     "下次联系的写法特殊，没有自动清掉，请在文本编辑器里改。":
         "The next contact uses special syntax and was not cleared automatically; change it in a text editor.",
-    "正文已改动，任务列表已刷新，请再勾一次。":
-        "The note text changed and the list was refreshed; please tick it again.",
     "编辑": "Edit",
     "资料页还没有填写内容。": "Nothing filled in on the profile yet.",
     "这是一个软链接文件": "it is a symbolic link",
@@ -914,4 +910,69 @@ EN: dict[str, str | tuple[str, str]] = {
     "已导入：{people} 人，共 {files} 个文件 → {root}": "Imported: {people} people, {files} files → {root}",
     "口令正确，文件完好：{people} 人，共 {files} 个文件。": "Passphrase correct, file intact: {people} people, {files} files.",
     "口令：": "Passphrase: ",
+
+    # ---- email drafts (助手 › 准备发送)
+    "准备发送": "Prepare email",
+    "用系统的邮件程序打开这封邮件，收件人、主题和正文都填好。forest 不会自己发出去。":
+        "Opens this email in your mail program with the recipient, subject and text filled in. forest never sends it itself.",
+    "正在打开邮件程序…": "Opening your mail program…",
+    "已在邮件程序里打开，检查后在那边发送。": "Opened in your mail program. Check it and send it from there.",
+    "没能打开邮件程序：{how}。可以用「复制」手动粘贴。": "Couldn't open a mail program: {how}. You can use Copy and paste it yourself.",
+    "正文太长，没有放进邮件，已复制到剪贴板，在邮件程序里粘贴。":
+        "The text is too long to hand over, so it was copied to the clipboard: paste it in your mail program.",
+    "在邮件程序里填上收件人。": "Fill in the recipient in your mail program.",
+    "草稿没有主题，在邮件程序里补上。": "The draft has no subject; add one in your mail program.",
+    "草稿里还有 {blanks} 要换掉。": "The draft still has {blanks} to replace.",
+    "{name} 的资料里": "{name}'s profile",
+    "资料里": "The profile",
+    "{who}没有邮箱。可以在这里填，也可以留空，到邮件程序里再填。":
+        "{who} has no email address. Enter one here, or leave it empty and fill it in in your mail program.",
+    "{who}有 {n} 个邮箱，选一个或者改写。": ("{who} has {n} email address. Use it or change it.",
+                                     "{who} has {n} email addresses. Pick one or change it."),
+    "{lead}forest 不会自己发出去，在邮件程序里检查后再发。":
+        "{lead} forest never sends it itself: check it in your mail program and send it from there.",
+    "打开邮件程序": "Open mail program",
+    "可以不填": "Optional",
+    "收件人": "To",
+    "主题": "Subject",
+    "这个地址看起来不对：{address}": "This address doesn't look right: {address}",
+    "没有找到能打开邮件的程序（xdg-open）": "No program found that can open email (xdg-open)",
+
+    # ---- promises panel (答应过的事)
+    "还没有。在下面写下答应对方的事，按回车就记上了。": "None yet. Write down what you promised below and press Enter.",
+    "答应了什么？写好按回车": "Add a promise…",
+    "截止日期（可不填）": "Due (optional)",
+    "答应的事": "Promise",
+    "截止日期": "Due date",
+    "编辑或删除": "Edit or delete",
+    "添加": "Add",
+    "答应了什么？": "What did you promise?",
+    "标记为没做完": "Mark as not done",
+    "标记为做到了": "Mark as done",
+    "截止 {date}": "Due {date}",
+    "还没有。": "None yet.",
+    "笔记已改动，答应过的事已刷新，请再试一次。": "The notes changed, so the promises were reloaded. Please try again.",
+    "今天截止": "Due today",
+    "明天截止": "Due tomorrow",
+    "{n} 天后截止": ("Due in {n} day", "Due in {n} days"),
+    "{month}{day}日截止": "Due {month} {day}",
+    "{date} 截止": "Due {date}",
+    "1月": "Jan", "2月": "Feb", "3月": "Mar", "4月": "Apr", "5月": "May", "6月": "Jun",
+    "7月": "Jul", "8月": "Aug", "9月": "Sep", "10月": "Oct", "11月": "Nov", "12月": "Dec",
+
+    # ---- labels for keys people add by hand
+    "生日": "Birthday",
+    "昵称": "Nickname", "性别": "Gender", "代词": "Pronouns", "年龄": "Age",
+    "出生地": "Birthplace", "城市": "City", "所在地": "Location", "国家": "Country",
+    "地址": "Address", "家庭住址": "Home address", "国籍": "Nationality",
+    "学校": "School", "大学": "University", "学院": "College", "专业": "Major",
+    "学位": "Degree", "教育背景": "Education", "毕业年份": "Graduation year",
+    "班级": "Class", "公司": "Company", "部门": "Department", "职称": "Title",
+    "岗位": "Position", "行业": "Industry", "网站": "Website", "主页": "Homepage",
+    "博客": "Blog", "微博": "Weibo", "电话": "Telephone",
+    "工作电话": "Work phone", "家庭电话": "Home phone", "传真": "Fax",
+    "工作邮箱": "Work email", "私人邮箱": "Personal email", "配偶": "Spouse", "伴侣": "Partner",
+    "子女": "Children", "家人": "Family", "爱好": "Hobbies", "兴趣": "Interests",
+    "饮食": "Diet", "过敏": "Allergies", "宗教": "Religion", "纪念日": "Anniversary",
+    "备注": "Notes", "来源": "Source", "状态": "Status", "关系": "Relationship",
 }
