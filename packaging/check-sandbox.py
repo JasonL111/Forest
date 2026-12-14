@@ -76,6 +76,11 @@ with TemporaryDirectory() as directory:
             doc = Document.parse("---\nname: Example\nbirthday: 2007-03-08\n---\n")
             window.editor.set_person(Person(Path("example.md"), doc))
             assert window.editor.age_label.text() == "19"
+            layout = window.editor.column_lay
+            titles = [w.text() for index in range(layout.count())
+                      if (w := layout.itemAt(index).widget()) is not None
+                      and w.objectName() == "CardTitle"]
+            assert titles[:3] == [i18n.tr("身份"), i18n.tr("基本信息"), i18n.tr("重要日期")]
             assert "7" in window.editor.birthday_status.text()
             window.editor.set_person(None)
             menus = [action.menu() for top in window.menuBar().actions() if top.menu()

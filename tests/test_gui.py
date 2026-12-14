@@ -1870,7 +1870,7 @@ def test_contact_group_and_one_email_is_one_plain_line(win, lib):
     win.select("lena-fischer")
     titles = [w.text() for w in win.editor.column.findChildren(QtWidgets.QLabel)
               if w.objectName() == "CardTitle"]
-    assert titles[:3] == ["身份", "联系方式", "承诺与跟进"]
+    assert titles[:5] == ["身份", "基本信息", "重要日期", "联系方式", "承诺与跟进"]
     email = win.editor.binding("email").widget
     assert isinstance(email, TagEdit)
     email.add("lena@example.de")
