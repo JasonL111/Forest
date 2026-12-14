@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from . import important_dates as dates
 from .i18n import tr, tr_noop, trn
 from .vault.body import Task
 from .vault.person import DATE_FIELDS, BadDate, Person
@@ -33,12 +34,21 @@ class Stale:
 
 
 @dataclass(frozen=True)
+class DateReminder:
+    person: Person
+    date: dt.date
+    title: str
+    days: int
+
+
+@dataclass(frozen=True)
 class Reminders:
     due: list[Due]
     stale: list[Stale]
     never: list[Person]
     open_tasks: list[tuple[Person, Task]]
     bad_dates: list[tuple[Person, str]]
+    important: list[DateReminder] = field(default_factory=list)
 
 
 # Month names for promise due dates ("3月5日截止" / "Due Mar 5").
@@ -81,12 +91,14 @@ def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS
     never: list[Person] = []
     tasks: list[tuple[Person, Task]] = []
     bad: list[tuple[Person, str]] = []
+    important: list[DateReminder] = []
     for p in people:
-        dates = {k: _safe_date(p, k, bad) for k in DATE_FIELDS}
-        nxt = dates["next_contact"]
+        important.extend(_important_for(p, today))
+        contact_dates = {k: _safe_date(p, k, bad) for k in DATE_FIELDS}
+        nxt = contact_dates["next_contact"]
         if nxt is not None and (nxt - today).days <= due_days:
             due.append(Due(p, nxt, p.field("next_reason"), (nxt - today).days))
-        last = dates["last_contact"]
+        last = contact_dates["last_contact"]
         if last is None:
             if ("last_contact", p) not in [(k, q) for q, k in bad]:
                 never.append(p)
@@ -100,4 +112,19 @@ def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS
     never.sort(key=lambda p: p.name.casefold())
     # Promises with a due date first, soonest first; the rest keep their order.
     tasks.sort(key=lambda pt: (pt[1].due is None, pt[1].due or today))
-    return Reminders(due, stale, never, tasks, bad)
+    important.sort(key=lambda d: (d.date, d.person.name.casefold(), d.title.casefold()))
+    return Reminders(due, stale, never, tasks, bad, important)
+
+
+def _important_for(p: Person, today: dt.date) -> list[DateReminder]:
+    entries = [entry for raw in dates.records(p.doc.get(dates.KEY))
+               if (entry := dates.ImportantDate.decode(raw)) is not None]
+    birth = dates.full_date(p.field("birthday"))
+    if birth is not None and birth <= today:
+        entries.insert(0, dates.ImportantDate(tr("生日"), birth, "yearly", dates.BIRTHDAY_LEAD))
+    reminders = []
+    for entry in entries:
+        day = entry.occurrence(today)
+        if day is not None and (days := (day - today).days) <= entry.lead:
+            reminders.append(DateReminder(p, day, entry.title, days))
+    return reminders

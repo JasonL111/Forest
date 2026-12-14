@@ -165,8 +165,8 @@ class RemindersPage(QWidget):
     def show_reminders(self, data: rem.Reminders, today: dt.date, due_days: int, stale_days: int) -> None:
         self.data = data
         self._clear()
-        self.subtitle.setText(tr("今天 {today} · 提前 {due_days} 天提醒 · 超过 {stale_days} 天算久未联系", today=today.isoformat(), due_days=due_days, stale_days=stale_days))
-        if not (data.due or data.stale or data.never or data.open_tasks or data.bad_dates):
+        self.subtitle.setText(tr("今天 {today} · 联系提前 {due_days} 天提醒 · 超过 {stale_days} 天算久未联系", today=today.isoformat(), due_days=due_days, stale_days=stale_days))
+        if not (data.due or data.stale or data.never or data.open_tasks or data.bad_dates or data.important):
             box = QWidget()
             bv = QVBoxLayout(box)
             bv.setContentsMargins(0, 80, 0, 0)
@@ -184,6 +184,10 @@ class RemindersPage(QWidget):
                 detail = d.reason or tr("约在 {date}", date=d.date.isoformat())
                 rows.append(_Row(d.person, d.person.name, detail, pill, tone))
             self._section(tr("该联系了"), len(data.due), rows)
+        if data.important:
+            rows = [_Row(d.person, d.title, f"{d.person.name} · {d.date.isoformat()}",
+                         *due_text(d.days)) for d in data.important]
+            self._section(tr("重要日期"), len(data.important), rows)
         if data.open_tasks:
             rows = [_Row(p, t.title or t.text, p.name, *rem.promise_due(t, today, due_days))
                     for p, t in data.open_tasks]
