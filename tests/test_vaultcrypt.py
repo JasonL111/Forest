@@ -416,3 +416,16 @@ def test_import_rejects_unrepresentable_timestamp(lib_dir, tmp_path, out_dir, mo
         vc.import_library(archive.path, tmp_path / "restored", PASS)
     assert not (tmp_path / "restored").exists()
     assert not leftovers(tmp_path)
+
+
+def test_email_phone_and_extra_fields_survive_export(lib_dir, tmp_path, out_dir):
+    path = lib_dir / "people" / "chen-yu.md"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "role: 经理\n", "role: 经理\nemail: [chen.yu@example.cn, cy@example.org]\n"
+        "phone: +86 138-0013-8000\nhometown: 漳州\n"), encoding="utf-8")
+    r = export(lib_dir, tmp_path)
+    got = vc.import_library(r.path, tmp_path / "restored", PASS)
+    assert tree(got.root) == exported_files(lib_dir)
+    p = next(p for p in Library(got.root).scan().people if p.stem == "chen-yu")
+    assert p.emails == ["chen.yu@example.cn", "cy@example.org"]
+    assert p.phones == ["+86 138-0013-8000"] and p.field("hometown") == "漳州"

@@ -13,6 +13,36 @@ from .frontmatter import Document
 DATE_FIELDS = ("met", "last_contact", "next_contact")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
+# Contact details.  Each key holds one value (``email: a@b.org``) or several
+# (``email: [a@b.org, c@d.org]``); ``Person.emails`` / ``Person.phones`` read
+# both forms.
+EMAIL, PHONE = "email", "phone"
+CONTACT_FIELDS = (EMAIL, PHONE)
+# Identity fields that search already weighs on their own.
+_IDENTITY_FIELDS = ("name", "aliases", "tags")
+
+_EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+$")
+_PHONE_BAD = re.compile(r"[@\n\r]")
+
+
+def valid_email(text: str) -> bool:
+    """One ``@`` with something on both sides and no spaces.  Deliberately
+    loose: real addresses (``+`` tags, IDN domains, ``user@localhost``) pass;
+    a phone number or a name typed into the wrong box does not."""
+    return bool(_EMAIL_RE.match(text.strip()))
+
+
+def valid_phone(text: str) -> bool:
+    """At least three digits and no ``@``.  Everything else people write
+    around a number is allowed: ``+86 138-0013-8000``, ``(555) 123-4567 x89``,
+    ``０３-１２３４-５６７８``, ``+1 555 0100 转 23``."""
+    text = text.strip()
+    return (not _PHONE_BAD.search(text)
+            and sum(c.isdigit() for c in text) >= 3)
+
+
+VALIDATORS = {EMAIL: valid_email, PHONE: valid_phone}
+
 
 class BadDate(ValueError):
     def __init__(self, key: str):
@@ -63,6 +93,26 @@ class Person:
     @property
     def tags(self) -> list[str]:
         return _as_list(self.doc.get("tags"))
+
+    @property
+    def emails(self) -> list[str]:
+        """Email addresses as written, first one first; ``[]`` when none."""
+        return [s.strip() for s in _as_list(self.doc.get(EMAIL))]
+
+    @property
+    def phones(self) -> list[str]:
+        """Phone numbers as written, first one first; ``[]`` when none."""
+        return [s.strip() for s in _as_list(self.doc.get(PHONE))]
+
+    def profile_text(self) -> str:
+        """Every other frontmatter value (role, org, hometown, email, …) as
+        text, one per line, so search finds what the 资料 page shows."""
+        out: list[str] = []
+        for key in self.doc.keys():
+            if key in _IDENTITY_FIELDS:
+                continue
+            out.extend(_as_list(self.doc.get(key)))
+        return "\n".join(out)
 
     def field(self, key: str) -> str:
         v = self.doc.get(key, "")

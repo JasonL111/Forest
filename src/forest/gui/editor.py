@@ -1,6 +1,8 @@
 """The person page: a profile header, grouped field cards, promises, notes.
 
-The Person's Document is the single source of truth.  ``flush()`` copies only
+The Person's Document is the single source of truth.  The 资料 page edits its
+frontmatter, the 笔记 page its Markdown body; the 笔记 page also shows the
+filled-in 资料 fields above the text, so both pages show the whole file.  ``flush()`` copies only
 the widgets whose value differs from what was loaded into the Document, so a
 field you did not touch is never rewritten.  ``refresh()`` loads the widgets
 again from the Document.
@@ -14,7 +16,7 @@ from typing import Callable
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -22,7 +24,7 @@ from PySide6.QtWidgets import (
 from ..vault import body as bodyops
 from ..vault.frontmatter import _yaml_printable
 from ..vault.library import sha256
-from ..vault.person import Person
+from ..vault.person import CONTACT_FIELDS, VALIDATORS, Person
 from . import theme
 from .people import detail_line
 from .preview import SafeBrowser
@@ -34,12 +36,15 @@ KNOWN_FIELDS: list[tuple[str, str, str]] = [
     ("name", "姓名", TEXT),
     ("aliases", "别名", LIST),
     ("tags", "标签", LIST),
+    ("email", "邮箱", LIST),
+    ("phone", "手机", LIST),
     ("role", "职位", TEXT),
     ("org", "单位", TEXT),
     ("field", "领域", TEXT),
     ("met", "认识日期", DATE),
     ("met_via", "经过", TEXT),
     ("introduced_by", "介绍人", TEXT),
+    ("hometown", "家乡", TEXT),
     ("timezone", "时区", TEXT),
     ("language", "语言", TEXT),
     ("last_contact", "上次联系", DATE),
@@ -50,14 +55,20 @@ _KNOWN = {k for k, _, _ in KNOWN_FIELDS}
 
 GROUPS: list[tuple[str, list[str]]] = [
     ("身份", ["name", "aliases", "tags"]),
+    ("联系方式", ["email", "phone"]),
     ("工作", ["role", "org", "field"]),
     ("相识", ["met", "met_via", "introduced_by"]),
-    ("其他", ["timezone", "language"]),        # unknown keys are appended here
+    ("其他", ["hometown", "timezone", "language"]),   # unknown keys are appended here
 ]
-PROMISES_AFTER = "身份"
+_LABELS = {k: lab for k, lab, _ in KNOWN_FIELDS}
+PROMISES_AFTER = "联系方式"
+PLACEHOLDERS = {"email": "添加邮箱…", "phone": "添加号码…"}
+BAD_HINTS = {"email": "要像 name@example.com", "phone": "至少要有 3 位数字"}
 # last_contact / next_contact / next_reason are kept in the file untouched but
 # not shown as fields: contact is logged with 记一次联系, which sets last_contact.
 HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
+# Shown in the header already, so the 笔记 page's 资料 summary leaves it out.
+SUMMARY_SKIP = {"name"}
 COLUMN_WIDTH = 720
 LABEL_WIDTH = 84
 
@@ -157,6 +168,76 @@ class _Segmented(QFrame):
             lay.addWidget(b)
             self.buttons.append(b)
         self.buttons[0].setChecked(True)
+
+
+class _ProfileSummary(QWidget):
+    """The filled-in 资料 fields, read-only, at the top of the 笔记 page.
+
+    Short values sit two to a row; a long one (an email address, say) gets a
+    row of its own so it is never cut off.  「修改资料」 switches to the 资料
+    page, where the fields are edited."""
+
+    edit_requested = Signal()
+    LONG = 22
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 4)
+        lay.setSpacing(2)
+        head = QHBoxLayout()
+        title = _label("资料", "CardTitle")
+        title.setContentsMargins(18, 0, 0, 0)
+        self.btn_edit = QPushButton("修改资料")
+        self.btn_edit.setProperty("flat", True)
+        self.btn_edit.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_edit.clicked.connect(self.edit_requested)
+        head.addWidget(title)
+        head.addStretch(1)
+        head.addWidget(self.btn_edit)
+        lay.addLayout(head)
+        self.card = QFrame()
+        self.card.setObjectName("Card")
+        self.grid = QGridLayout(self.card)
+        self.grid.setContentsMargins(18, 10, 14, 10)
+        self.grid.setHorizontalSpacing(12)
+        self.grid.setVerticalSpacing(6)
+        lay.addWidget(self.card)
+        self.rows: list[tuple[str, str]] = []
+
+    def set_rows(self, rows: list[tuple[str, str]] | None) -> None:
+        """``None`` hides the summary (no person, or a file without frontmatter)."""
+        while self.grid.count():
+            w = self.grid.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        self.rows = list(rows or [])
+        self.setVisible(rows is not None)
+        if rows is None:
+            return
+        if not rows:
+            self.grid.addWidget(_label("资料页还没有填写内容。", "Hint"), 0, 0, 1, 4)
+            return
+        r = c = 0
+        for label, value in rows:
+            long = len(value) > self.LONG
+            if long and c:
+                r, c = r + 1, 0
+            lab = _label(label, "FieldLabel")
+            lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+            val = _label(value, "SummaryValue")
+            val.setWordWrap(True)
+            val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.grid.addWidget(lab, r, c * 2)
+            self.grid.addWidget(val, r, c * 2 + 1, 1, 3 if long else 1)
+            if long or c:
+                r, c = r + 1, 0
+            else:
+                c = 1
+        for col, stretch in ((0, 0), (1, 1), (2, 0), (3, 1)):
+            self.grid.setColumnStretch(col, stretch)
+        self.grid.setColumnMinimumWidth(0, 0)
 
 
 def _centered(widget: QWidget) -> QWidget:
@@ -315,10 +396,13 @@ class PersonEditor(QWidget):
         self.btn_preview.setProperty("flat", True)
         self.btn_preview.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_preview.toggled.connect(self._toggle_preview)
+        self.summary = _ProfileSummary()
+        self.summary.edit_requested.connect(lambda: self.show_page(0))
         notes_col = QWidget()
         nl = QVBoxLayout(notes_col)
         nl.setContentsMargins(0, 4, 0, 24)
         nl.setSpacing(6)
+        nl.addWidget(self.summary)
         nrow = QHBoxLayout()
         nrow.addWidget(_label("Markdown", "Hint"))
         nrow.addStretch(1)
@@ -369,6 +453,7 @@ class PersonEditor(QWidget):
             else:
                 self.hide_banner()
             self._update_header()
+            self._update_summary()
             self.set_dirty(False)
         finally:
             self._loading = False
@@ -456,7 +541,7 @@ class PersonEditor(QWidget):
             w.setEnabled(False)
             return w
         if kind == LIST:
-            w = TagEdit(placeholder="添加…")
+            w = TagEdit(placeholder=PLACEHOLDERS.get(key, "添加…"))
             w.set_values(_as_list(original))
             w.changed.connect(self._on_edited)
         elif kind == DATE:
@@ -546,7 +631,28 @@ class PersonEditor(QWidget):
     def _on_edited(self, *_a) -> None:
         if not self._loading:
             self._update_header()
+            self._update_summary()
             self.edited.emit()
+
+    def summary_rows(self) -> list[tuple[str, str]] | None:
+        """(label, value) for every filled-in 资料 field, in the 资料 page's
+        order and with unsaved edits; None when there is no frontmatter."""
+        p = self.person
+        if p is None or not p.doc.has_frontmatter:
+            return None
+        rows = []
+        for b in self._bindings:
+            if b.key in SUMMARY_SKIP or isinstance(b.widget, QLabel):
+                continue      # QLabel: a verbatim multi-line value
+            cur = b.current()
+            values = [v.strip() for v in (_as_list(cur) if b.kind == LIST else [cur])]
+            values = [v for v in values if v]
+            if values:
+                rows.append((_LABELS.get(b.key, b.key), "、".join(values)))
+        return rows
+
+    def _update_summary(self) -> None:
+        self.summary.set_rows(self.summary_rows())
 
     def _on_body_changed(self) -> None:
         if not self._loading:
@@ -557,9 +663,26 @@ class PersonEditor(QWidget):
         """Labels of fields that cannot be saved as they are."""
         bad = []
         for b in self._bindings:
-            if b.editable and b.kind == DATE and not b.unchanged() and not valid_date_text(b.current()):
+            if not b.editable or b.unchanged():
+                continue
+            if b.kind == DATE and not valid_date_text(b.current()):
+                bad.append(b.key)
+            elif b.key in VALIDATORS and not all(VALIDATORS[b.key](v) for v in _as_list(b.current())):
                 bad.append(b.key)
         return bad
+
+    def problem_text(self, bad: list[str]) -> str:
+        """One sentence per field that ``validate`` refused, for a dialog."""
+        parts = []
+        for key in bad:
+            label = _LABELS.get(key, key)
+            b = self.binding(key)
+            if key in VALIDATORS and b is not None:
+                wrong = [v for v in _as_list(b.current()) if not VALIDATORS[key](v)]
+                parts.append(f"{label}「{'、'.join(wrong)}」{BAD_HINTS[key]}")
+            else:
+                parts.append(f"{label}要写成 YYYY-MM-DD 或留空")
+        return "；".join(parts) + "。"
 
     def flush(self) -> list[str]:
         """Copy changed widgets into the Document.  Returns fields that were invalid."""
@@ -575,6 +698,10 @@ class PersonEditor(QWidget):
                 value = value.strip()
             if b.original is None and value in ("", []):
                 continue
+            if b.key in CONTACT_FIELDS and len(value) <= 1 and not isinstance(b.original, list):
+                # One address stays a plain ``email: a@b.org`` line, as a
+                # person would write it by hand; two or more become a list.
+                value = value[0] if value else ""
             p.set(b.key, value)
             b.original = p.doc.get(b.key)
         if self._body_touched:

@@ -14,13 +14,15 @@ def all_tags(people: list[Person]) -> list[str]:
 
 
 def matches(person: Person, query: str, tag: str | None = None) -> bool:
-    """Every word of ``query`` must occur in the name, an alias, the file name or the body."""
+    """Every word of ``query`` must occur in the name, an alias, the file
+    name, another 资料 field (org, hometown, email, …) or the body."""
     if tag and tag.casefold() not in {t.casefold() for t in person.tags}:
         return False
     words = query.casefold().split()
     if not words:
         return True
-    hay = "\n".join([person.name, *person.aliases, person.stem, person.body]).casefold()
+    hay = "\n".join([person.name, *person.aliases, person.stem, person.profile_text(),
+                     person.body]).casefold()
     return all(w in hay for w in words)
 
 
