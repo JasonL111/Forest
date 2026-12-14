@@ -454,14 +454,155 @@ def test_toggle_task(win, lib):
     path = lib / "people" / "alex-morgan.md"
     before = path.read_bytes()
     win.select("alex-morgan")
-    lst = win.editor.tasks_list
-    assert lst.count() == 2
-    assert lst.item(0).checkState() == Qt.CheckState.Unchecked
-    lst.item(0).setCheckState(Qt.CheckState.Checked)
+    rows = win.editor.promises.rows
+    assert len(rows) == 2
+    assert not rows[0].check.isChecked() and rows[1].check.isChecked()
+    rows[0].check.click()
     assert win.save_current()
     d = diff_lines(before, path.read_bytes())
     assert d == ["-- [ ] 把样地照片按编号整理好发给他", "+- [x] 把样地照片按编号整理好发给他"]
-    assert win.editor.tasks_list.item(0).checkState() == Qt.CheckState.Checked
+    assert win.editor.promises.rows[0].check.isChecked()
+
+
+def _add_promise(win, text, due=""):
+    entry = win.editor.promises.entry
+    entry.text.setText(text)
+    entry.due.line.setText(due)
+    entry.due._on_edited(due)
+    entry.text.returnPressed.emit()           # Enter in the text box
+
+
+def test_add_promise_from_the_panel(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    _add_promise(win, "  下周把论文清单发给他 ", "2027-03-12")
+    panel = win.editor.promises
+    assert [r.label.text() for r in panel.rows][-1] == "下周把论文清单发给他"
+    assert panel.rows[-1].pill.text() == "7 天后截止"
+    assert panel.entry.text.text() == "" and panel.entry.due.text() == ""
+    # The notes show it at once, before saving.
+    assert "- [ ] 下周把论文清单发给他（截止 2027-03-12）" in win.editor.body_edit.toPlainText()
+    assert win.editor.has_changes() and win.windowTitle().startswith("* ")
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["+- [ ] 下周把论文清单发给他（截止 2027-03-12）"]
+
+
+def test_add_promise_needs_text_and_a_good_date(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    entry = win.editor.promises.entry
+    _add_promise(win, "   ")
+    assert not entry.btn.isEnabled()
+    _add_promise(win, "寄书", "2027-13-01")
+    assert not entry.btn.isEnabled() and entry.text.text() == "寄书"
+    assert len(win.editor.promises.rows) == 2
+    assert not win.editor.has_changes()
+    assert path.read_bytes() == before
+
+
+def test_edit_and_delete_promise(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    panel = win.editor.promises
+    panel.rows[1].act_edit.trigger()
+    edit = panel.edit_entry
+    assert edit.text.text() == "借的教材还回去" and edit.due.text() == ""
+    edit.text.setText("借的两本教材还回去")
+    edit.text.returnPressed.emit()
+    assert panel.edit_entry is None
+    assert [r.label.text() for r in panel.rows] == ["把样地照片按编号整理好发给他", "借的两本教材还回去"]
+    assert panel.rows[1].check.isChecked()                 # still kept
+    panel.rows[0].act_delete.trigger()
+    assert [r.label.text() for r in panel.rows] == ["借的两本教材还回去"]
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "-- [ ] 把样地照片按编号整理好发给他", "-- [x] 借的教材还回去", "+- [x] 借的两本教材还回去"]
+
+
+def test_cancel_promise_edit_changes_nothing(win):
+    win.select("alex-morgan")
+    panel = win.editor.promises
+    panel.start_edit(0)
+    panel.edit_entry.text.setText("别的")
+    panel.edit_entry.btn_cancel.click()
+    assert panel.edit_entry is None and panel.rows[0].isVisibleTo(panel)
+    assert panel.rows[0].label.text() == "把样地照片按编号整理好发给他"
+    assert not win.editor.has_changes()
+
+
+def test_promises_follow_unsaved_notes_and_keep_them(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    ed = win.editor
+    # Typing in the notes shows up in the panel without saving.
+    ed.body_edit.setPlainText(ed.body_edit.toPlainText().replace(
+        "- [x] 借的教材还回去", "- [x] 借的教材还回去\n- [ ] 手写的一条（截止 2027-03-04）"))
+    assert [r.label.text() for r in ed.promises.rows][-1] == "手写的一条"
+    assert ed.promises.rows[-1].pill.text() == "过期 1 天"
+    # An unsaved field and the unsaved notes both survive a change in the panel.
+    ed.binding("role").widget.setText("项目经理")
+    ed.body_edit.setPlainText(ed.body_edit.toPlainText().replace("## 引荐", "## 引荐\n没保存的一行"))
+    ed.promises.rows[0].check.click()
+    _add_promise(win, "从面板加的")
+    text = ed.body_edit.toPlainText()
+    assert "- [x] 把样地照片按编号整理好发给他" in text and "没保存的一行" in text
+    assert ed.binding("role").widget.text() == "项目经理"
+    assert win.save_current()
+    d = diff_lines(before, path.read_bytes())
+    assert "+- [ ] 手写的一条（截止 2027-03-04）" in d and "+- [ ] 从面板加的" in d
+    assert "+没保存的一行" in d and "+role: 项目经理" in d
+
+
+def test_promise_input_is_cleared_for_another_person(win):
+    win.select("alex-morgan")
+    win.editor.promises.entry.text.setText("写了一半")
+    win.prompter.queue("unsaved", "discard")
+    win.select("chen-yu")
+    assert win.editor.promises.entry.text.text() == ""
+    assert [r.label.text() for r in win.editor.promises.rows] == ["寄一份病虫害识别的论文清单", "春节后发问候"]
+
+
+def test_promises_empty_state_points_to_the_input(win, lib):
+    win.prompter.queue("new_person", ("赵六", "zhao-liu"))
+    win.action_new_person()
+    panel = win.editor.promises
+    assert panel.rows == [] and panel.empty.isVisibleTo(panel)
+    assert "- [ ]" not in panel.empty.text() and "回车" in panel.empty.text()
+    assert panel.entry.isVisibleTo(panel)
+    _add_promise(win, "第一件")
+    assert [r.label.text() for r in panel.rows] == ["第一件"] and not panel.empty.isVisibleTo(panel)
+
+
+def test_read_only_person_promises_cannot_change(win):
+    win.select("alex-morgan")
+    win.current.read_only_reason = "unclosed"
+    win.editor.refresh()
+    panel = win.editor.promises
+    assert not panel.entry.isVisibleTo(panel)
+    assert all(not r.check.isEnabled() and not r.menu_button.isVisibleTo(r) for r in panel.rows)
+    panel.start_edit(0)
+    assert panel.edit_entry is None
+    assert not win.editor.add_task("不会加上")
+    assert "不会加上" not in win.editor.body_edit.toPlainText()
+    win.current.read_only_reason = None
+
+
+def test_reminders_show_promise_due_dates(win, lib):
+    win.select("lena-fischer")
+    win.editor.promises.start_edit(0)
+    entry = win.editor.promises.edit_entry
+    entry.due.setText("2027-03-06")
+    entry._update()
+    entry.btn.click()
+    assert win.save_current()
+    assert win.show_reminders()
+    rows = [(r.title.text(), r.pill.text()) for r in win.reminders_page.rows
+            if r.title.text() == "把简历按她说的改成一页"]
+    assert rows == [("把简历按她说的改成一页", "明天截止")]
 
 
 # ------------------------------------------------------------- conflicts
@@ -908,7 +1049,7 @@ def test_no_stray_windows(win, app):
         assert strays() == []
         assert win.show_model()
         assert strays() == []
-    assert not win.editor.tasks_empty.isWindow() and not win.editor.tasks_list.isWindow()
+    assert not win.editor.promises.isWindow()
 
 
 def test_uninstall_from_settings_menu(win, app, lib, tmp_path, monkeypatch):

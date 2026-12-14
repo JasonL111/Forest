@@ -126,3 +126,77 @@ def test_toggle_refuses_when_line_changed():
 def test_tasks_only_in_promises_section():
     body = "## 关心的事\n- [ ] 不算\n## 答应过的事\n- [ ] 算\n"
     assert [t.text for t in b.list_tasks(body)] == ["算"]
+
+
+# ------------------------------------------------------------ promises
+import datetime as dt  # noqa: E402
+
+DUE = dt.date(2027, 3, 20)
+
+
+@pytest.mark.parametrize("text,title,due", [
+    ("寄书（截止 2027-03-20）", "寄书", DUE),
+    ("寄书 (截止: 2027-03-20)", "寄书", DUE),
+    ("寄书 截止：2027-03-20", "寄书", DUE),
+    ("寄书 截止 2027-03-20 ", "寄书", DUE),
+    ("寄书", "寄书", None),
+    ("截止 2027-03-20 前寄书", "截止 2027-03-20 前寄书", None),   # not at the end
+    ("（截止 2027-03-20）", "（截止 2027-03-20）", None),          # nothing left
+    ("寄书（截止 2027-02-30）", "寄书（截止 2027-02-30）", None),  # no such day
+])
+def test_split_due(text, title, due):
+    assert b.split_due(text) == (title, due)
+    t = b.Task(0, False, text, "- [ ] " + text)
+    assert (t.title, t.due) == (title, due)
+
+
+def test_add_task_after_the_last_one():
+    out = b.add_task(BODY, "寄论文清单", DUE)
+    assert out == BODY.replace("* [ ] 星号也算\n", "* [ ] 星号也算\n* [ ] 寄论文清单（截止 2027-03-20）\n")
+    tasks = b.list_tasks(out)
+    assert (tasks[-1].title, tasks[-1].due, tasks[-1].done) == ("寄论文清单", DUE, False)
+
+
+@pytest.mark.parametrize("body,expected", [
+    # The template's empty section: after the blank line under the heading.
+    ("## 答应过的事\n\n## 引荐\n", "## 答应过的事\n\n- [ ] 新的\n\n## 引荐\n"),
+    ("## 答应过的事\n## 引荐\n", "## 答应过的事\n- [ ] 新的\n\n## 引荐\n"),
+    ("## 答应过的事\n", "## 答应过的事\n- [ ] 新的\n"),
+    ("## 答应过的事", "## 答应过的事\n- [ ] 新的"),
+    # Text but no task yet: a list after the text, with a blank line between.
+    ("## 答应过的事\n说明\n\n## 引荐\n", "## 答应过的事\n说明\n\n- [ ] 新的\n\n## 引荐\n"),
+    # No section: one is added at the end.
+    ("## 一句话\n测试\n", "## 一句话\n测试\n\n## 答应过的事\n\n- [ ] 新的\n"),
+    ("", "## 答应过的事\n\n- [ ] 新的\n"),
+    # Indented, starred lists keep their bullet.
+    ("## 答应过的事\n  * [x] 旧的\n", "## 答应过的事\n  * [x] 旧的\n  * [ ] 新的\n"),
+])
+def test_add_task_places(body, expected):
+    assert b.add_task(body, "新的") == expected
+
+
+def test_add_task_keeps_crlf_and_one_line():
+    body = "## 答应过的事\r\n- [ ] 旧的\r\n"
+    assert b.add_task(body, "两行\n合成一行", newline="\r\n") == body + "- [ ] 两行 合成一行\r\n"
+    with pytest.raises(b.BodyError):
+        b.add_task(body, "  \n ")
+
+
+def test_edit_task_keeps_bullet_and_tick():
+    body = "## 答应过的事\n  * [x] 还书 截止 2027-01-01\n- [ ] 别动\n"
+    t = b.list_tasks(body)[0]
+    assert b.edit_task(body, t.line, t.raw, "还两本书", DUE) == \
+        "## 答应过的事\n  * [x] 还两本书（截止 2027-03-20）\n- [ ] 别动\n"
+    assert b.edit_task(body, t.line, t.raw, "还书", None) == "## 答应过的事\n  * [x] 还书\n- [ ] 别动\n"
+    with pytest.raises(b.LineMismatch):
+        b.edit_task(body.replace("还书", "还了"), t.line, t.raw, "x")
+
+
+def test_delete_task_removes_only_that_line():
+    tasks = b.list_tasks(BODY)
+    assert b.delete_task(BODY, tasks[1].line, tasks[1].raw) == BODY.replace("- [x] 还书\n", "")
+    body = "## 答应过的事\n- [ ] 一\n- [ ] 二"
+    two = b.list_tasks(body)[1]
+    assert b.delete_task(body, two.line, two.raw) == "## 答应过的事\n- [ ] 一"
+    with pytest.raises(b.LineMismatch):
+        b.delete_task(BODY, tasks[1].line, "- [ ] 还书")
