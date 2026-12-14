@@ -2308,12 +2308,13 @@ def test_free_chat_requires_explicit_references_and_forgets_removed_history(win,
     assert '文件="lena-fischer.md"' in sent[-1][-1]["content"]
     page.ctl.piece.emit("Sensitive answer")
     page.ctl.finished.emit("", False)
+    page._toggle("lena-fischer", False)
     page.who.remove("wang-xiao")
     page.question.setPlainText("What about now?")
     page.send()
     assert "Sensitive answer" not in str(sent[-1])
     assert "wang-xiao.md" not in str(sent[-1])
-    assert "lena-fischer.md" in str(sent[-1])
+    assert "lena-fischer.md" not in str(sent[-1])
 
     page.task.buttons[prompts.TASKS.index(prompts.ASK)].click()
     page.ctl.piece.emit("Stale answer")

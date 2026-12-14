@@ -79,7 +79,9 @@ with TemporaryDirectory() as directory:
             page.question.setPlainText("A general question")
             page.refresh_notes()
             assert not page.notes_to_send()
-            assert prompts.build_messages(prompts.CHAT, "Hi", [])[-1]["content"] == "Hi"
+            free_chat = prompts.build_messages(prompts.CHAT, "Hi", [])
+            assert free_chat[-1]["content"] == "Hi"
+            assert "<笔记 " in free_chat[0]["content"]
             # Instantiate the profile using packaged code and a synthetic contact.
             window.editor._today = lambda: dt.date(2027, 3, 5)
             doc = Document.parse("---\nname: Example\nbirthday: 2007-03-08\n---\n")

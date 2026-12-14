@@ -477,7 +477,7 @@ class AssistantPage(QWidget):
     def _references_changed(self) -> None:
         if self.current_task() == prompts.CHAT:
             self._forget_turn()
-            self._off.clear()
+            self._off.intersection_update(self.who.stems())
         self._schedule()
 
     def eventFilter(self, watched, event):
