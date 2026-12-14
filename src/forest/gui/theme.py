@@ -372,6 +372,8 @@ QRadioButton::indicator:checked:disabled {{ border-color: {_mix(t.card, t.accent
 #Card QSpinBox:hover {{ background: {t.field}; }}
 #Card QSpinBox:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 4px 7px; }}
 #Verbatim {{ color: {t.tertiary}; font-style: italic; }}
+#RemoveField {{ color: {t.tertiary}; background: transparent; border: none; font-size: 15px; padding: 0 6px; }}
+#RemoveField:hover {{ color: {t.danger}; }}
 
 #Card QLineEdit {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
                    padding: 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}

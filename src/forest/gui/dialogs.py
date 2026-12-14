@@ -243,6 +243,29 @@ class NewPersonDialog(_FormDialog):
         return self.name.text().strip(), self.stem.text().strip()
 
 
+class AddFieldDialog(_FormDialog):
+    """Name and value of a new 资料 field.  ``check(name)`` says what is
+    wrong with a name, or "" when it can be added."""
+
+    def __init__(self, parent, check):
+        from . import labels as L
+        super().__init__(parent, tr(L.ADD_FIELD_TITLE), tr(L.ADD_FIELD_TEXT), tr(L.ADD_FIELD_OK))
+        self._check = check
+        self.name = QLineEdit(self)
+        self.name.setPlaceholderText(tr("微信"))
+        self.value = QLineEdit(self)
+        self.value.setPlaceholderText(tr("未填写"))
+        self.add_row(tr(L.ADD_FIELD_NAME), self.name)
+        self.add_row(tr(L.ADD_FIELD_VALUE), self.value)
+        self.name.setFocus()
+
+    def validate(self) -> str:
+        return self._check(self.name.text())
+
+    def values(self):
+        return self.name.text().strip(), self.value.text().strip()
+
+
 def human_size(n: int) -> str:
     if n >= 1000**3:
         return f"{n / 1000**3:.1f} GB"
@@ -400,6 +423,10 @@ class Prompter:
 
     def new_person(self, parent, exists):
         dlg = NewPersonDialog(parent, exists)
+        return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
+
+    def add_field(self, parent, check):
+        dlg = AddFieldDialog(parent, check)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def choose_library(self, parent, start: str) -> str | None:

@@ -36,7 +36,8 @@ _LINE_RE = re.compile(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+\Z")
 # A key line: starts at column 0 with something that is not a comment,
 # list marker, quote or flow indicator, then a colon followed by space or EOL.
 _KEY_RE = re.compile(r"^(?P<key>[^\s#'\"\[\]{},&*!|>%@`-][^:]*?|-[^\s:][^:]*?)[ \t]*:(?=[ \t]|$)")
-_NEW_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_\-]*$")
+# Letters in any script (so 「爱吃的菜」 can be a key), digits, "_" and "-".
+_NEW_KEY_RE = re.compile(r"^[^\W\d][\w\-]*$")
 # Values starting with these are kept verbatim (anchors, aliases, tags,
 # block scalars, reserved indicators, nested block content).
 _OPAQUE_START = set("&*!|>%@`")
@@ -356,6 +357,15 @@ class Document:
         candidate = FieldLine("field", text + eol, key, value, l.prefix, l.comment)
         _verify(candidate)
         l.raw, l.value = candidate.raw, value
+        return True
+
+    def remove(self, key: str) -> bool:
+        """Remove the first line (or verbatim block) for ``key``.  Returns
+        True if there was one.  Every other line stays byte for byte."""
+        l = self._find(key)
+        if l is None:
+            return False
+        del self.lines[next(i for i, x in enumerate(self.lines) if x is l)]
         return True
 
     def set_body(self, body: str) -> None:

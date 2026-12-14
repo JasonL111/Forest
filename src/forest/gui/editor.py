@@ -17,16 +17,18 @@ from typing import Callable
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+    QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout,
+    QWidget,
 )
 
 from .. import reminders as rem
 from ..i18n import language, tr, tr_noop
 from ..vault import body as bodyops
-from ..vault.frontmatter import _yaml_printable
+from ..vault.frontmatter import FrontmatterError, _yaml_printable
 from ..vault.library import sha256
 from ..vault.person import CONTACT_FIELDS, VALIDATORS, Person
+from . import labels as L
 from . import theme
 from .people import detail_line
 from .preview import SafeBrowser
@@ -35,78 +37,38 @@ from .widgets import DateEdit, TagEdit, valid_date_text
 
 TEXT, LIST, DATE = "text", "list", "date"
 
-KNOWN_FIELDS: list[tuple[str, str, str]] = [
-    ("name", tr_noop("姓名"), TEXT),
-    ("aliases", tr_noop("别名"), LIST),
-    ("tags", tr_noop("标签"), LIST),
-    ("email", tr_noop("邮箱"), LIST),
-    ("phone", tr_noop("手机"), LIST),
-    ("role", tr_noop("职位"), TEXT),
-    ("org", tr_noop("单位"), TEXT),
-    ("field", tr_noop("领域"), TEXT),
-    ("met", tr_noop("认识日期"), DATE),
-    ("met_via", tr_noop("经过"), TEXT),
-    ("introduced_by", tr_noop("介绍人"), TEXT),
-    ("hometown", tr_noop("家乡"), TEXT),
-    ("birthday", tr_noop("生日"), TEXT),    # free text: people write 1998, 05-20 or 1998-05-20
-    ("timezone", tr_noop("时区"), TEXT),
-    ("language", tr_noop("语言"), TEXT),
-    ("last_contact", tr_noop("上次联系"), DATE),
-    ("next_contact", tr_noop("下次联系"), DATE),
-    ("next_reason", tr_noop("理由"), TEXT),
+KINDS: list[tuple[str, str]] = [
+    ("name", TEXT),
+    ("aliases", LIST),
+    ("tags", LIST),
+    ("email", LIST),
+    ("phone", LIST),
+    ("role", TEXT),
+    ("org", TEXT),
+    ("field", TEXT),
+    ("met", DATE),
+    ("met_via", TEXT),
+    ("introduced_by", TEXT),
+    ("hometown", TEXT),
+    ("birthday", TEXT),      # free text: people write 1998, 2007/11 or 1998-05-20
+    ("location", TEXT),      # 常驻地; took the place of timezone
+    ("language", TEXT),
+    ("last_contact", DATE),
+    ("next_contact", DATE),
+    ("next_reason", TEXT),
 ]
+KNOWN_FIELDS: list[tuple[str, str, str]] = [(k, L.FIELD_LABELS[k], kind) for k, kind in KINDS]
 _KNOWN = {k for k, _, _ in KNOWN_FIELDS}
 
-GROUPS: list[tuple[str, list[str]]] = [        # titles are translated where shown
-    (tr_noop("身份"), ["name", "aliases", "tags"]),
-    (tr_noop("联系方式"), ["email", "phone"]),
-    (tr_noop("工作"), ["role", "org", "field"]),
-    (tr_noop("相识"), ["met", "met_via", "introduced_by"]),
-    (tr_noop("其他"), ["hometown", "birthday", "timezone", "language"]),   # unknown keys are appended here
+GROUPS: list[tuple[str, list[str]]] = [
+    (L.GROUP_IDENTITY, ["name", "aliases", "tags"]),
+    (L.GROUP_CONTACT, ["email", "phone"]),
+    (L.GROUP_WORK, ["role", "org", "field"]),
+    (L.GROUP_MET, ["met", "met_via", "introduced_by"]),
+    (L.GROUP_OTHER, ["hometown", "birthday", "location", "language"]),  # other keys follow
 ]
-_LABELS = {k: lab for k, lab, _ in KNOWN_FIELDS}
-OTHER_GROUP = GROUPS[-1][0]
-# Labels for keys people often add by hand.  Only the label changes:
-# the key in the file stays as written, and a key shows only when present.
-# Matching ignores case, and "-", "_" or spaces between words.  No label
-# here repeats a built-in field's, so two rows never read the same.
-EXTRA_LABELS = {
-    "nickname": tr_noop("昵称"), "gender": tr_noop("性别"), "pronouns": tr_noop("代词"), "age": tr_noop("年龄"),
-    "birthplace": tr_noop("出生地"), "city": tr_noop("城市"), "location": tr_noop("所在地"), "country": tr_noop("国家"),
-    "address": tr_noop("地址"), "home_address": tr_noop("家庭住址"), "nationality": tr_noop("国籍"),
-    "school": tr_noop("学校"), "university": tr_noop("大学"), "college": tr_noop("学院"), "major": tr_noop("专业"),
-    "degree": tr_noop("学位"), "education": tr_noop("教育背景"), "graduation": tr_noop("毕业年份"),
-    "class": tr_noop("班级"), "company": tr_noop("公司"), "department": tr_noop("部门"), "title": tr_noop("职称"),
-    "position": tr_noop("岗位"), "industry": tr_noop("行业"), "website": tr_noop("网站"), "homepage": tr_noop("主页"),
-    "blog": tr_noop("博客"), "wechat": tr_noop("微信"), "weixin": tr_noop("微信"), "qq": "QQ",
-    "linkedin": "LinkedIn", "twitter": "Twitter", "github": "GitHub",
-    "weibo": tr_noop("微博"), "telegram": "Telegram", "whatsapp": "WhatsApp",
-    "tel": tr_noop("电话"), "telephone": tr_noop("电话"),
-    "work_phone": tr_noop("工作电话"), "home_phone": tr_noop("家庭电话"), "fax": tr_noop("传真"),
-    "work_email": tr_noop("工作邮箱"),
-    "personal_email": tr_noop("私人邮箱"), "spouse": tr_noop("配偶"), "partner": tr_noop("伴侣"),
-    "children": tr_noop("子女"), "kids": tr_noop("子女"), "family": tr_noop("家人"), "hobbies": tr_noop("爱好"),
-    "interests": tr_noop("兴趣"), "food": tr_noop("饮食"), "diet": tr_noop("饮食"), "allergies": tr_noop("过敏"),
-    "religion": tr_noop("宗教"), "anniversary": tr_noop("纪念日"), "notes": tr_noop("备注"), "note": tr_noop("备注"),
-    "source": tr_noop("来源"), "status": tr_noop("状态"), "relationship": tr_noop("关系"), "relation": tr_noop("关系"),
-}
-
-
-def _norm_key(key: str) -> str:
-    return "_".join(key.casefold().replace("-", " ").replace("_", " ").split())
-
-
-def field_label(key: str) -> str:
-    """The label shown for a frontmatter key, in the interface language; a
-    key forest has no label for is shown as written in the file."""
-    if key in _LABELS:
-        return tr(_LABELS[key])
-    norm = _norm_key(key)
-    label = _LABELS.get(norm) or EXTRA_LABELS.get(norm)
-    return tr(label) if label else key
-PROMISES_AFTER = tr_noop("联系方式")
-PLACEHOLDERS = {"email": tr_noop("添加邮箱…"), "phone": tr_noop("添加号码…")}
-BAD_HINTS = {"email": tr_noop("要像 name@example.com"), "phone": tr_noop("至少要有 3 位数字")}
+field_label = L.field_label
+PROMISES_AFTER = L.GROUP_CONTACT
 # last_contact / next_contact / next_reason are kept in the file untouched but
 # not shown as fields: contact is logged with 记一次联系, which sets last_contact.
 HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
@@ -123,7 +85,7 @@ def label_width() -> int:
     key = (language(), font.key())
     if key not in _label_widths:
         fm = QFontMetrics(font)
-        need = max(fm.horizontalAdvance(field_label(k)) for k in _LABELS) + 2
+        need = max(fm.horizontalAdvance(field_label(k)) for k in L.FIELD_LABELS) + 2
         _label_widths[key] = max(LABEL_WIDTH, need)
     return _label_widths[key]
 
@@ -339,6 +301,7 @@ class PersonEditor(QWidget):
     edited = Signal()                 # any widget edited by the user
     message = Signal(str)             # short notice for the status bar
     avatar_clicked = Signal()         # the header avatar was clicked
+    add_field_requested = Signal()    # 「添加资料」 was clicked
 
     def __init__(self, parent=None, confirm_link: Callable[[str], bool] | None = None,
                  today: Callable[[], dt.date] = dt.date.today):
@@ -517,6 +480,7 @@ class PersonEditor(QWidget):
             self._loading = False
 
     def _clear_form(self) -> None:
+        self.btn_add_field = None
         self.promises.setParent(self._parked)
         self.btn_delete.setParent(self._parked)
         self.btn_delete.hide()
@@ -550,9 +514,9 @@ class PersonEditor(QWidget):
             self._add_section(tr("资料"), note)
         else:
             labels = {k: (lab, kind) for k, lab, kind in KNOWN_FIELDS}
-            extras = [k for k in doc.keys() if k not in _KNOWN]
+            extras = [k for k in doc.keys() if k not in _KNOWN and not self._retired(k)]
             for title, keys in GROUPS:
-                if title == OTHER_GROUP:
+                if title == L.GROUP_OTHER:
                     keys = keys + extras
                 card = _Card()
                 for key in keys:
@@ -568,25 +532,130 @@ class PersonEditor(QWidget):
                     if isinstance(original, str) and not _single_line_ok(original):
                         editable = False
                     widget = self._make_widget(kind, original, editable, present, key)
-                    card.add_row(label, widget)
+                    shown = widget
+                    if key not in _KNOWN and not read_only_person:
+                        shown = self._with_remove(widget, key)
+                    card.add_row(label, shown)
                     self._bindings.append(_Binding(key, kind, widget, original,
                                                    editable and widget.isEnabled()))
+                if title == L.GROUP_OTHER and not read_only_person:
+                    self.btn_add_field = QPushButton(tr(L.ADD_FIELD))
+                    self.btn_add_field.setProperty("flat", True)
+                    self.btn_add_field.setCursor(Qt.CursorShape.PointingHandCursor)
+                    self.btn_add_field.clicked.connect(self.add_field_requested)
+                    row = QWidget()
+                    rl = QHBoxLayout(row)
+                    rl.setContentsMargins(0, 0, 0, 0)
+                    rl.addWidget(self.btn_add_field)
+                    rl.addStretch(1)
+                    card.add_row("", row)
                 self._add_section(tr(title), card)
                 if title == PROMISES_AFTER:
                     self._add_promises()
                     promises_added = True
         if not promises_added:
             self._add_promises()
+        # (btn_add_field is rebuilt with the form; None when there is none.)
         self.column_lay.addStretch(1)
         self.column_lay.addSpacing(20)
         self.column_lay.addWidget(self.btn_delete, 0, Qt.AlignmentFlag.AlignRight)
         self.btn_delete.show()
 
+    def _retired(self, key: str) -> bool:
+        """An empty field from an older template that is no longer built in."""
+        doc = self.person.doc
+        return (key in L.RETIRED_WHEN_EMPTY and doc.is_editable(key)
+                and not _as_list(doc.get(key)))
+
+    def _with_remove(self, widget: QWidget, key: str) -> QWidget:
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(4)
+        h.addWidget(widget, 1)
+        btn = QToolButton()
+        btn.setObjectName("RemoveField")
+        btn.setText("×")
+        btn.setAutoRaise(True)
+        btn.setToolTip(tr(L.REMOVE_FIELD_TIP))
+        btn.setAccessibleName(tr("{tip}：{label}", tip=tr(L.REMOVE_FIELD_TIP), label=field_label(key)))
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setProperty("field_key", key)
+        btn.clicked.connect(lambda _=False, k=key: self.remove_field(k))
+        h.addWidget(btn)
+        return box
+
+    def remove_buttons(self) -> dict[str, QToolButton]:
+        return {b.property("field_key"): b for b in self.column.findChildren(QToolButton)
+                if b.objectName() == "RemoveField"}
+
+    # ------------------------------------------------- adding and removing
+    def check_field_name(self, name: str) -> str:
+        """Why ``name`` can't be added as a field; "" if it can."""
+        p = self.person
+        if not name.strip():
+            return tr(L.ERR_NAME_EMPTY)
+        key = L.key_for_name(name, p.doc.keys() if p else [])
+        if key is None:
+            return tr(L.ERR_NAME_FORM)
+        if key in HIDDEN_KEYS:
+            return tr("「{label}」由「记一次联系」自动填写", label=field_label(key))
+        if p is not None and p.doc.has(key) and not p.doc.is_editable(key):
+            return tr("「{label}」是多行写法，请在文本编辑器里修改", label=field_label(key))
+        return ""
+
+    def add_field(self, name: str, value: str) -> str:
+        """Add a 资料 field named ``name`` (a label or a key).  A field that
+        is already there gets the value instead.  Returns an error or ""."""
+        p = self.person
+        if p is None or p.read_only_reason or not p.doc.has_frontmatter:
+            return tr("这个文件不能添加资料")
+        err = self.check_field_name(name)
+        if err:
+            return err
+        key = L.key_for_name(name, p.doc.keys())
+        value = value.strip()
+        b = self.binding(key)
+        if b is not None:
+            if not b.editable:
+                return tr("「{label}」在界面里只读", label=field_label(key))
+            if value:
+                if b.kind == LIST:
+                    b.widget.add(value)
+                else:
+                    b.widget.setText(value)
+                self._on_edited()
+            self.message.emit(tr(L.MSG_FIELD_EXISTS, label=field_label(key)))
+            (b.widget.input if b.kind == LIST else b.widget).setFocus()
+            return ""
+        self.flush()
+        try:
+            p.set(key, value)
+        except (ValueError, TypeError, FrontmatterError):
+            return tr("内容里有没法写进文件的字符")
+        self.refresh()
+        self.edited.emit()
+        b = self.binding(key)
+        if b is not None:
+            b.widget.setFocus()
+        return ""
+
+    def remove_field(self, key: str) -> None:
+        """Take a custom field out of the file (on the next save)."""
+        p = self.person
+        if p is None or p.read_only_reason or key in _KNOWN:
+            return
+        self.flush()
+        if p.doc.remove(key):
+            p.dirty = True
+            self.refresh()
+            self.edited.emit()
+
     def _add_promises(self) -> None:
         card = _Card()
         card.add_row(None, self.promises)
         self.promises.show()
-        self._add_section(tr("答应过的事"), card)
+        self._add_section(tr(L.PROMISES), card)
 
     def _make_widget(self, kind, original, editable, present, key) -> QWidget:
         if present and not self.person.doc.is_editable(key) and original is None:
@@ -594,7 +663,7 @@ class PersonEditor(QWidget):
             w.setEnabled(False)
             return w
         if kind == LIST:
-            w = TagEdit(placeholder=tr(PLACEHOLDERS.get(key, tr_noop("添加…"))))
+            w = TagEdit(placeholder=tr(L.PLACEHOLDERS.get(key, tr_noop("添加…"))))
             w.set_values(_as_list(original))
             w.changed.connect(self._on_edited)
         elif kind == DATE:
@@ -732,7 +801,7 @@ class PersonEditor(QWidget):
             if key in VALIDATORS and b is not None:
                 wrong = [v for v in _as_list(b.current()) if not VALIDATORS[key](v)]
                 parts.append(tr("{label}「{values}」{hint}", label=label,
-                                values=tr("、").join(wrong), hint=tr(BAD_HINTS[key])))
+                                values=tr("、").join(wrong), hint=tr(L.BAD_HINTS[key])))
             else:
                 parts.append(tr("{label}要写成 YYYY-MM-DD 或留空", label=label))
         return tr("；").join(parts) + tr("。")

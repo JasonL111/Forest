@@ -130,7 +130,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "聊了什么": "What you talked about",
     "日期": "Date",
     "场合": "Occasion",
-    "内容": "Notes",
+    "内容": "Details",
     "日期要写成 YYYY-MM-DD": "Write the date as YYYY-MM-DD",
     "提醒设置": "Reminder settings",
     "只影响「提醒」里怎么列，不改任何文件。": "Only changes what “Reminders” lists; no file is changed.",
@@ -963,7 +963,7 @@ EN: dict[str, str | tuple[str, str]] = {
     # ---- labels for keys people add by hand
     "生日": "Birthday",
     "昵称": "Nickname", "性别": "Gender", "代词": "Pronouns", "年龄": "Age",
-    "出生地": "Birthplace", "城市": "City", "所在地": "Location", "国家": "Country",
+    "出生地": "Birthplace", "城市": "City", "常驻地": "Location", "国家": "Country",
     "地址": "Address", "家庭住址": "Home address", "国籍": "Nationality",
     "学校": "School", "大学": "University", "学院": "College", "专业": "Major",
     "学位": "Degree", "教育背景": "Education", "毕业年份": "Graduation year",
@@ -975,4 +975,22 @@ EN: dict[str, str | tuple[str, str]] = {
     "子女": "Children", "家人": "Family", "爱好": "Hobbies", "兴趣": "Interests",
     "饮食": "Diet", "过敏": "Allergies", "宗教": "Religion", "纪念日": "Anniversary",
     "备注": "Notes", "来源": "Source", "状态": "Status", "关系": "Relationship",
+
+    # ---- 添加资料
+    "＋ 添加资料": "+ Add field",
+    "添加资料": "Add field",
+    "新的一项会加在「其他」最下面。名称可以写中文，比如「微信」或「爱吃的菜」。":
+        "The new field goes at the bottom of “Other”. Name it in any language, e.g. “WeChat” or “Favourite food”.",
+    "名称": "Name",
+    "删除这一项（保存后生效）": "Remove this field (takes effect when you save)",
+    "{tip}：{label}": "{tip}: {label}",
+    "请填写名称": "Please enter a name",
+    "名称只能用文字、数字、- 和 _，并且不能以数字开头": "A name can use letters, digits, - and _, and can't start with a digit",
+    "「{label}」已经有了，已经填进去": "“{label}” is already there; the value went into it",
+    "「{label}」由「记一次联系」自动填写": "“{label}” is filled in by Log contact",
+    "「{label}」是多行写法，请在文本编辑器里修改": "“{label}” spans several lines; change it in a text editor",
+    "这个文件不能添加资料": "Fields can't be added to this file",
+    "「{label}」在界面里只读": "“{label}” is read-only here",
+    "内容里有没法写进文件的字符": "The value has characters that can't be written to the file",
+    "没能添加": "Couldn't add the field",
 }
