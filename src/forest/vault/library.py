@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import avatar
+from . import avatar, body as bodyops
 from .files import read_file
 from .trash import PlainTrash, directory
 from .frontmatter import Document, DecodeError, FrontmatterError
@@ -312,6 +312,7 @@ class Library(PlainTrash):
         if not doc.has_frontmatter:
             raise LibraryError("template has no frontmatter")
         doc.set("name", name)
+        doc.set_body(bodyops.current_section_headings(doc.body))
         data = doc.to_bytes()
         if len(data) > MAX_NOTE_BYTES:
             raise LibraryError("note too large")

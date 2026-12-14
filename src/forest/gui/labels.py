@@ -38,7 +38,7 @@ FIELD_LABELS: dict[str, str] = {
 
 GROUP_IDENTITY, GROUP_CONTACT, GROUP_WORK, GROUP_MET, GROUP_OTHER = (
     tr_noop("身份"), tr_noop("联系方式"), tr_noop("工作"), tr_noop("相识"), tr_noop("其他"))
-PROMISES = tr_noop("答应过的事")
+PROMISES = tr_noop("承诺与跟进")
 
 # Keys people often add by hand.  A key here shows only when a file has it.
 # Matching ignores case, and "-", "_" or spaces between words.  No label here

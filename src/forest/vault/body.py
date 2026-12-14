@@ -14,8 +14,16 @@ from dataclasses import dataclass
 from .frontmatter import line_ending, split_lines, strip_eol
 
 CONTACTS = "往来记录"
-GIFTS = "送礼记录"
-PROMISES = "答应过的事"
+GIFTS = "礼尚往来"
+PROMISES = "承诺与跟进"
+LEGACY_TITLES = {
+    "送礼记录": GIFTS,
+    "答应过的事": PROMISES,
+    "我能帮他的": "我能提供的帮助",
+    "他可能帮得上的": "专长与资源",
+    "关心的事": "近期关注",
+    "一句话": "人物印象",
+}
 
 GIFT_HEADER = ("日期", "送了什么", "场合", "反应")
 
@@ -94,10 +102,24 @@ def sections(lines: list[str]) -> list[Section]:
 
 
 def find_section(lines: list[str], name: str) -> Section | None:
+    target = LEGACY_TITLES.get(name, name)
     for sec in sections(lines):
-        if sec.level == 2 and sec.title == name:
+        if sec.level == 2 and LEGACY_TITLES.get(sec.title, sec.title) == target:
             return sec
     return None
+
+
+def current_section_headings(body: str) -> str:
+    """Modernize known H2 labels for preview or new notes, not existing files."""
+    lines = split_lines(body)
+    for sec in sections(lines):
+        new = LEGACY_TITLES.get(sec.title)
+        if sec.level == 2 and new is not None:
+            index = sec.heading
+            raw = lines[index]
+            start = len(raw) - len(raw[2:].lstrip(" \t"))
+            lines[index] = raw[:start] + new + raw[start + len(sec.title):]
+    return "".join(lines)
 
 
 def _one_line(text: str) -> str:

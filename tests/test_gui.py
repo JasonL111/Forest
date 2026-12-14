@@ -797,7 +797,7 @@ def test_reminders_is_the_home_page(win):
     assert win.nav_reminders.isChecked()
     assert win.nav_reminders.badge.text() == "3"
     assert win.reminders_page.section_titles() == [
-        "该联系了  3", "答应过的事  5", "很久没联系  2", "还没有联系记录  1"]
+        "该联系了  3", "承诺与跟进  5", "很久没联系  2", "还没有联系记录  1"]
     first = win.reminders_page.rows[0]
     assert first.stem == "chen-yu" and first.pill.text() == "过期 4 天"
     assert first.detail.text() == "春节后问候"
@@ -1504,7 +1504,7 @@ def test_library_menu_owns_contact_actions(win):
     assert win.act_new.shortcut().toString() == "Ctrl+N"
     win.select("lena-fischer")
     assert win.editor.btn_contact.isVisible() or not win.isVisible()
-    assert win.editor.btn_contact.text() == "记一次联系" and win.editor.btn_gift.text() == "记一次往来"
+    assert win.editor.btn_contact.text() == "记一次互动" and win.editor.btn_gift.text() == "记一次往来"
 
 
 def test_delete_at_profile_bottom_uses_recoverable_trash(win, lib, app, monkeypatch):
@@ -1870,7 +1870,7 @@ def test_contact_group_and_one_email_is_one_plain_line(win, lib):
     win.select("lena-fischer")
     titles = [w.text() for w in win.editor.column.findChildren(QtWidgets.QLabel)
               if w.objectName() == "CardTitle"]
-    assert titles[:3] == ["身份", "联系方式", "答应过的事"]
+    assert titles[:3] == ["身份", "联系方式", "承诺与跟进"]
     email = win.editor.binding("email").widget
     assert isinstance(email, TagEdit)
     email.add("lena@example.de")
@@ -1915,6 +1915,18 @@ def test_bad_email_or_phone_is_not_saved(win, lib):
     assert path.read_bytes() == before
     assert "邮箱「+86 138 0013 8000」" in win.prompter.info_text
     assert "手机「wx@example.cn」" in win.prompter.info_text
+
+
+def test_legacy_notes_preview_uses_new_wording_without_changing_file(win, lib):
+    assert win.select("wang-xiao")
+    path = lib / "people" / "wang-xiao.md"
+    before = path.read_bytes()
+    editor = win.editor
+    raw = editor.body_edit.toPlainText()
+    assert "## 一句话" in raw
+    editor.btn_preview.setChecked(True)
+    assert "人物印象" in editor.preview.toPlainText()
+    assert editor.body_edit.toPlainText() == raw and path.read_bytes() == before
 
 
 def test_notes_page_does_not_duplicate_profile(win, lib):
@@ -2156,7 +2168,7 @@ def test_add_field_refuses_bad_names(win, lib):
     win.select("lena-fischer")
     ed = win.editor
     assert ed.check_field_name("") and ed.check_field_name("1st") and ed.check_field_name("a:b")
-    assert "记一次联系" in ed.check_field_name("下次联系")
+    assert "记一次互动" in ed.check_field_name("下次联系")
     win.prompter.queue("add_field", ("9号", "x"))
     ed.btn_add_field.click()
     assert "名称只能用" in win.prompter.add_field_error

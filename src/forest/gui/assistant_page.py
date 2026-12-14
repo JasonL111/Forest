@@ -149,7 +149,7 @@ class _NoteRow(QWidget):
         if c.truncated:
             pill = _label(tr("只放了前面几节"), "Pill")
             pill.setProperty("tone", "soon")
-            pill.setToolTip(tr("笔记太长，只放了资料、一句话、关心的事和最近 10 条往来记录"))
+            pill.setToolTip(tr("笔记太长，只放了资料、人物印象、近期关注和最近 10 条往来记录"))
             h.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
         self.size = _label(tr("约 {tokens} token", tokens=c.tokens) if not skipped else tr("放不下"), "ReminderDetail")
         h.addWidget(self.size, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -315,7 +315,7 @@ class AssistantPage(QWidget):
         self.btn_copy.setToolTip(tr("只复制模型写的这段文字。已请求 Klipper 忽略，其他工具可能保留副本。"))
         self.btn_copy.clicked.connect(self.copy_answer)
         self.btn_log = _button(tr("记入往来记录"), flat=True)
-        self.btn_log.setToolTip(tr("打开「记一次联系」，记下你发了这条消息。草稿本身不会写进笔记。"))
+        self.btn_log.setToolTip(tr("打开「记一次互动」，记下你发了这条消息。草稿本身不会写进笔记。"))
         self.btn_log.clicked.connect(self._log_clicked)
         self.btn_mail = _button(tr("准备发送"), primary=True)
         self.btn_mail.setToolTip(tr("用系统的邮件程序打开这封邮件，收件人、主题和正文都填好。"

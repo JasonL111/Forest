@@ -27,7 +27,7 @@ from .tokenize import estimate_tokens, tokens
 
 MANUAL, TAG, MENTION, KEYWORD = "manual", "tag", "mention", "keyword"
 NAME_WEIGHT, TAG_WEIGHT = 5.0, 3.0
-KEEP_SECTIONS = ("一句话", "关心的事")
+KEEP_SECTIONS = ("人物印象", "近期关注")
 KEEP_CONTACT_LINES = 10
 DEFAULT_RESERVE = 1024
 

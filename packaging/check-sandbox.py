@@ -66,6 +66,7 @@ with TemporaryDirectory() as directory:
                 i18n.tr("库"), i18n.tr("设置")]
             assert window.windowTitle() == "Forest"
             assert not hasattr(window.editor, "summary")
+            assert window.editor.btn_contact.text() == i18n.tr("记一次互动")
             assert window.editor.btn_gift.text() == i18n.tr("记一次往来")
             menus = [action.menu() for top in window.menuBar().actions() if top.menu()
                      for action in top.menu().actions() if action.menu()]

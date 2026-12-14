@@ -70,7 +70,7 @@ GROUPS: list[tuple[str, list[str]]] = [
 field_label = L.field_label
 PROMISES_AFTER = L.GROUP_CONTACT
 # last_contact / next_contact / next_reason are kept in the file untouched but
-# not shown as fields: contact is logged with 记一次联系, which sets last_contact.
+# not shown as fields: contact is logged with 记一次互动, which sets last_contact.
 HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
 COLUMN_WIDTH = 720
 LABEL_WIDTH = 84
@@ -261,7 +261,7 @@ class PersonEditor(QWidget):
         names.addWidget(self.hint)
         names.addStretch(1)
 
-        self.btn_contact = QPushButton(tr("记一次联系"))
+        self.btn_contact = QPushButton(tr("记一次互动"))
         self.btn_gift = QPushButton(tr("记一次往来"))
         for b in (self.btn_contact, self.btn_gift):
             b.setProperty("pill", True)
@@ -305,7 +305,7 @@ class PersonEditor(QWidget):
         self.column_lay = QVBoxLayout(self.column)
         self.column_lay.setContentsMargins(0, 8, 0, 28)
         self.column_lay.setSpacing(6)
-        # 答应过的事: tick, add, edit and delete promises.  They are stored as
+        # 承诺与跟进: tick, add, edit and delete promises.  They are stored as
         # task lines in the notes, so every change goes through the notes.
         self.promises = PromisePanel()
         self.promises.toggled.connect(self.toggle_task)
@@ -523,7 +523,7 @@ class PersonEditor(QWidget):
         if key is None:
             return tr(L.ERR_NAME_FORM)
         if key in HIDDEN_KEYS:
-            return tr("「{label}」由「记一次联系」自动填写", label=field_label(key))
+            return tr("「{label}」由「记一次互动」自动填写", label=field_label(key))
         if p is not None and p.doc.has(key) and not p.doc.is_editable(key):
             return tr("「{label}」是多行写法，请在文本编辑器里修改", label=field_label(key))
         return ""
@@ -780,14 +780,14 @@ class PersonEditor(QWidget):
             fresh = p.tasks()
             if (not (0 <= index < len(shown)) or index >= len(fresh)
                     or (fresh[index].done, fresh[index].text) != (shown[index].done, shown[index].text)):
-                self.message.emit(tr("笔记已改动，答应过的事已刷新，请再试一次。"))
+                self.message.emit(tr("笔记已改动，承诺与跟进已刷新，请再试一次。"))
                 self._reload_body()
                 return False
             task = fresh[index]
         try:
             change(task)
         except bodyops.LineMismatch:
-            self.message.emit(tr("笔记已改动，答应过的事已刷新，请再试一次。"))
+            self.message.emit(tr("笔记已改动，承诺与跟进已刷新，请再试一次。"))
             self._reload_body()
             return False
         self._reload_body()
@@ -837,7 +837,8 @@ class PersonEditor(QWidget):
 
     def _render_preview(self) -> None:
         base = self.person.path.parent if self.person else None
-        self.preview.show_markdown(self.body_edit.toPlainText(), base, root=base.parent if base else None)
+        self.preview.show_markdown(bodyops.current_section_headings(self.body_edit.toPlainText()),
+                                   base, root=base.parent if base else None)
 
     # ------------------------------------------------------------- banner
     def show_banner(self, text: str) -> None:

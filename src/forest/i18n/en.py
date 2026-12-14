@@ -60,8 +60,8 @@ EN: dict[str, str | tuple[str, str]] = {
     "只复制模型写的这段文字。已请求 Klipper 忽略，其他工具可能保留副本。":
         "Copies only the model's text. Klipper is asked to ignore it; other tools may keep a copy.",
     "记入往来记录": "Log as contact",
-    "打开「记一次联系」，记下你发了这条消息。草稿本身不会写进笔记。":
-        "Opens “Log contact” to note that you sent this message. The draft itself is not written into the notes.",
+    "打开「记一次互动」，记下你发了这条消息。草稿本身不会写进笔记。":
+        "Opens “Log an interaction” to note that you sent this message. The draft itself is not written into the notes.",
     "回答": "Answer",
     " 放不下的笔记没有发；想换着发，可以关掉上面几篇，或者在「关于谁」里只选要问的人。":
         " Notes that didn't fit were not sent. To send others, turn off some of the notes above, "
@@ -79,8 +79,8 @@ EN: dict[str, str | tuple[str, str]] = {
     "已复制。剪贴板管理器可能保留副本。": "Copied. A clipboard manager may keep a copy.",
     "点击去掉": "Click to remove",
     "只放了前面几节": "Only the first sections",
-    "笔记太长，只放了资料、一句话、关心的事和最近 10 条往来记录":
-        "The note is too long: only the profile, the one-line summary, what they care about "
+    "笔记太长，只放了资料、人物印象、近期关注和最近 10 条往来记录":
+        "The note is too long: only the profile, the profile impression, current interests "
         "and the 10 latest contacts are sent",
     "约 {tokens} token": "about {tokens} tokens",
     "放不下": "doesn't fit",
@@ -122,7 +122,7 @@ EN: dict[str, str | tuple[str, str]] = {
         "About {size}, downloaded from {repo} on Hugging Face into the models folder on this computer. "
         "The SHA-256 is checked afterwards and the file deleted if it doesn't match.",
     "取消": "Cancel",
-    "记一次联系": "Log contact",
+    "记一次互动": "Log an interaction",
     "会写在「往来记录」最上面，并把上次联系改成这一天。":
         "Goes at the top of “往来记录” (contacts) and sets the last contact to this day.",
     "记下": "Log",
@@ -140,7 +140,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "下次联系在几天之内就列出来；上次联系超过几天算久未联系。":
         "A next contact this many days away is listed; a last contact longer ago than this counts as out of touch.",
     "记一次往来": "Log an exchange",
-    "会加到「送礼记录」表格的最后一行。": "Goes in a new last row of the “送礼记录” (gifts) table.",
+    "会加到「礼尚往来」表格的最后一行。": "Goes in a new last row of the “Gift exchanges” table.",
     "送了什么": "Gift",
     "生日、拜访、节日…": "Birthday, visit, holiday…",
     "对方的反应，可以留空": "How they reacted; optional",
@@ -247,7 +247,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "删除…": "Delete…",
     "移入回收站，可恢复": "Moves it to the trash; it can be restored",
     "预览": "Preview",
-    "答应过的事": "Promises",
+    "承诺与跟进": "Commitments and follow-ups",
     "。": ".",
     "点击更换头像": "Click to change the photo",
     "笔记": "Notes",
@@ -321,7 +321,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "匹配姓名、别名、文件名和正文": "Matches names, aliases, file names and note text",
     "联系人": "Contacts",
     "提醒": "Reminders",
-    "该联系的人和答应过的事": "People to get in touch with, and promises",
+    "该联系的人和承诺与跟进": "People to get in touch with, and promises",
     "根据笔记问答、起草消息、想想下次聊什么": "Ask about your notes, draft messages, plan what to talk about next",
     "这个文件在别处被修改了。": "This file was changed elsewhere.",
     "重新加载": "Reload",
@@ -519,7 +519,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "没有到期的联系，也没有没做完的事。": "No contacts due and no open promises.",
     "该联系了": "Time to get in touch",
     "很久没联系": "Out of touch",
-    "点开一个人，用「记一次联系」记下第一次联系。": "Open a person and use “Log contact” to log the first one.",
+    "点开一个人，用「记一次互动」记下第一次联系。": "Open a person and use “Log an interaction” to log the first one.",
     "日期写法不对": "Dates in the wrong format",
     "这些字段在提醒里被跳过了，请在文本编辑器里改正。":
         "These fields are skipped in the reminders; please correct them in a text editor.",
@@ -966,7 +966,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "标记为做到了": "Mark as done",
     "截止 {date}": "Due {date}",
     "还没有。": "None yet.",
-    "笔记已改动，答应过的事已刷新，请再试一次。": "The notes changed, so the promises were reloaded. Please try again.",
+    "笔记已改动，承诺与跟进已刷新，请再试一次。": "The notes changed, so the promises were reloaded. Please try again.",
     "今天截止": "Due today",
     "明天截止": "Due tomorrow",
     "{n} 天后截止": ("Due in {n} day", "Due in {n} days"),
@@ -1002,7 +1002,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "请填写名称": "Please enter a name",
     "名称只能用文字、数字、- 和 _，并且不能以数字开头": "A name can use letters, digits, - and _, and can't start with a digit",
     "「{label}」已经有了，已经填进去": "“{label}” is already there; the value went into it",
-    "「{label}」由「记一次联系」自动填写": "“{label}” is filled in by Log contact",
+    "「{label}」由「记一次互动」自动填写": "“{label}” is filled in by Log an interaction",
     "「{label}」是多行写法，请在文本编辑器里修改": "“{label}” spans several lines; change it in a text editor",
     "这个文件不能添加资料": "Fields can't be added to this file",
     "「{label}」在界面里只读": "“{label}” is read-only here",
