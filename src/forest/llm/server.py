@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import flatpak, safelog
-from ..i18n import tr
+from ..i18n import tr, tr_noop
 from . import argv as argvmod
 from . import client, flatpak_sandbox, landlock, sandbox
 from .models import ModelFile, ModelStore, identity, open_model
@@ -69,10 +69,10 @@ def crash_stage(lines: list[str]) -> str:
     """When it stopped: "" (no output), 启动时, 加载模型时 or 加载完以后."""
     low = [l.lower() for l in lines]
     if any(w in l for l in low for w in LOADED_WORDS):
-        return "加载完以后"
+        return tr_noop("加载完以后")
     if any(w in l for l in low for w in LOADING_WORDS):
-        return "加载模型时"
-    return "启动时" if any(l.strip() for l in lines) else ""
+        return tr_noop("加载模型时")
+    return tr_noop("启动时") if any(l.strip() for l in lines) else ""
 
 
 class State(enum.Enum):
@@ -190,7 +190,7 @@ class LlamaServer:
             run = prepare_socket_dir(self.root or runtime_dir())
             ok, reason, devices = flatpak_sandbox.self_test(opts.server, model.path, run,
                                                             opts.backend, gpu=opts.gpu)
-            return SelfTest(ok, reason, devices, missing=reason.startswith(flatpak_sandbox.MISSING))
+            return SelfTest(ok, reason, devices, missing=reason == flatpak_sandbox.missing_reason(opts.backend))
         bw = sandbox.bwrap_path()
         if bw is None:
             return SelfTest(False, tr("没有找到 bwrap（bubblewrap），建不了沙箱。"))
@@ -215,20 +215,16 @@ class LlamaServer:
             return SelfTest(False, tr("Landlock 附加隔离失败，没有启动"))
         devices = parse_devices(text)
         if r.returncode != 0:
-            return SelfTest(False, tr("沙箱里的 llama-server 没能列出设备（退出码 {code}）", code=r.returncode), devices)
-        if opts.backend not in devices:
-            return SelfTest(False, tr("沙箱里没找到 {backend}。可能是沙箱挡住了显卡，也可能这台机器本来就没有这个后端。", backend=opts.backend), devices)
-        return SelfTest(True, devices=devices)
             why = last_error(text.splitlines())
-            return SelfTest(False, f"沙箱里的 llama-server 没能列出设备（{_code_text(r.returncode)}）"
-                                   + (f"。它最后说：{why}" if why else ""), devices)
+            return SelfTest(False, tr("沙箱里的 llama-server 没能列出设备（{code}）", code=_code_text(r.returncode))
+                                   + (tr("。它最后说：{why}", why=why) if why else ""), devices)
         if opts.backend == CPU_BACKEND or opts.backend in devices:
             return SelfTest(True, devices=devices)
         if opts.backend in self._devices_without_landlock(bw, opts, model, run):
-            return SelfTest(False, f"沙箱里的附加隔离（Landlock）挡住了 {opts.backend}，"
-                                   f"去掉它就能看到。", devices, missing=True)
-        return SelfTest(False, f"沙箱里没找到 {opts.backend}。可能是沙箱挡住了显卡，"
-                               f"也可能这台机器本来就没有这个后端。", devices, missing=True)
+            return SelfTest(False, tr("沙箱里的附加隔离（Landlock）挡住了 {backend}，去掉它就能看到。",
+                                      backend=opts.backend), devices, missing=True)
+        return SelfTest(False, tr("沙箱里没找到 {backend}。可能是沙箱挡住了显卡，也可能这台机器本来就没有这个后端。",
+                                  backend=opts.backend), devices, missing=True)
 
     def _devices_without_landlock(self, bw: str, opts: LaunchOptions, model: ModelFile,
                                   run: Path) -> list[str]:
@@ -385,7 +381,7 @@ class LlamaServer:
         lines = list(header)
         code = self.returncode
         if code is not None:
-            lines.append(f"退出：{_code_text(code)}")
+            lines.append(tr("退出：{code}", code=_code_text(code)))
         lines += ["", *self.tail()]
         return "\n".join(lines).rstrip() + "\n"
 
@@ -406,45 +402,33 @@ class LlamaServer:
             return bwrap_failure(text)
         if any(line.startswith(landlock.FAILURE) for line in text.splitlines()):
             return tr("Landlock 附加隔离失败，没有启动。")
-        why = flatpak_sandbox.guard_failure(text)
-        if why:
-            return tr("模型的隔离环境不合格，没有启动：{why}", why=why)
-        if any(w.lower() in text.lower() for w in OOM_WORDS):
-            return tr("显存或内存不够。可以把上下文长度调小，或者打开「省显存」再试。")
-        # A signal shows as a negative code, or, through bwrap (which exits
-        # with 128 + the signal of the program it ran), as a code above 128.
-        sig = -code if code is not None and code < 0 else (code - 128 if code and 128 < code < 160 else 0)
-        if sig:
-            try:
-                name = signal.Signals(sig).name
-            except ValueError:
-                name = str(sig)
-            return tr("推理进程崩溃了（信号 {name}）。", name=name)
-        if code:
-            return tr("推理进程退出了（退出码 {code}）。", code=code)
-        return ""
-            return "Landlock 附加隔离失败，没有启动。"
         guard = flatpak_sandbox.guard_failure(text)
         if guard:
-            return f"模型的隔离环境不合格，没有启动：{guard}"
+            return tr("模型的隔离环境不合格，没有启动：{why}", why=guard)
         if any(w.lower() in text.lower() for w in OOM_WORDS):
-            return "显存或内存不够。可以把上下文长度调小，或者打开「省显存」再试。"
+            return tr("显存或内存不够。可以把上下文长度调小，或者打开「省显存」再试。")
         lines = self.tail()
         stage = crash_stage(lines)
         why = last_error(lines)
         if code == 121 and not stage:
-            return "沙箱里的启动检查没通过（模型文件核对或附加隔离），没有启动。"
+            return tr("沙箱里的启动检查没通过（模型文件核对或附加隔离），没有启动。")
         name = _signal_name(code)
         if not name and not code:
             return ""
-        head = f"推理进程崩溃了（信号 {name}" if name else f"推理进程退出了（退出码 {code}"
+        plain = (tr("推理进程崩溃了（信号 {name}）", name=name) if name
+                 else tr("推理进程退出了（退出码 {code}）", code=code))
         if not why:
-            return f"{head}），llama-server 没有留下输出。"
-        out = f"{head}{'，在' + stage if stage else ''}）。llama-server 最后说：{why}"
-        if name and self.backend == "ROCm0":
-            out += "\n可以先换成 Vulkan 试试。「复制日志」能把完整输出交给别人看。"
+            return tr("{head}，llama-server 没有留下输出。", head=plain)
+        if stage:
+            head = (tr("推理进程崩溃了（信号 {name}，在{stage}）", name=name, stage=tr(stage)) if name
+                    else tr("推理进程退出了（退出码 {code}，在{stage}）", code=code, stage=tr(stage)))
         else:
-            out += "\n「复制日志」能把完整输出交给别人看。"
+            head = plain
+        out = tr("{head}。llama-server 最后说：{why}", head=head, why=why)
+        if name and self.backend == "ROCm0":
+            out += "\n" + tr("可以先换成 Vulkan 试试。「复制日志」能把完整输出交给别人看。")
+        else:
+            out += "\n" + tr("「复制日志」能把完整输出交给别人看。")
         return out
 
     # ------------------------------------------------------------------- stop
@@ -498,7 +482,7 @@ def _signal_name(code: int | None) -> str:
 
 def _code_text(code: int) -> str:
     name = _signal_name(code)
-    return f"信号 {name}" if name else f"退出码 {code}"
+    return tr("信号 {name}", name=name) if name else tr("退出码 {code}", code=code)
 
 
 def _build_unchecked(cfg: argvmod.ServerConfig) -> list[str]:

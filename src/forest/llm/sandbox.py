@@ -83,7 +83,7 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
     server from elsewhere; the application never passes it.
     """
     if not landlock and inner_args != LIST_DEVICES:
-        raise SandboxError("只有列出设备可以不加 Landlock")
+        raise SandboxError(tr("只有列出设备可以不加 Landlock"))
     server_path = Path(server)
     if not server_path.is_absolute():
         raise SandboxError(tr("llama-server 的路径必须是绝对路径"))

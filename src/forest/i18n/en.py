@@ -779,13 +779,31 @@ EN: dict[str, str | tuple[str, str]] = {
     "模型的隔离环境不合格，没有启动：{why}": "The model's isolated environment failed the check; not started: {why}",
     "显存或内存不够。可以把上下文长度调小，或者打开「省显存」再试。":
         "Not enough VRAM or memory. Lower the context length, or turn on “Save VRAM”, and try again.",
-    "推理进程崩溃了（信号 {name}）。": "The inference process crashed (signal {name}).",
-    "推理进程退出了（退出码 {code}）。": "The inference process exited (exit code {code}).",
+    "推理进程崩溃了（信号 {name}）": "The inference process crashed (signal {name})",
+    "推理进程退出了（退出码 {code}）": "The inference process exited (exit code {code})",
+    "推理进程崩溃了（信号 {name}，在{stage}）": "The inference process crashed (signal {name}, {stage})",
+    "推理进程退出了（退出码 {code}，在{stage}）": "The inference process exited (exit code {code}, {stage})",
+    "启动时": "while starting",
+    "加载模型时": "while loading the model",
+    "加载完以后": "after loading",
+    "{head}，llama-server 没有留下输出。": "{head}. llama-server left no output.",
+    "{head}。llama-server 最后说：{why}": "{head}. llama-server's last words: {why}",
+    "可以先换成 Vulkan 试试。「复制日志」能把完整输出交给别人看。":
+        "You can try Vulkan first. “Copy log” copies the full output to show someone.",
+    "「复制日志」能把完整输出交给别人看。": "“Copy log” copies the full output to show someone.",
+    "沙箱里的启动检查没通过（模型文件核对或附加隔离），没有启动。":
+        "The sandbox's startup check failed (model file check or extra isolation), so it didn't start.",
+    "信号 {name}": "signal {name}",
+    "退出码 {code}": "exit code {code}",
+    "退出：{code}": "Exit: {code}",
     "{path} 不是本用户的目录，拒绝使用": "{path} is not this user's folder; refusing to use it",
     "{path} 不是 socket，拒绝覆盖": "{path} is not a socket; refusing to overwrite it",
     "没有找到 bwrap（bubblewrap），建不了沙箱。": "bwrap (bubblewrap) not found, so no sandbox can be set up.",
     "Landlock 附加隔离失败，没有启动": "The extra Landlock isolation failed; not started",
-    "沙箱里的 llama-server 没能列出设备（退出码 {code}）": "llama-server in the sandbox could not list devices (exit code {code})",
+    "沙箱里的 llama-server 没能列出设备（{code}）": "llama-server in the sandbox could not list devices ({code})",
+    "。它最后说：{why}": ". Its last words: {why}",
+    "沙箱里的附加隔离（Landlock）挡住了 {backend}，去掉它就能看到。":
+        "The sandbox's extra isolation (Landlock) hides {backend}; without it, {backend} shows up.",
     "沙箱里没找到 {backend}。可能是沙箱挡住了显卡，也可能这台机器本来就没有这个后端。":
         "{backend} was not found in the sandbox. The sandbox may be blocking the GPU, or this computer "
         "may not have that backend.",
@@ -993,4 +1011,25 @@ EN: dict[str, str | tuple[str, str]] = {
     "「{label}」在界面里只读": "“{label}” is read-only here",
     "内容里有没法写进文件的字符": "The value has characters that can't be written to the file",
     "没能添加": "Couldn't add the field",
+    # model crash help (PR #36)
+    "显卡没能用上，现在用 CPU 运行，回答会慢很多。原因：{reason}\n「复制日志」里有显卡那次的完整输出。":
+        "The GPU couldn't be used, so the model now runs on the CPU and answers much more slowly. "
+        "Why: {reason}\n“Copy log” has the full output of the GPU attempt.",
+    "Flatpak 隔离环境": "Flatpak sub-sandbox",
+    "bwrap 沙箱": "bwrap sandbox",
+    "llama-server：{program} · 后端 {backend}": "llama-server: {program} · backend {backend}",
+    "模型：{model} · 上下文 {ctx} · 省显存 {kv}": "Model: {model} · context {ctx} · save VRAM {kv}",
+    "状态：{status}": "Status: {status}",
+    "开": "on",
+    "关": "off",
+    "显卡没能启动，改用 CPU…": "The GPU didn't start, switching to the CPU…",
+    "—— 显卡没能启动，改用 CPU ——": "--- The GPU didn't start, switched to the CPU ---",
+    "就绪（用 CPU）": "Ready (on CPU)",
+    "正在用 CPU 加载模型…": "Loading the model on the CPU…",
+    "复制日志": "Copy log",
+    "复制 llama-server 最后的输出，方便交给别人看。只在内存里，不写文件；已请求 Klipper 不记录。":
+        "Copy llama-server's last output to show someone. It stays in memory, no file is written, "
+        "and Klipper is asked not to keep it.",
+    "已复制": "Copied",
+    "只有列出设备可以不加 Landlock": "Only listing devices may run without Landlock",
 }
