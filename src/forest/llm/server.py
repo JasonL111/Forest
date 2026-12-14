@@ -15,6 +15,7 @@ from __future__ import annotations
 import collections
 import enum
 import os
+import re
 import secrets
 import signal
 import stat
@@ -29,12 +30,48 @@ from .. import flatpak, safelog
 from . import argv as argvmod
 from . import client, flatpak_sandbox, landlock, sandbox
 from .models import ModelFile, ModelStore, identity, open_model
+from .presets import CPU_BACKEND
 from .syscalls import policy
 
 TAIL_LINES = 200
 STOP_GRACE = 5.0
 OOM_WORDS = ("out of memory", "failed to allocate", "ErrorOutOfDeviceMemory",
              "hipErrorOutOfMemory", "cudaMalloc failed", "unable to allocate")
+# Lines in llama-server's output that say what went wrong, for the 已退出 hint.
+ERROR_WORDS = ("error", "failed", "failure", "assert", "abort", "exception", "terminate called",
+               "what():", "segmentation", "fault", "devicelost", "invalid device", "no kernel image",
+               "not supported", "unsupported", "unknown model architecture", "cannot", "unable to")
+LOADING_WORDS = ("loading model", "load_model:", "llama_model_load", "load_tensors")
+LOADED_WORDS = ("model loaded", "server is listening", "all slots are idle")
+# llama.cpp prefixes each line with "0.00.047.326 I srv    load_model: ".
+_STAMP = re.compile(r"^\d+\.\d+\.\d+\.\d+ [A-Z] ")
+
+
+def plain_line(line: str, width: int = 160) -> str:
+    """One output line without llama.cpp's time stamp, cut to ``width``."""
+    text = " ".join(_STAMP.sub("", line).split())
+    return text if len(text) <= width else text[:width - 1] + "…"
+
+
+def last_error(lines: list[str]) -> str:
+    """The last line that reads like an error, else the last line at all.
+    Lines from forest's own helpers (Landlock status) are skipped."""
+    useful = [l for l in lines if l.strip() and not l.startswith(landlock.STATUS)]
+    for line in reversed(useful):
+        low = line.lower()
+        if any(w in low for w in ERROR_WORDS):
+            return plain_line(line)
+    return plain_line(useful[-1]) if useful else ""
+
+
+def crash_stage(lines: list[str]) -> str:
+    """When it stopped: "" (no output), 启动时, 加载模型时 or 加载完以后."""
+    low = [l.lower() for l in lines]
+    if any(w in l for l in low for w in LOADED_WORDS):
+        return "加载完以后"
+    if any(w in l for l in low for w in LOADING_WORDS):
+        return "加载模型时"
+    return "启动时" if any(l.strip() for l in lines) else ""
 
 
 class State(enum.Enum):
@@ -65,6 +102,7 @@ class SelfTest:
     ok: bool
     reason: str = ""                  # shown to the user when not ok
     devices: list[str] = field(default_factory=list)
+    missing: bool = False             # only the chosen GPU backend was not there
 
 
 def runtime_dir() -> Path:
@@ -151,7 +189,7 @@ class LlamaServer:
             run = prepare_socket_dir(self.root or runtime_dir())
             ok, reason, devices = flatpak_sandbox.self_test(opts.server, model.path, run,
                                                             opts.backend, gpu=opts.gpu)
-            return SelfTest(ok, reason, devices)
+            return SelfTest(ok, reason, devices, missing=reason.startswith(flatpak_sandbox.MISSING))
         bw = sandbox.bwrap_path()
         if bw is None:
             return SelfTest(False, "没有找到 bwrap（bubblewrap），建不了沙箱。")
@@ -169,17 +207,39 @@ class LlamaServer:
         except (OSError, subprocess.TimeoutExpired) as e:
             return SelfTest(False, f"沙箱没能启动（{type(e).__name__}）")
         text = r.stdout.decode("utf-8", "replace")
+        self._keep(["$ llama-server --list-devices", *text.splitlines()])
         if text.startswith("bwrap:") or "\nbwrap:" in text:
             return SelfTest(False, bwrap_failure(text))
         if any(line.startswith(landlock.FAILURE) for line in text.splitlines()):
             return SelfTest(False, "Landlock 附加隔离失败，没有启动")
         devices = parse_devices(text)
         if r.returncode != 0:
-            return SelfTest(False, f"沙箱里的 llama-server 没能列出设备（退出码 {r.returncode}）", devices)
-        if opts.backend not in devices:
-            return SelfTest(False, f"沙箱里没找到 {opts.backend}。可能是沙箱挡住了显卡，"
-                                   f"也可能这台机器本来就没有这个后端。", devices)
-        return SelfTest(True, devices=devices)
+            why = last_error(text.splitlines())
+            return SelfTest(False, f"沙箱里的 llama-server 没能列出设备（{_code_text(r.returncode)}）"
+                                   + (f"。它最后说：{why}" if why else ""), devices)
+        if opts.backend == CPU_BACKEND or opts.backend in devices:
+            return SelfTest(True, devices=devices)
+        if opts.backend in self._devices_without_landlock(bw, opts, model, run):
+            return SelfTest(False, f"沙箱里的附加隔离（Landlock）挡住了 {opts.backend}，"
+                                   f"去掉它就能看到。", devices, missing=True)
+        return SelfTest(False, f"沙箱里没找到 {opts.backend}。可能是沙箱挡住了显卡，"
+                               f"也可能这台机器本来就没有这个后端。", devices, missing=True)
+
+    def _devices_without_landlock(self, bw: str, opts: LaunchOptions, model: ModelFile,
+                                  run: Path) -> list[str]:
+        """Only to name the cause: list the devices once more without
+        Landlock.  Nothing but --list-devices ever runs that way."""
+        try:
+            with policy() as sec:
+                argv = sandbox.bwrap_argv(bw, opts.server, model.path, run, None, argvmod.LIST_DEVICES,
+                                          gpu=opts.gpu, extra_ro=opts.extra_ro, policy_fd=sec,
+                                          server_root=opts.server_root, landlock=False)
+                r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, env={}, timeout=60, close_fds=True,
+                                   pass_fds=(sec,))
+        except (sandbox.SandboxError, OSError, subprocess.TimeoutExpired):
+            return []
+        return parse_devices(r.stdout.decode("utf-8", "replace"))
 
     # ----------------------------------------------------------------- start
     def verify(self, model: ModelFile, progress=None, cancelled=None) -> None:
@@ -309,6 +369,30 @@ class LlamaServer:
         with self._lock:
             return list(self._tail)
 
+    def _keep(self, lines: list[str]) -> None:
+        with self._lock:
+            self._tail.clear()
+            self._tail.extend(lines[-TAIL_LINES:])
+
+    def log_text(self, header: list[str] = ()) -> str:
+        """The kept output, for 复制日志: what forest knows about the run
+        (``header``), then llama-server's last lines.  Memory only."""
+        lines = list(header)
+        code = self.returncode
+        if code is not None:
+            lines.append(f"退出：{_code_text(code)}")
+        lines += ["", *self.tail()]
+        return "\n".join(lines).rstrip() + "\n"
+
+    def gpu_crashed(self) -> bool:
+        """Did the GPU run crash before the model was ready?  Then forest
+        tries the CPU (a crash while running, OOM or a stop is not that)."""
+        if self.backend in ("", CPU_BACKEND) or self._ready or self._stopping:
+            return False
+        if any(w.lower() in "\n".join(self.tail()).lower() for w in OOM_WORDS):
+            return False
+        return _signal_name(self.returncode) in CRASH_SIGNALS
+
     def exit_hint(self) -> str:
         """One plain sentence about why it stopped, from memory only."""
         code = self.returncode
@@ -317,23 +401,28 @@ class LlamaServer:
             return bwrap_failure(text)
         if any(line.startswith(landlock.FAILURE) for line in text.splitlines()):
             return "Landlock 附加隔离失败，没有启动。"
-        why = flatpak_sandbox.guard_failure(text)
-        if why:
-            return f"模型的隔离环境不合格，没有启动：{why}"
+        guard = flatpak_sandbox.guard_failure(text)
+        if guard:
+            return f"模型的隔离环境不合格，没有启动：{guard}"
         if any(w.lower() in text.lower() for w in OOM_WORDS):
             return "显存或内存不够。可以把上下文长度调小，或者打开「省显存」再试。"
-        # A signal shows as a negative code, or, through bwrap (which exits
-        # with 128 + the signal of the program it ran), as a code above 128.
-        sig = -code if code is not None and code < 0 else (code - 128 if code and 128 < code < 160 else 0)
-        if sig:
-            try:
-                name = signal.Signals(sig).name
-            except ValueError:
-                name = str(sig)
-            return f"推理进程崩溃了（信号 {name}）。"
-        if code:
-            return f"推理进程退出了（退出码 {code}）。"
-        return ""
+        lines = self.tail()
+        stage = crash_stage(lines)
+        why = last_error(lines)
+        if code == 121 and not stage:
+            return "沙箱里的启动检查没通过（模型文件核对或附加隔离），没有启动。"
+        name = _signal_name(code)
+        if not name and not code:
+            return ""
+        head = f"推理进程崩溃了（信号 {name}" if name else f"推理进程退出了（退出码 {code}"
+        if not why:
+            return f"{head}），llama-server 没有留下输出。"
+        out = f"{head}{'，在' + stage if stage else ''}）。llama-server 最后说：{why}"
+        if name and self.backend == "ROCm0":
+            out += "\n可以先换成 Vulkan 试试。「复制日志」能把完整输出交给别人看。"
+        else:
+            out += "\n「复制日志」能把完整输出交给别人看。"
+        return out
 
     # ------------------------------------------------------------------- stop
     def stop(self) -> None:
@@ -366,6 +455,27 @@ class LlamaServer:
         self.key = None
         with self._lock:
             self._tail.clear()
+
+
+# Signals of a driver crashing, not of someone stopping the process.
+CRASH_SIGNALS = {"SIGSEGV", "SIGABRT", "SIGBUS", "SIGILL", "SIGFPE", "SIGTRAP"}
+
+
+def _signal_name(code: int | None) -> str:
+    """A signal shows as a negative code, or, through bwrap (which exits
+    with 128 + the signal of the program it ran), as a code above 128."""
+    sig = -code if code is not None and code < 0 else (code - 128 if code and 128 < code < 160 else 0)
+    if not sig:
+        return ""
+    try:
+        return signal.Signals(sig).name
+    except ValueError:
+        return str(sig)
+
+
+def _code_text(code: int) -> str:
+    name = _signal_name(code)
+    return f"信号 {name}" if name else f"退出码 {code}"
 
 
 def _build_unchecked(cfg: argvmod.ServerConfig) -> list[str]:

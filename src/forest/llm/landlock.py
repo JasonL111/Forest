@@ -19,9 +19,11 @@ FAILURE = "forest-landlock-error:"
 CREATE, ADD, RESTRICT = 444, 445, 446
 UNAVAILABLE = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EPERM, errno.EACCES}
 EXECUTE, WRITE, READ, LIST = (1 << i for i in range(4))
-REMOVE_FILE, MAKE_SOCK = 1 << 5, 1 << 9
+REMOVE_DIR, REMOVE_FILE, MAKE_DIR, MAKE_REG, MAKE_SOCK = 1 << 4, 1 << 5, 1 << 7, 1 << 8, 1 << 9
 REFER, TRUNCATE = 1 << 13, 1 << 14
 READ_TREE = READ | LIST
+# Scratch space: read, write, make and remove files and folders; never run them.
+SCRATCH = READ | WRITE | LIST | REMOVE_DIR | REMOVE_FILE | MAKE_DIR | MAKE_REG | TRUNCATE
 
 
 class PathRule(C.Structure):
@@ -101,16 +103,21 @@ def install(model: str, socket_dir: str, *,
         # uses a pipe here; the kernel cannot create a path rule for pipefs.
         if stat.S_ISREG(os.stat(key).st_mode):
             rules.append((key, READ))
-    # Read native loader/GPU data and kernel information used by llama.cpp.
-    # Do not grant an entire /etc, home, /run, /dev, or /proc.
-    optional = ("/etc/ld.so.cache", "/etc/alternatives", "/etc/vulkan", "/etc/OpenCL",
-                "/sys", "/proc/self", "/proc/cpuinfo", "/proc/meminfo", "/proc/mounts",
-                "/proc/driver/nvidia", "/proc/sys/kernel/osrelease")
+    # Landlock's job here is to keep the model away from the home folder and
+    # the notes, not to list every file a driver might touch.  So system
+    # locations that never hold user data are readable as whole trees: GPU
+    # drivers (Mesa, ROCm, NVIDIA) read different files in each release, and
+    # a per-file list breaks with every new card or driver.  Home, /run (apart
+    # from the socket and key) and /var stay closed.
+    system = ("/etc", "/sys", "/proc", "/run/opengl-driver")
     if flatpak:
-        optional += ("/.flatpak-info",)
-    rules.extend((p, READ_TREE) for p in optional if os.path.exists(p))
+        system += ("/.flatpak-info",)
+    rules.extend((p, READ_TREE) for p in system if os.path.exists(p))
+    # Device nodes: the usual character devices, and every GPU node.  /dev/dri
+    # must also be listable: libdrm finds the GPU by listing it (Mesa's
+    # Vulkan driver then sees no device without it, and ROCm crashes while
+    # loading).
     devices = ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/kfd",
-               *map(str, Path("/dev/dri").glob("renderD*")),
                *map(str, Path("/dev").glob("nvidia*")))
     for p in devices:
         try:
@@ -119,6 +126,16 @@ def install(model: str, socket_dir: str, *,
             continue
         if stat.S_ISCHR(mode):
             rules.append((p, READ | WRITE))
+    if os.path.isdir("/dev/dri"):
+        rules.append(("/dev/dri", READ_TREE | WRITE))
+    if not flatpak:
+        # bwrap's /tmp (HOME is /tmp/home, so ~/.cache is in it) and /dev/shm
+        # are fresh in-memory folders of this sandbox alone.  Driver shader
+        # and kernel caches go there and vanish with the sandbox.  Nothing in
+        # them can be run.
+        for p in ("/tmp", "/dev/shm"):
+            if os.path.isdir(p) and not os.path.islink(p):
+                rules.append((p, SCRATCH))
     restrict(rules, abi)
     print(f"{STATUS} active (ABI {abi})", file=sys.stderr, flush=True)
     return abi

@@ -1,6 +1,9 @@
 """Defensive policy tests; no real notes, devices or network access needed."""
 
 import errno
+import shutil
+import tempfile
+from pathlib import Path
 import subprocess
 import sys
 
@@ -58,6 +61,31 @@ def test_mask_and_syscall_order(tmp_path, monkeypatch, abi):
     assert calls == ["create", "allow", "no-new-privs", "restrict"]
 
 
+@pytest.mark.parametrize("flatpak", [False, True])
+def test_rules_open_system_and_gpu_but_never_home_or_data(monkeypatch, flatpak):
+    seen = []
+    monkeypatch.setattr(landlock, "abi_version", lambda: 11)
+    monkeypatch.setattr(landlock, "restrict", lambda rules, abi: seen.extend(rules))
+    landlock.install("/models/model.gguf", "/run/app", key="/dev/null", flatpak=flatpak)
+    rules = dict(seen)
+    home = str(Path.home())
+    for path, rights in rules.items():
+        assert not path.startswith(("/home", "/root", "/var", "/mnt", "/media")), path
+        assert path != home and not path.startswith(home + "/"), path
+        if path not in ("/usr", "/app", "/opt/llama"):
+            assert not rights & landlock.EXECUTE, path
+    assert rules["/run/app"] == landlock.LIST | landlock.MAKE_SOCK | landlock.REMOVE_FILE
+    assert "/run" not in rules and "/" not in rules and "/dev" not in rules
+    for system in ("/etc", "/sys", "/proc"):
+        if Path(system).exists():
+            assert rules[system] == landlock.READ_TREE
+    if Path("/dev/dri").is_dir():
+        # libdrm lists /dev/dri to find the GPU; every node in it can be opened
+        assert rules["/dev/dri"] == landlock.READ_TREE | landlock.WRITE
+    # only bwrap's private /tmp is scratch space, never the Flatpak's shared one
+    assert ("/tmp" in rules) == (not flatpak)
+
+
 def test_supported_bwrap_setup_error_aborts_before_exec(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(landlock, "abi_version", lambda: 3)
 
@@ -90,7 +118,17 @@ def test_flatpak_checks_then_landlock_and_refuses_enforcement_error(tmp_path, mo
 
 
 def test_disposable_child_enforces_policy_if_kernel_exposes_landlock(tmp_path):
-    model, other, run = (tmp_path / n for n in ("model", "other", "run"))
+    # Inside bwrap /tmp is the sandbox's own scratch space and the helper lets
+    # the model write there, so the fixtures live outside /tmp.
+    base = Path(tempfile.mkdtemp(prefix=".landlock-probe-", dir=Path(__file__).parent))
+    try:
+        _probe_landlock(base)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def _probe_landlock(base):
+    model, other, run = (base / n for n in ("model", "other", "run"))
     model.write_bytes(b"mock model")
     other.write_bytes(b"unrelated fixture")
     run.mkdir()

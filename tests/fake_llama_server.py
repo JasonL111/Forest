@@ -6,6 +6,8 @@ key.  Because forest clears the environment, its behaviour is chosen by the
 content of the "model" file:
 
     crash-on-load   prints an out-of-memory line and exits 1
+    segv-on-load    prints llama.cpp-style loading lines, then dies of SIGSEGV
+                    (on a GPU; with --device none it runs normally)
     slow-load       answers /health with 503 for one second first
     answers\n<json> normal, and answers with the first [keyword, text] pair
                     of the JSON list whose keyword is in the last message
@@ -39,6 +41,13 @@ def main():
     if args == ["--list-devices"]:
         print("Available devices:")
         print("  ROCm0: Fake GPU (8192 MiB, 8000 MiB free)")
+        try:
+            # Stands in for a driver that Landlock blinds: bwrap's /run can be
+            # listed, but not under forest's Landlock rules.
+            if os.path.isdir("/run/app") and os.listdir("/run") is not None:
+                print("  Vulkan1: Fake GPU that Landlock hides (8192 MiB, 8000 MiB free)")
+        except PermissionError:
+            pass
         return 0
     print("fake llama-server " + " ".join(a for a in args), flush=True)
     model, sock, keyfile = opt(args, "-m"), opt(args, "--host"), opt(args, "--api-key-file")
@@ -52,6 +61,11 @@ def main():
     if kind.startswith(b"crash-on-load"):
         print("ggml_backend_cuda_buffer_type_alloc_buffer: allocating 9000 MiB failed: out of memory", flush=True)
         return 1
+    if kind.startswith(b"segv-on-load") and opt(args, "--device") != "none":
+        print("0.00.047.326 I srv    load_model: loading model '/models/model.gguf'", flush=True)
+        print("0.00.061.473 E ggml_cuda_init: failed to initialize ROCm: invalid device ordinal", flush=True)
+        print("0.00.065.861 I load_tensors: offloading 48 repeating layers to GPU", flush=True)
+        os.kill(os.getpid(), signal.SIGSEGV)
     ready_at = time.monotonic() + (1.0 if kind.startswith(b"slow-load") else 0.0)
 
     class H(BaseHTTPRequestHandler):

@@ -21,6 +21,7 @@ EVENTS = frozenset({
     "model_download_start", "model_download_done", "model_download_failed",
     "model_verify_ok", "model_verify_failed", "model_trusted", "model_deleted",
     "sandbox_check_failed",
+    "gpu_fallback_cpu",
     "server_start", "server_ready", "server_stop", "server_exit",
     "assistant_request", "assistant_done", "assistant_stopped", "assistant_error",
     "export_done", "export_failed",

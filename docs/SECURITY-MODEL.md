@@ -38,7 +38,17 @@ bubblewrap 不能在 Flatpak 里再套一层，所以使用 Flatpak 的子沙箱
 
 ### Landlock 附加文件隔离
 
-在 Linux x86_64 和 arm64 上，两个启动路径都在原有沙箱建立后、执行 llama-server 前尝试启用 [Landlock](https://docs.kernel.org/userspace-api/landlock.html)。规则只允许读取程序运行库、选中的模型、密钥文件及必要的系统和显卡信息。应用的通信目录只允许列目录、创建 Unix socket 和移除目录项，不能新建或写入普通文件。对其他普通文件的读、写、执行按默认拒绝处理；ABI 2 起限制跨目录移动，ABI 3 起限制截断。驱动所需的设备操作、已有的文件描述符、无法由该规则控制的元数据操作，以及网络，不由这层负责。不会替换 bwrap、系统调用过滤器或 Flatpak 的子沙箱验证。
+在 Linux x86_64 和 arm64 上，两个启动路径都在原有沙箱建立后、执行 llama-server 前尝试启用 [Landlock](https://docs.kernel.org/userspace-api/landlock.html)。这一层的目的是：即使 bubblewrap 被绕过，模型也读不到主目录和笔记库。
+
+- 可读并可执行：`/usr`、llama-server 所在目录（AppImage 的 `/opt/llama`、Flatpak 的 `/app`）。
+- 只读：选中的模型、密钥文件，以及整个 `/etc`、`/sys`、`/proc` 和 `/run/opengl-driver`（存在时）。这些位置不放用户数据；整棵目录放开，是因为不同显卡和驱动版本读的文件各不相同，逐个列文件会在换显卡或驱动后崩溃。
+- 显卡：`/dev/dri` 可以列目录、读写其中的设备节点（libdrm 靠列出 `/dev/dri` 找显卡，不能列时 Vulkan 看不到显卡、ROCm 加载时崩溃），`/dev/kfd` 和 NVIDIA 设备节点可读写。
+- 可写：通信目录只允许列目录、创建 Unix socket 和移除目录项。bwrap 版的 `/tmp`（主目录 `/tmp/home` 在里面，驱动的着色器和内核缓存写在这里）和 `/dev/shm` 是这个沙箱自己的内存目录，可以读写，但里面的文件不能执行。Flatpak 版没有可写的临时目录。
+- 其余一律拒绝，包括主目录、笔记库、`/var` 和 `/run` 的其他部分；ABI 2 起限制跨目录移动，ABI 3 起限制截断。
+
+驱动所需的设备操作、已有的文件描述符、无法由该规则控制的元数据操作，以及网络，不由这层负责。不会替换 bwrap、系统调用过滤器或 Flatpak 的子沙箱验证。
+
+所选显卡在沙箱里看不到，或者在加载模型时崩溃，forest 会在同一个沙箱、同样的规则下改用 CPU，并说明原因。为了说清原因，看不到显卡时会在不加 Landlock 的沙箱里再列一次设备（只运行 `--list-devices`，不加载模型）；如果那样能看到，提示会写明是 Landlock 挡住了显卡。模型本身从不在没有 Landlock 的沙箱里运行（内核不支持 Landlock 时除外，见下）。
 
 内核未启用 Landlock、架构不支持，或外层沙箱拦截了 ABI 探测时，只保留原有沙箱。探测成功但规则安装失败时，不启动模型。启动诊断中的 `forest-landlock: active (ABI …)` 表示附加层已生效；`unavailable; primary sandbox retained` 表示仅使用原有沙箱。不会更改全系统配置。
 
