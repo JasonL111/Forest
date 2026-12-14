@@ -271,7 +271,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.content.addWidget(self.reminders_page)
         self.model_page = ModelPage(self.models)
         self.content.addWidget(self.model_page)
-        self.assistant_page = AssistantPage(self.assistant, self.models)
+        self.assistant_page = AssistantPage(self.assistant, self.models, prompter=self.prompter)
         self.assistant_page.open_model_page.connect(self.show_model)
         self.assistant_page.record_contact.connect(self.log_contact_from_assistant)
         self.content.addWidget(self.assistant_page)
