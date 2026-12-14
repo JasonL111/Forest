@@ -1521,3 +1521,88 @@ def test_lock_dialog_real(win, app, tmp_path, monkeypatch):
     assert attempts == [False, False]
     assert win.isVisible() and win.windowHandle().isVisible()
     assert win.library.is_library()
+
+
+# ---------------------------------------------------- email, phone, summary
+def test_contact_group_and_one_email_is_one_plain_line(win, lib):
+    path = lib / "people" / "lena-fischer.md"
+    before = path.read_bytes()
+    win.select("lena-fischer")
+    titles = [w.text() for w in win.editor.column.findChildren(QtWidgets.QLabel)
+              if w.objectName() == "CardTitle"]
+    assert titles[:3] == ["身份", "联系方式", "答应过的事"]
+    email = win.editor.binding("email").widget
+    assert isinstance(email, TagEdit)
+    email.add("lena@example.de")
+    assert win.save_current()
+    after = path.read_bytes()
+    assert diff_lines(before, after) == ["+email: lena@example.de"]
+    assert win.current.emails == ["lena@example.de"]
+
+
+def test_several_phones_become_a_list(win, lib):
+    path = lib / "people" / "lena-fischer.md"
+    win.select("lena-fischer")
+    phone = win.editor.binding("phone").widget
+    phone.input.setText("+49 30 1234567，0151 2345678")
+    assert win.save_current()
+    assert b"phone: [+49 30 1234567, 0151 2345678]" in path.read_bytes()
+    assert win.current.phones == ["+49 30 1234567", "0151 2345678"]
+
+
+def test_existing_scalar_email_is_left_alone(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    path.write_bytes(path.read_bytes().replace(b"org: ", b"email: wx@example.cn  # work\norg: "))
+    win.rescan()
+    win.select("wang-xiao")
+    assert win.editor.binding("email").widget.values() == ["wx@example.cn"]
+    before = path.read_bytes()
+    win.editor.binding("role").widget.setText("博士生")
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["-role: 研究生", "+role: 博士生"]
+    win.editor.binding("email").widget.add("wang@example.org")
+    assert win.save_current()
+    assert b"email: [wx@example.cn, wang@example.org]  # work" in path.read_bytes()
+
+
+def test_bad_email_or_phone_is_not_saved(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    before = path.read_bytes()
+    win.select("wang-xiao")
+    win.editor.binding("email").widget.add("+86 138 0013 8000")
+    win.editor.binding("phone").widget.add("wx@example.cn")
+    assert not win.save_current()
+    assert path.read_bytes() == before
+    assert "邮箱「+86 138 0013 8000」" in win.prompter.info_text
+    assert "手机「wx@example.cn」" in win.prompter.info_text
+
+
+def test_notes_page_shows_the_profile(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    path.write_bytes(path.read_bytes().replace(b"org: ", b"hometown: \xe6\x9d\xad\xe5\xb7\x9e\norg: "))
+    win.rescan()
+    win.select("wang-xiao")
+    ed = win.editor
+    rows = dict(ed.summary_rows())
+    assert rows["家乡"] == "杭州" and rows["单位"] == "林学院" and rows["别名"] == "小王、Xiao Wang"
+    assert "姓名" not in rows and "上次联系" not in rows
+    shown = [w.text() for w in ed.summary.findChildren(QtWidgets.QLabel) if not w.isHidden()]
+    assert "家乡" in shown and "杭州" in shown
+    # The profile page lists hometown under 其他, with a Chinese label.
+    assert ed.binding("hometown").widget.text() == "杭州"
+    # Unsaved edits on the profile page show on the notes page right away.
+    ed.binding("email").widget.add("wx@example.cn")
+    assert dict(ed.summary_rows())["邮箱"] == "wx@example.cn"
+    ed.show_page(1)
+    ed.summary.btn_edit.click()
+    assert ed.pages.currentIndex() == 0
+
+
+def test_notes_summary_for_empty_profile_and_no_frontmatter(win, lib):
+    (lib / "people" / "blank.md").write_text("---\nname: 空白\n---\n", encoding="utf-8")
+    (lib / "people" / "plain.md").write_text("只有正文。\n", encoding="utf-8")
+    win.rescan()
+    win.select("blank")
+    assert win.editor.summary_rows() == [] and not win.editor.summary.isHidden()
+    win.select("plain")
+    assert win.editor.summary_rows() is None and win.editor.summary.isHidden()

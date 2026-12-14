@@ -66,7 +66,8 @@ def test_filter_people(tmp_path):
     assert all_tags(people)[:3] == ["faculty", "forestry", "gis"]
     stems = lambda q, t=None: [p.stem for p in filter_people(people, q, t)]
     assert stems("", "FORESTRY") == ["alex-morgan", "wang-xiao"]
-    assert stems("morgan") == ["alex-morgan"]
+    # 王晓's 资料 says she was introduced by Alex Morgan, so she matches too.
+    assert stems("morgan") == ["alex-morgan", "wang-xiao"]
     assert stems("gis 实习") == ["lena-fischer", "wang-xiao"]
     assert stems("没有这个词") == []
 
