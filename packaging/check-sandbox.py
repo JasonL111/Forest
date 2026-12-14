@@ -13,10 +13,11 @@ from forest.llm.models import ModelStore
 from forest.llm.server import LaunchOptions, LlamaServer, ServerError
 
 # Replay the Wayland icon copy with this AppImage's actual Qt and SVG plugin.
-from PySide6.QtGui import QGuiApplication, QIcon, QImage, QPainter
+from PySide6.QtGui import QIcon, QImage, QPainter
+from PySide6.QtWidgets import QApplication
 from forest.gui.app_icon import app_icon, _WaylandWindowIconEngine
 
-qt = QGuiApplication(["forest-package-check", "-platform", "offscreen"])
+qt = QApplication(["forest-package-check", "-platform", "offscreen"])
 ordinary = app_icon()
 native = QIcon(_WaylandWindowIconEngine(ordinary)).pixmap(16, 16)
 assert native.width() == native.height() == 16
@@ -43,10 +44,34 @@ with TemporaryDirectory() as directory:
             patch.object(bundle, "EARLIER_ICONS", {hashlib.sha256(legacy).hexdigest()}):
         bundle.add_to_menu(image.with_name("forest-previous.AppImage"))
         entry = bundle.menu_entry().read_bytes()
+        assert b"\nName=Forest\n" in entry
+        bundle.menu_entry().write_bytes(entry.replace(b"\nName=Forest\n", b"\nName=forest\n", 1))
+        assert bundle.refresh_menu_name()
         bundle.menu_icon().write_bytes(legacy)
         assert bundle.refresh_menu_icon()
         assert bundle.menu_icon().read_bytes() == (root / "data" / "forest.svg").read_bytes()
         assert bundle.menu_entry().read_bytes() == entry
+    # A source-only i18n change is not sufficient: exercise the menu in
+    # the actual packaged modules, then reload the setting with no real vault.
+    from forest import i18n, settings
+    from forest.gui.main_window import MainWindow
+    settings_path = tmp / "settings.json"
+    with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(tmp / "config"),
+                                 "XDG_STATE_HOME": str(tmp / "state"),
+                                 "XDG_DATA_HOME": str(tmp / "data")}):
+        for language, target in (("zh", "en"), ("en", "zh")):
+            i18n.set_language(language)
+            window = MainWindow(settings.load(settings_path), settings_path=settings_path)
+            menus = [action.menu() for top in window.menuBar().actions() if top.menu()
+                     for action in top.menu().actions() if action.menu()]
+            selector, = (menu for menu in menus if menu.title() == i18n.tr("界面语言（Language）"))
+            assert selector.actions() == list(window.language_actions.values())
+            assert set(window.language_actions) == {"", "zh", "en"}
+            window.language_actions[target].trigger()
+            assert settings.load(settings_path).ui_language == target
+            window.close()
+        i18n.set_language("en")
+    print("Interface language menu and persistence verified with bundled Qt", flush=True)
     probe = tmp / "probe.gguf"
     probe.write_bytes(b"probe")
     run = tmp / "run"

@@ -218,6 +218,7 @@ DESKTOP_FILES = [ROOT / "data" / "forest.desktop.in", ROOT / "flatpak" / "io.git
 @pytest.mark.parametrize("path", DESKTOP_FILES, ids=lambda p: p.name)
 def test_desktop_entry_has_english_and_chinese(path):
     keys = dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines() if "=" in line)
+    assert keys["Name"] == "Forest"
     for key in ("GenericName", "Comment", "Keywords"):
         assert not CJK.search(keys[key]), key   # English unless the locale is Chinese
         assert CJK.search(keys[f"{key}[zh]"]), key
@@ -227,6 +228,7 @@ def test_metainfo_has_english_and_chinese():
     import xml.etree.ElementTree as ET
     lang = "{http://www.w3.org/XML/1998/namespace}lang"
     root = ET.parse(ROOT / "flatpak" / "io.github.jasonl111.Forest.metainfo.xml").getroot()
+    assert root.findtext("name") == "Forest"
     for tag in ("summary", "description/p", "screenshots/screenshot/caption"):
         found = root.findall(tag)
         assert any(e.get(lang) is None and not CJK.search("".join(e.itertext())) for e in found), tag

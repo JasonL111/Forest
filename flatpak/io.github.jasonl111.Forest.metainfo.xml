@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.github.jasonl111.Forest</id>
-  <name>forest</name>
+  <name>Forest</name>
   <summary>Offline notes about the people you know</summary>
   <summary xml:lang="zh_CN">离线的人脉笔记</summary>
   <metadata_license>CC0-1.0</metadata_license>

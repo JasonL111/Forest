@@ -246,6 +246,33 @@ def test_appimage_menu_refresh_preserves_other_icons(mounted, tmp_path, differen
         assert target.is_symlink()
 
 
+@pytest.mark.parametrize("kind", ["localized", "old-Chinese", "custom", "symlink"])
+def test_appimage_capitalizes_only_its_own_launcher(mounted, tmp_path, kind):
+    root, image = mounted
+    entry = bundle.menu_entry()
+    bundle.add_to_menu(image.with_name("forest-previous.AppImage"), root)
+    lines = entry.read_text().splitlines()
+    if kind == "old-Chinese":
+        lines = ["GenericName=人脉笔记" if line.startswith("GenericName=") else
+                 "Comment=离线的人脉笔记管理" if line.startswith("Comment=") else line
+                 for line in lines if not line.startswith(("GenericName[", "Comment[", "Keywords"))]
+    if kind == "custom":
+        lines.append("# personal edit")
+    previous = ("\n".join(lines) + "\n").replace("\nName=Forest\n", "\nName=forest\n")
+    entry.write_text(previous)
+    if kind == "symlink":
+        moved = tmp_path / "other.desktop"
+        entry.rename(moved)
+        entry.symlink_to(moved)
+    if kind in {"custom", "symlink"}:
+        assert not bundle.refresh_menu_name(root)
+        assert entry.read_text() == previous
+    else:
+        assert bundle.refresh_menu_name(root)
+        assert entry.read_text() == previous.replace("\nName=forest\n", "\nName=Forest\n")
+        assert not bundle.refresh_menu_name(root)
+
+
 def test_menu_entry_paths_are_quoted(mounted, tmp_path):
     root, _ = mounted
     odd = tmp_path / 'my "apps" $HOME' / "forest.AppImage"
