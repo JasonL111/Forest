@@ -92,6 +92,16 @@ class FakePrompter:
         self.asked.append(("gift", today))
         return self._next("gift")
 
+    def add_field(self, parent, check):
+        self.asked.append(("add_field",))
+        got = self._next("add_field")
+        if got is not None:
+            err = check(got[0])
+            if err:
+                self.add_field_error = err
+                return None
+        return got
+
     def new_person(self, parent, exists):
         self.asked.append(("new_person",))
         r = self._next("new_person")
@@ -1631,3 +1641,103 @@ def test_common_keys_get_chinese_labels_but_stay_in_the_file(win, lib):
     assert win.save_current()
     assert diff_lines(before, path.read_bytes()) == [
         "-birthday: 1998", "-WeChat: wx_1998", "+birthday: 1998-05-20", "+WeChat: wx_new"]
+
+
+# ------------------------------------------- 常驻地, 添加资料, removing a field
+def other_labels(win):
+    """Labels of the 其他 card, top to bottom."""
+    col = win.editor.column
+    titles = [w for w in col.findChildren(QtWidgets.QLabel)
+              if w.objectName() == "CardTitle" and not w.isHidden()]
+    other = next(t for t in titles if t.text() == "其他")
+    card = col.layout().itemAt(col.layout().indexOf(other) + 1).widget()
+    labs = [w for w in card.findChildren(QtWidgets.QLabel) if w.objectName() == "FieldLabel"]
+    labs.sort(key=lambda w: w.mapTo(card, w.rect().topLeft()).y())
+    return [w.text() for w in labs if w.text()]
+
+
+def test_location_replaces_timezone_without_losing_it(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    before = path.read_bytes()
+    win.select("wang-xiao")
+    assert other_labels(win) == ["家乡", "生日", "常驻地", "语言", "时区"]
+    assert win.editor.binding("timezone").widget.text() == "Asia/Shanghai"
+    assert "timezone" in win.editor.remove_buttons() and "location" not in win.editor.remove_buttons()
+    win.editor.binding("location").widget.setText("杭州")
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["+location: 杭州"]
+
+
+def test_empty_timezone_is_not_shown(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    path.write_bytes(path.read_bytes().replace(b"timezone: Asia/Shanghai", b"timezone:"))
+    win.rescan()
+    win.select("wang-xiao")
+    before = path.read_bytes()
+    assert "时区" not in other_labels(win) and win.editor.binding("timezone") is None
+    win.editor.binding("role").widget.setText("博士生")
+    assert win.save_current()
+    assert b"timezone:\n" in path.read_bytes()             # still in the file
+    assert len(diff_lines(before, path.read_bytes())) == 2
+
+
+def test_add_field_button_adds_at_the_bottom_of_other(win, lib):
+    path = lib / "people" / "lena-fischer.md"
+    before = path.read_bytes()
+    win.select("lena-fischer")
+    win.prompter.queue("add_field", ("微信", "lena_f"), ("爱吃的菜", "Brezel"))
+    win.editor.btn_add_field.click()
+    win.editor.btn_add_field.click()
+    assert other_labels(win)[-2:] == ["微信", "爱吃的菜"]
+    assert win.windowTitle().startswith("* ")
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["+wechat: lena_f", "+爱吃的菜: Brezel"]
+    front = path.read_text(encoding="utf-8").split("---")[1]
+    assert front.rstrip().endswith("爱吃的菜: Brezel")
+
+
+def test_adding_a_built_in_name_fills_that_field(win, lib):
+    path = lib / "people" / "lena-fischer.md"
+    before = path.read_bytes()
+    win.select("lena-fischer")
+    win.prompter.queue("add_field", ("生日", "1990-04-02"), ("Email", "lena@example.de"))
+    win.editor.btn_add_field.click()
+    win.editor.btn_add_field.click()
+    assert win.editor.binding("birthday").widget.text() == "1990-04-02"
+    assert win.editor.binding("email").widget.values() == ["lena@example.de"]
+    assert win.save_current()
+    assert sorted(diff_lines(before, path.read_bytes())) == [
+        "+birthday: 1990-04-02", "+email: lena@example.de"]
+
+
+def test_add_field_refuses_bad_names(win, lib):
+    win.select("lena-fischer")
+    ed = win.editor
+    assert ed.check_field_name("") and ed.check_field_name("1st") and ed.check_field_name("a:b")
+    assert "记一次联系" in ed.check_field_name("下次联系")
+    win.prompter.queue("add_field", ("9号", "x"))
+    ed.btn_add_field.click()
+    assert "名称只能用" in win.prompter.add_field_error
+    assert not win.windowTitle().startswith("* ")
+
+
+def test_remove_custom_field(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    path.write_bytes(path.read_bytes().replace(b"org: ", b"wechat: wx_1\norg: "))
+    win.rescan()
+    win.select("wang-xiao")
+    before = path.read_bytes()
+    win.editor.binding("role").widget.setText("博士生")     # an unsaved edit survives
+    win.editor.remove_buttons()["wechat"].click()
+    assert "微信" not in other_labels(win)
+    assert win.editor.binding("role").widget.text() == "博士生"
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["-role: 研究生", "-wechat: wx_1", "+role: 博士生"]
+
+
+def test_read_only_person_has_no_add_or_remove(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    path.write_bytes(path.read_bytes().replace(b"---\n\n## ", b"\n## ", 1))
+    win.rescan()
+    win.select("wang-xiao")
+    assert win.editor.btn_add_field is None and win.editor.remove_buttons() == {}

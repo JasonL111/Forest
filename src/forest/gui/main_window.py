@@ -243,6 +243,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.editor.btn_delete.clicked.connect(self.move_to_trash)
         self.editor.avatar_image = self.avatars.image
         self.editor.avatar_clicked.connect(self._avatar_menu)
+        self.editor.add_field_requested.connect(self.action_add_field)
 
         self.empty = QWidget()
         ev = QVBoxLayout(self.empty)
@@ -410,6 +411,16 @@ class MainWindow(StorageActions, QMainWindow):
         self.act_reminders.setEnabled(has_lib)
         self.nav_reminders.setEnabled(has_lib)
         self.nav_assistant.setEnabled(has_lib)
+
+    def action_add_field(self) -> None:
+        """「添加资料」: ask for a name and a value, add it under 其他."""
+        if self.current is None or self.current.read_only_reason:
+            return
+        got = self.prompter.add_field(self, self.editor.check_field_name)
+        if got:
+            err = self.editor.add_field(*got)
+            if err:
+                self.prompter.info(self, "没能添加", err)
 
     def _update_title(self) -> None:
         title = "forest"
