@@ -64,6 +64,7 @@ with TemporaryDirectory() as directory:
             window = MainWindow(settings.load(settings_path), settings_path=settings_path)
             assert [action.text() for action in window.menuBar().actions()] == [
                 i18n.tr("库"), i18n.tr("设置")]
+            assert window.windowTitle() == "Forest"
             assert not hasattr(window.editor, "summary")
             assert window.editor.btn_gift.text() == i18n.tr("记一次往来")
             menus = [action.menu() for top in window.menuBar().actions() if top.menu()

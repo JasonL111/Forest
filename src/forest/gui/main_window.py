@@ -149,7 +149,7 @@ class MainWindow(StorageActions, QMainWindow):
         self._reminders_day: dt.date | None = None
         self.appimage: Path | None = bundle.appimage()   # the AppImage file, when run from one
 
-        self.setWindowTitle("forest")
+        self.setWindowTitle("Forest")
         self.resize(1200, 800)
 
         # ---- sidebar: 提醒 and 助手, then the 联系人 group (title, search, tag filter, list)
@@ -438,7 +438,7 @@ class MainWindow(StorageActions, QMainWindow):
                 self.prompter.info(self, tr("没能添加"), err)
 
     def _update_title(self) -> None:
-        title = "forest"
+        title = "Forest"
         if self.library:
             title += f" — {self.library.root.name}" + (tr(" · 加密库") if self.library.encrypted else "")
         dirty = False

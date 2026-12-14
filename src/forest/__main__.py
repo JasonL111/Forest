@@ -36,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     pickers.configure()
     app = QApplication(argv)
     app.setApplicationName("forest")
+    app.setApplicationDisplayName("Forest")
     from . import bundle, flatpak
     # Inside Flatpak the desktop file (and the Wayland app id) is the app id.
     app.setDesktopFileName(flatpak.app_id() or "forest")

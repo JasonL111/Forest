@@ -1488,6 +1488,12 @@ from forest.llm import prompts  # noqa: E402
 from forest.gui.assistant_page import KLIPPER_HINT  # noqa: E402
 
 
+def test_window_preview_uses_capitalized_app_name(win, lib):
+    assert win.windowTitle() == f"Forest — {lib.name}"
+    assert win.select("lena-fischer")
+    assert f" — Forest — {lib.name}" in win.windowTitle()
+
+
 def test_library_menu_owns_contact_actions(win):
     top = win.menuBar().actions()
     assert [action.text() for action in top] == ["库", "设置"]
