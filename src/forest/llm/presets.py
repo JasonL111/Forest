@@ -43,6 +43,9 @@ DEFAULT_PRESET = PRESETS[0].key
 # Only the discrete GPU is offered (decision 15); ROCm is the default.
 BACKENDS: tuple[str, ...] = ("ROCm0", "Vulkan0")
 DEFAULT_BACKEND = "ROCm0"
+# llama-server's --device value for "no GPU".  Not a choice in the settings:
+# forest falls back to it on its own when the GPU cannot start.
+CPU_BACKEND = "none"
 
 
 def by_key(key: str) -> Preset | None:

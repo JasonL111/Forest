@@ -18,7 +18,7 @@ import pytest
 
 from forest import safelog
 from forest.llm import argv as A
-from forest.llm import client, download, sandbox
+from forest.llm import client, download, landlock, sandbox
 from forest.llm.models import HashMismatch, ModelStore, UnknownModel
 from forest.llm.presets import PRESETS, Preset
 from forest.llm.server import (LaunchOptions, LlamaServer, ServerError, State, parse_devices,
@@ -617,6 +617,61 @@ def test_sandbox_blocks_network_and_notes(tmp_path, lib_dir):
     assert set(out["env"]) - {"PWD", "SHLVL"} == {"HOME", "LANG", "PATH"}
 
 
+GPU_PROBE = r'''
+import json, os, subprocess
+r = {}
+def attempt(name, fn):
+    try:
+        fn(); r[name] = "ok"
+    except OSError as e:
+        r[name] = e.errno
+attempt("list_dri", lambda: os.listdir("/dev/dri"))
+attempt("open_node", lambda: open("/dev/dri/renderD128", "rb").close())
+attempt("write_home", lambda: open("/tmp/home/cache", "w").write("x"))
+attempt("mkdir_home", lambda: os.makedirs("/tmp/home/.cache/mesa"))
+attempt("write_shm", lambda: open("/dev/shm/x", "w").write("x"))
+def run_tmp():
+    with open("/tmp/home/run.sh", "w") as f:
+        f.write("#!/bin/sh\n")
+    os.chmod("/tmp/home/run.sh", 0o755)
+    subprocess.run(["/tmp/home/run.sh"], check=True)
+attempt("exec_tmp", run_tmp)
+attempt("write_run", lambda: open("/run/app/file", "w").write("x"))
+print(json.dumps(r))
+'''
+
+
+@needs_bwrap
+def test_gpu_drivers_can_find_the_render_node(tmp_path):
+    """libdrm lists /dev/dri to find the GPU (Mesa's Vulkan driver and ROCm);
+    Landlock used to deny that, so Vulkan0 vanished and ROCm crashed."""
+    import errno
+    probe = tmp_path / "tools" / "probe.py"
+    probe.parent.mkdir()
+    probe.write_text(GPU_PROBE)
+    wrapper = tmp_path / "tools" / "probe"
+    wrapper.write_text(f"#!/bin/sh\nexec /usr/bin/python3 -I {probe}\n")
+    wrapper.chmod(0o755)
+    model = tmp_path / "m.gguf"
+    model.write_bytes(b"model")
+    run = prepare_socket_dir(tmp_path / "rt")
+    from forest.llm.syscalls import policy
+    with policy() as sec:
+        a = sandbox.bwrap_argv(sandbox.bwrap_path(), str(wrapper), model, run, None, [],
+                               gpu=False, extra_ro=(probe.parent,), policy_fd=sec)
+        # a stand-in render node: /dev/null under the name the driver looks for
+        i = a.index("--tmpfs")
+        a[i:i] = ["--dir", "/dev/dri", "--dev-bind", "/dev/null", "/dev/dri/renderD128"]
+        r = subprocess.run(a, capture_output=True, env={}, pass_fds=(sec,), timeout=30)
+    assert r.returncode == 0, r.stderr.decode()
+    assert b"forest-landlock: active" in r.stderr
+    out = json.loads(r.stdout)
+    assert out["list_dri"] == "ok" and out["open_node"] == "ok"
+    assert out["write_home"] == out["mkdir_home"] == out["write_shm"] == "ok"
+    assert out["exec_tmp"] == errno.EACCES          # scratch files can't be run
+    assert out["write_run"] == errno.EACCES          # the socket folder takes only the socket
+
+
 @needs_bwrap
 def test_fake_server_in_sandbox(store, bindir, tmp_path):
     m = add_model(store, "my.gguf")
@@ -625,7 +680,17 @@ def test_fake_server_in_sandbox(store, bindir, tmp_path):
     o = opts(bindir, gpu=True)
     assert srv.self_test(o, m).ok
     bad = srv.self_test(opts(bindir, gpu=True, backend="Vulkan0"), m)
-    assert not bad.ok and "Vulkan0" in bad.reason and bad.devices == ["ROCm0"]
+    assert not bad.ok and "Vulkan0" in bad.reason and bad.devices == ["ROCm0"] and bad.missing
+    assert "Landlock" not in bad.reason
+    if landlock.abi_version():
+        hidden = srv.self_test(opts(bindir, gpu=True, backend="Vulkan1"), m)
+        assert not hidden.ok and hidden.missing and hidden.devices == ["ROCm0"]
+        assert "Landlock" in hidden.reason and "Vulkan1" in hidden.reason
+    cpu = srv.self_test(opts(bindir, gpu=False, backend="none"), m)
+    assert cpu.ok
+    with pytest.raises(sandbox.SandboxError):     # only --list-devices runs without Landlock
+        sandbox.bwrap_argv("/usr/bin/bwrap", "/usr/bin/llama-server", m.path, root, None,
+                           ["-m", "x"], landlock=False)
     try:
         srv.start(m, o)
         assert srv.wait_ready(20) is State.READY
@@ -675,11 +740,38 @@ def test_crash_through_bwrap_is_named(srv):
     # bwrap exits with 128 + the signal that killed llama-server
     srv.proc = subprocess.Popen(["sh", "-c", "exit 139"])
     srv.proc.wait()
-    assert srv.exit_hint() == "推理进程崩溃了（信号 SIGSEGV）。"
+    assert srv.exit_hint() == "推理进程崩溃了（信号 SIGSEGV），llama-server 没有留下输出。"
     srv.proc = subprocess.Popen(["sh", "-c", "exit 2"])
     srv.proc.wait()
-    assert srv.exit_hint() == "推理进程退出了（退出码 2）。"
+    assert srv.exit_hint() == "推理进程退出了（退出码 2），llama-server 没有留下输出。"
     srv.proc = None
+
+
+def test_segfault_while_loading_says_where_and_what(srv, store, bindir):
+    m = add_model(store, "my.gguf", b"segv-on-load")
+    srv.start(m, opts(bindir, backend="ROCm0"))
+    assert srv.wait_ready(20) is State.EXITED
+    hint = srv.exit_hint()
+    assert "信号 SIGSEGV，在加载模型时" in hint
+    # the last line that reads like an error, without llama.cpp's time stamp
+    assert "最后说：ggml_cuda_init: failed to initialize ROCm: invalid device ordinal" in hint
+    assert "Vulkan" in hint and "复制日志" in hint
+    log = srv.log_text(["forest test"])
+    assert log.startswith("forest test\n退出：信号 SIGSEGV")
+    assert "load_tensors: offloading 48 repeating layers" in log
+    assert srv.key is None or srv.key not in log
+
+
+def test_crash_summary_helpers():
+    from forest.llm.server import crash_stage, last_error, plain_line
+    assert plain_line("0.00.047.326 I srv    load_model: x") == "srv load_model: x"
+    assert last_error(["forest-landlock: active (ABI 7)"]) == ""
+    assert last_error(["a", "b"]) == "b"
+    assert last_error(["x failed", "ok"]) == "x failed"
+    assert crash_stage([]) == ""
+    assert crash_stage(["init"]) == "启动时"
+    assert crash_stage(["load_model: loading model"]) == "加载模型时"
+    assert crash_stage(["load_model: loading model", "main: model loaded"]) == "加载完以后"
 
 
 def test_model_replacement_after_verification_is_refused(srv, store, bindir, tmp_path):

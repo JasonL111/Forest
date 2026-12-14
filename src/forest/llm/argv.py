@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from ..i18n import tr
 from .presets import BACKENDS
+from .presets import BACKENDS, CPU_BACKEND
 
 
 class ArgvError(ValueError):
@@ -28,7 +29,7 @@ ALLOWED = {
     "-c": _ctx,
     "--host": lambda v: v.endswith(".sock") and v.startswith("/"),
     "--api-key-file": lambda v: v.startswith("/"),
-    "--device": lambda v: v in BACKENDS,
+    "--device": lambda v: v in BACKENDS or v == CPU_BACKEND,
     "--no-webui": None,
     "-rea": lambda v: v == "off",          # thinking off by default (spec 5.3)
     "-np": lambda v: v == "1",             # one request at a time (decision 3)

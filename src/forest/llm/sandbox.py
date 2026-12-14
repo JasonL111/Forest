@@ -19,6 +19,8 @@ import sys
 from pathlib import Path
 from ..i18n import tr
 
+from .argv import LIST_DEVICES
+
 MODEL_IN = "/models/model.gguf"
 SOCKET_DIR_IN = "/run/app"
 SOCKET_IN = f"{SOCKET_DIR_IN}/llama.sock"
@@ -67,14 +69,21 @@ def gpu_mounts() -> list[str]:
 def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: int | None,
                inner_args: list[str], *, gpu: bool = True,
                policy_fd: int | None = None, digest: str | None = None,
-               extra_ro: tuple[Path, ...] = (), server_root: Path | None = None) -> list[str]:
+               extra_ro: tuple[Path, ...] = (), server_root: Path | None = None,
+               landlock: bool = True) -> list[str]:
     """Full argv: bwrap options, the Landlock helper, then the server.
+
+    ``landlock=False`` leaves the helper out.  Only ``--list-devices`` may run
+    that way: forest uses it to tell the user that Landlock, and not the
+    machine, hides a GPU.  The model is never served without it.
 
     ``server`` must be under /usr (it is reached through the read-only /usr
     bind), or inside ``server_root``, which is bound read-only at /opt/llama
     (the bundle's llama folder).  ``extra_ro`` exists for tests that run a
     server from elsewhere; the application never passes it.
     """
+    if not landlock and inner_args != LIST_DEVICES:
+        raise SandboxError("只有列出设备可以不加 Landlock")
     server_path = Path(server)
     if not server_path.is_absolute():
         raise SandboxError(tr("llama-server 的路径必须是绝对路径"))
@@ -142,7 +151,8 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
         check = ('test -f "$1" && sum=$(/usr/bin/sha256sum -- "$1") && '
                  'test "${sum%% *}" = "$2" || exit 121; shift 2; exec "$@"')
         a += ["/usr/bin/sh", "-c", check, "forest-verify", MODEL_IN, digest]
-    a += [python, "-I", "-B", "-S", "-c", helper,
-          MODEL_IN, SOCKET_DIR_IN, KEY_IN if key_fd is not None else "",
-          *map(str, extra_ro), "--", str(inner_server), *inner_args]
+    if landlock:
+        a += [python, "-I", "-B", "-S", "-c", helper,
+              MODEL_IN, SOCKET_DIR_IN, KEY_IN if key_fd is not None else "", *map(str, extra_ro), "--"]
+    a += [str(inner_server), *inner_args]
     return a

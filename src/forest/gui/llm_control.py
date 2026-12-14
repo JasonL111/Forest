@@ -19,7 +19,7 @@ from .. import settings as settings_mod
 from ..i18n import tr, tr_noop
 from ..llm import client, download
 from ..llm.models import HashMismatch, ModelFile, ModelStore, UnknownModel, sha256_file
-from ..llm.presets import PRESETS, by_filename
+from ..llm.presets import CPU_BACKEND, PRESETS, by_filename
 from ..llm.server import LaunchOptions, LlamaServer, ServerError, State
 
 TEST_PROMPT = tr_noop("用一句话介绍你自己。")
@@ -28,6 +28,10 @@ TEST_PROMPT = tr_noop("用一句话介绍你自己。")
 def permille_step(done: int, total: int) -> int:
     """Which thousandth of the file we are at; -1 when the size is unknown."""
     return done * 1000 // total if total > 0 else -1
+
+
+def _backend_name(backend: str) -> str:
+    return "CPU" if backend == CPU_BACKEND else backend
 
 
 @dataclass
@@ -67,6 +71,10 @@ class ModelController(QObject):
         self.bundle_root: Path = bundle.ROOT    # tests point this at a fake bundle
         self.status = Status("idle", tr("未启动"))
         self.running_ctx = 0          # context length the running server was started with
+        # Set when the GPU could not start and forest went on with the CPU:
+        # why, and the GPU attempt's output for 复制日志 (memory only).
+        self.cpu_reason = ""
+        self._gpu_log = ""
         self._downloads: dict[str, threading.Event] = {}
         self._cancel_verify = threading.Event()
         self._test_stop = threading.Event()
@@ -125,11 +133,51 @@ class ModelController(QObject):
     def effective_backend(self) -> str:
         return bundle.backend_for(self.server_choice(), self.settings.backend)
 
+    def log_text(self) -> str:
+        """What 复制日志 copies: the settings of the last run and
+        llama-server's last lines, from memory.  No notes, no file names."""
+        from .. import __version__
+        ch = self.server_choice()
+        where = "Flatpak 隔离环境" if flatpak.inside() else "bwrap 沙箱"
+        program = "内置" if ch.builtin else ch.path
+        m = self.current_model()
+        header = [f"forest {__version__} · {where}",
+                  f"llama-server：{program} · 后端 {_backend_name(self.server.backend or self.effective_backend())}",
+                  f"模型：{m.label} · 上下文 {self.running_ctx or self.ctx_for(m)}"
+                  f" · 省显存 {'开' if self.settings.kv_q8 else '关'}"]
+        if self.status.phase in ("exited", "failed"):
+            header.append(f"状态：{self.status.text}")
+        text = self.server.log_text(header)
+        if self._gpu_log:
+            text = f"{self._gpu_log}\n—— 显卡没能启动，改用 CPU ——\n{text}"
+        return text
+
+    def has_log(self) -> bool:
+        return bool(self.server.tail() or self._gpu_log)
+
     def _options(self) -> LaunchOptions:
         ch = self.server_choice()
-        return LaunchOptions(server=ch.path, backend=bundle.backend_for(ch, self.settings.backend),
+        backend = CPU_BACKEND if self.cpu_reason else bundle.backend_for(ch, self.settings.backend)
+        return LaunchOptions(server=ch.path, backend=backend, gpu=not self.cpu_reason,
                              ctx=self.ctx_for(self.current_model()), kv_q8=self.settings.kv_q8,
                              extra_ro=self.extra_ro, server_root=ch.root)
+
+    def _cpu_hint(self) -> str:
+        return (f"显卡没能用上，现在用 CPU 运行，回答会慢很多。原因：{self.cpu_reason}\n"
+                f"「复制日志」里有显卡那次的完整输出。")
+
+    def _fall_back_to_cpu(self, reason: str, m: ModelFile) -> None:
+        """The GPU could not start.  Keep the sandbox exactly as it is and
+        run on the CPU instead, saying why."""
+        self._gpu_log = self.log_text()
+        if self.server.proc is not None and self.server.returncode is not None:
+            self.server.clear()
+        self.cpu_reason = reason.split("\n")[0]
+        safelog.event("gpu_fallback_cpu", self.server.log)
+        self._set(Status("checking", "显卡没能启动，改用 CPU…", hint=self._cpu_hint()))
+        opts = self._options()
+        threading.Thread(target=lambda: self._sandbox_result.emit(self.server.self_test(opts, m), m),
+                         daemon=True).start()
 
     # ---------------------------------------------------------------- start
     def start(self) -> None:
@@ -145,6 +193,9 @@ class ModelController(QObject):
         if self.server.proc is not None and self.server.returncode is not None:
             self.server.clear()
         self._set(Status("checking", tr("正在检查沙箱…")))
+        self.cpu_reason = ""
+        self._gpu_log = ""
+        self._set(Status("checking", "正在检查沙箱…"))
         opts = self._options()
         threading.Thread(target=lambda: self._sandbox_result.emit(self.server.self_test(opts, m), m),
                          daemon=True).start()
@@ -152,6 +203,9 @@ class ModelController(QObject):
     def _on_sandbox_result(self, result, m: ModelFile) -> None:
         if result.ok:
             self._launch(m)
+            return
+        if result.missing and not self.cpu_reason:
+            self._fall_back_to_cpu(result.reason, m)
             return
         # The model only ever runs in the sandbox: no sandbox, no model.
         # Notes, reminders and export keep working without it.
@@ -207,6 +261,10 @@ class ModelController(QObject):
                 return
             self.running_ctx = opts.ctx
             self._set(Status("loading", tr("正在加载模型…")))
+            if self.cpu_reason:
+                self._set(Status("loading", "正在用 CPU 加载模型…", hint=self._cpu_hint()))
+            else:
+                self._set(Status("loading", "正在加载模型…"))
             self._timer.start()
 
     def _poll(self) -> None:
@@ -216,6 +274,16 @@ class ModelController(QObject):
         elif s is State.EXITED:
             self._timer.stop()
             self._set(Status("exited", tr("推理进程已退出"), hint=self.server.exit_hint()))
+            if self.cpu_reason:
+                self._set(Status("ready", "就绪（用 CPU）", hint=self._cpu_hint()))
+            else:
+                self._set(Status("ready", "就绪"))
+        elif s is State.EXITED:
+            self._timer.stop()
+            if self.server.gpu_crashed() and not self.cpu_reason:
+                self._fall_back_to_cpu(self.server.exit_hint(), self.current_model())
+                return
+            self._set(Status("exited", "推理进程已退出", hint=self.server.exit_hint()))
         elif s is State.STOPPED:
             self._timer.stop()
 

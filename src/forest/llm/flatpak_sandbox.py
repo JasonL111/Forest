@@ -28,7 +28,11 @@ from pathlib import Path
 from .. import flatpak
 from ..i18n import tr
 from . import argv as argvmod
+from .presets import CPU_BACKEND
 from .subsandbox_guard import FAIL_EXIT, MARKER
+
+# Start of the reason when the chosen GPU backend is not there.
+MISSING = "隔离环境里没找到 "
 
 
 class SubSandboxError(RuntimeError):
@@ -141,4 +145,9 @@ def self_test(server: str, model: Path, socket_dir: Path, backend: str,
         return False, tr("隔离环境里的 llama-server 没能列出设备（退出码 {code}）", code=r.returncode), devices
     if backend not in devices:
         return False, (tr("隔离环境里没找到 {backend}。可能是显卡驱动没有进到 Flatpak 里，也可能这台机器本来就没有可用的 Vulkan 显卡。", backend=backend)), devices
+            return False, "Flatpak 没能建起模型的隔离环境（门户服务拒绝了或者不可用）", []
+        return False, f"隔离环境里的 llama-server 没能列出设备（退出码 {r.returncode}）", devices
+    if backend != CPU_BACKEND and backend not in devices:
+        return False, (f"{MISSING}{backend}。可能是显卡驱动没有进到 Flatpak 里，"
+                       f"也可能这台机器本来就没有可用的 Vulkan 显卡。"), devices
     return True, "", devices
