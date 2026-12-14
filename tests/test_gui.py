@@ -1257,6 +1257,35 @@ def test_sidebar_and_ctrl_r_still_open_reminders(win, app):
     assert win.content.currentWidget() is win.reminders_page and win.nav_reminders.isChecked()
 
 
+def test_sidebar_puts_reminders_and_assistant_above_contacts(win, app):
+    """提醒 and 助手 are their own group at the top; the 联系人 heading only
+    has contact things under it (search, tag filter, list), top to bottom
+    and in Tab order."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    win.show()
+    win.activateWindow()
+    app.processEvents()
+    sidebar = win.nav_reminders.parentWidget()
+    order = [win.nav_reminders, win.nav_assistant, win.sidebar_title,
+             win.search, win.tag_filter, win.list]
+    ys = [w.mapTo(sidebar, w.rect().topLeft()).y() for w in order]
+    assert ys == sorted(ys) and len(set(ys)) == len(ys), ys
+    # the + for a new contact stays on the 联系人 heading
+    assert abs(win.btn_add.mapTo(sidebar, win.btn_add.rect().center()).y()
+               - win.sidebar_title.mapTo(sidebar, win.sidebar_title.rect().center()).y()) <= 2
+
+    win.nav_reminders.setFocus()
+    seen = [win.nav_reminders]
+    for _ in range(5):
+        QTest.keyClick(app.focusWidget(), Qt.Key.Key_Tab)
+        app.processEvents()
+        seen.append(app.focusWidget())
+    assert seen == [win.nav_reminders, win.nav_assistant, win.btn_add,
+                    win.search, win.tag_filter, win.list]
+
+
 def ready_model(win, app, model_env, content=b"normal model"):
     """Start a trusted fake model in the sandbox (the stand-in bwrap where
     the real one can't run)."""

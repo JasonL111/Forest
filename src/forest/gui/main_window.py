@@ -151,7 +151,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.setWindowTitle("forest")
         self.resize(1200, 800)
 
-        # ---- sidebar: title, search, tag filter, list
+        # ---- sidebar: 提醒 and 助手, then the 联系人 group (title, search, tag filter, list)
         self.search = QLineEdit()
         self.search.setObjectName("SearchField")
         self.search.setPlaceholderText("搜索")
@@ -196,15 +196,17 @@ class MainWindow(StorageActions, QMainWindow):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(12, 16, 12, 10)
         ll.setSpacing(8)
+        # 提醒 and 助手 are pages of their own, so they sit above the 联系人
+        # group; everything under the 联系人 heading is about contacts.
+        ll.addWidget(self.nav_reminders)
+        ll.addWidget(self.nav_assistant)
+        ll.addSpacing(12)
         head = QHBoxLayout()
         head.setContentsMargins(6, 0, 0, 0)
         head.addWidget(self.sidebar_title)
         head.addStretch(1)
         head.addWidget(self.btn_add)
         ll.addLayout(head)
-        ll.addWidget(self.nav_reminders)
-        ll.addWidget(self.nav_assistant)
-        ll.addSpacing(2)
         ll.addWidget(self.search)
         ll.addWidget(self.tag_filter)
         ll.addWidget(self.list, 1)
