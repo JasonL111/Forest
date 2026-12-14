@@ -235,6 +235,7 @@ class MainWindow(StorageActions, QMainWindow):
 
         self.editor = PersonEditor(confirm_link=lambda url: self.prompter.confirm_link(self, url),
                                    today=today)
+        self.editor.due_days = lambda: self.settings.due_days
         self.editor.edited.connect(self._update_title)
         self.editor.message.connect(lambda m: self.notify(m, 8000))
         self.editor.btn_contact.clicked.connect(self.action_contact)
@@ -912,6 +913,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.settings.due_days, self.settings.stale_days = r
         self._save_settings()
         self.refresh_reminders()
+        self.editor.refresh_promises()
 
     def action_chinese_font(self, key: str) -> None:
         """设置 › 中文字体: switch at once and remember it."""
