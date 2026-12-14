@@ -36,8 +36,8 @@ FIELD_LABELS: dict[str, str] = {
     "next_reason": tr_noop("理由"),
 }
 
-GROUP_IDENTITY, GROUP_CONTACT, GROUP_WORK, GROUP_MET, GROUP_OTHER = (
-    tr_noop("身份"), tr_noop("联系方式"), tr_noop("工作"), tr_noop("相识"), tr_noop("其他"))
+GROUP_IDENTITY, GROUP_CONTACT, GROUP_WORK, GROUP_INFO, GROUP_OTHER = (
+    tr_noop("身份"), tr_noop("联系方式"), tr_noop("工作"), tr_noop("基本信息"), tr_noop("其他"))
 PROMISES = tr_noop("承诺与跟进")
 
 # Keys people often add by hand.  A key here shows only when a file has it.

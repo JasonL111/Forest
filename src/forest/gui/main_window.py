@@ -311,6 +311,10 @@ class MainWindow(StorageActions, QMainWindow):
         self._rescan_timer.setSingleShot(True)
         self._rescan_timer.setInterval(300)
         self._rescan_timer.timeout.connect(self.rescan)
+        self._calendar_timer = QTimer(self)
+        self._calendar_timer.setInterval(60_000)
+        self._calendar_timer.timeout.connect(self._check_calendar_day)
+        self._calendar_timer.start()
 
         self.idle_lock = IdleLock(self)
         self._build_menu()
@@ -789,8 +793,7 @@ class MainWindow(StorageActions, QMainWindow):
     def changeEvent(self, event) -> None:
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             self.check_external()
-            if self.library is not None and self._reminders_day != self.today():
-                self.refresh_reminders()
+            self._check_calendar_day()
         super().changeEvent(event)
 
     # -------------------------------------------------------- quick actions
@@ -895,6 +898,10 @@ class MainWindow(StorageActions, QMainWindow):
         self.select(person.stem)
 
     # ------------------------------------------------------------ reminders
+    def _check_calendar_day(self) -> None:
+        if self.library is not None and self._reminders_day != self.today():
+            self.refresh_reminders()
+
     def refresh_reminders(self) -> None:
         if self.library is None:
             self.reminders = None
@@ -904,7 +911,8 @@ class MainWindow(StorageActions, QMainWindow):
         self._reminders_day = today
         self.reminders = reminders_mod.build(list(self.people.values()), today,
                                              self.settings.due_days, self.settings.stale_days)
-        self.nav_reminders.set_count(len(self.reminders.due))
+        self.nav_reminders.set_count(len(self.reminders.due) + len(self.reminders.important))
+        self.editor.refresh_date_display()
         self.reminders_page.show_reminders(self.reminders, today,
                                            self.settings.due_days, self.settings.stale_days)
         self._update_content()
