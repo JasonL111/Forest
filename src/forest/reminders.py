@@ -40,6 +40,26 @@ class Reminders:
     bad_dates: list[tuple[Person, str]]
 
 
+def promise_due(task: Task, today: dt.date, due_days: int = DEFAULT_DUE_DAYS) -> tuple[str, str]:
+    """Wording and tone for an open promise's due date: ``("", "")`` when it
+    has none or is done.  Within ``due_days`` it reads as soon; further out it
+    is just the date."""
+    if task.done or task.due is None:
+        return "", ""
+    days = (task.due - today).days
+    if days < 0:
+        return f"过期 {-days} 天", "overdue"
+    if days == 0:
+        return "今天截止", "today"
+    if days == 1:
+        return "明天截止", "soon"
+    if days <= due_days:
+        return f"{days} 天后截止", "soon"
+    if task.due.year == today.year:
+        return f"{task.due.month}月{task.due.day}日截止", "neutral"
+    return f"{task.due.isoformat()} 截止", "neutral"
+
+
 def _safe_date(p: Person, key: str, bad: list[tuple[Person, str]]) -> dt.date | None:
     try:
         return p.date(key)
@@ -72,4 +92,6 @@ def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS
     due.sort(key=lambda d: (d.date, d.person.name.casefold()))
     stale.sort(key=lambda s: (-s.days, s.person.name.casefold()))
     never.sort(key=lambda p: p.name.casefold())
+    # Promises with a due date first, soonest first; the rest keep their order.
+    tasks.sort(key=lambda pt: (pt[1].due is None, pt[1].due or today))
     return Reminders(due, stale, never, tasks, bad)
