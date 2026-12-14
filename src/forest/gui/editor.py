@@ -17,7 +17,7 @@ from typing import Callable
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+    QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout,
     QWidget,
 )
@@ -72,8 +72,6 @@ PROMISES_AFTER = L.GROUP_CONTACT
 # last_contact / next_contact / next_reason are kept in the file untouched but
 # not shown as fields: contact is logged with 记一次联系, which sets last_contact.
 HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
-# Shown in the header already, so the 笔记 page's 资料 summary leaves it out.
-SUMMARY_SKIP = {"name"}
 COLUMN_WIDTH = 720
 LABEL_WIDTH = 84
 
@@ -188,76 +186,6 @@ class _Segmented(QFrame):
             lay.addWidget(b)
             self.buttons.append(b)
         self.buttons[0].setChecked(True)
-
-
-class _ProfileSummary(QWidget):
-    """The filled-in 资料 fields, read-only, at the top of the 笔记 page.
-
-    Short values sit two to a row; a long one (an email address, say) gets a
-    row of its own so it is never cut off.  「修改资料」 switches to the 资料
-    page, where the fields are edited."""
-
-    edit_requested = Signal()
-    LONG = 22
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 4)
-        lay.setSpacing(2)
-        head = QHBoxLayout()
-        title = _label(tr("资料"), "CardTitle")
-        title.setContentsMargins(18, 0, 0, 0)
-        self.btn_edit = QPushButton(tr("修改资料"))
-        self.btn_edit.setProperty("flat", True)
-        self.btn_edit.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_edit.clicked.connect(self.edit_requested)
-        head.addWidget(title)
-        head.addStretch(1)
-        head.addWidget(self.btn_edit)
-        lay.addLayout(head)
-        self.card = QFrame()
-        self.card.setObjectName("Card")
-        self.grid = QGridLayout(self.card)
-        self.grid.setContentsMargins(18, 10, 14, 10)
-        self.grid.setHorizontalSpacing(12)
-        self.grid.setVerticalSpacing(6)
-        lay.addWidget(self.card)
-        self.rows: list[tuple[str, str]] = []
-
-    def set_rows(self, rows: list[tuple[str, str]] | None) -> None:
-        """``None`` hides the summary (no person, or a file without frontmatter)."""
-        while self.grid.count():
-            w = self.grid.takeAt(0).widget()
-            if w is not None:
-                w.hide()
-                w.deleteLater()
-        self.rows = list(rows or [])
-        self.setVisible(rows is not None)
-        if rows is None:
-            return
-        if not rows:
-            self.grid.addWidget(_label(tr("资料页还没有填写内容。"), "Hint"), 0, 0, 1, 4)
-            return
-        r = c = 0
-        for label, value in rows:
-            long = len(value) > self.LONG
-            if long and c:
-                r, c = r + 1, 0
-            lab = _label(label, "FieldLabel")
-            lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-            val = _label(value, "SummaryValue")
-            val.setWordWrap(True)
-            val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.grid.addWidget(lab, r, c * 2)
-            self.grid.addWidget(val, r, c * 2 + 1, 1, 3 if long else 1)
-            if long or c:
-                r, c = r + 1, 0
-            else:
-                c = 1
-        for col, stretch in ((0, 0), (1, 1), (2, 0), (3, 1)):
-            self.grid.setColumnStretch(col, stretch)
-        self.grid.setColumnMinimumWidth(0, 0)
 
 
 def _centered(widget: QWidget) -> QWidget:
@@ -415,13 +343,10 @@ class PersonEditor(QWidget):
         self.btn_preview.setProperty("flat", True)
         self.btn_preview.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_preview.toggled.connect(self._toggle_preview)
-        self.summary = _ProfileSummary()
-        self.summary.edit_requested.connect(lambda: self.show_page(0))
         notes_col = QWidget()
         nl = QVBoxLayout(notes_col)
         nl.setContentsMargins(0, 4, 0, 24)
         nl.setSpacing(6)
-        nl.addWidget(self.summary)
         nrow = QHBoxLayout()
         nrow.addWidget(_label("Markdown", "Hint"))
         nrow.addStretch(1)
@@ -474,7 +399,6 @@ class PersonEditor(QWidget):
             else:
                 self.hide_banner()
             self._update_header()
-            self._update_summary()
             self.set_dirty(False)
         finally:
             self._loading = False
@@ -751,28 +675,7 @@ class PersonEditor(QWidget):
     def _on_edited(self, *_a) -> None:
         if not self._loading:
             self._update_header()
-            self._update_summary()
             self.edited.emit()
-
-    def summary_rows(self) -> list[tuple[str, str]] | None:
-        """(label, value) for every filled-in 资料 field, in the 资料 page's
-        order and with unsaved edits; None when there is no frontmatter."""
-        p = self.person
-        if p is None or not p.doc.has_frontmatter:
-            return None
-        rows = []
-        for b in self._bindings:
-            if b.key in SUMMARY_SKIP or isinstance(b.widget, QLabel):
-                continue      # QLabel: a verbatim multi-line value
-            cur = b.current()
-            values = [v.strip() for v in (_as_list(cur) if b.kind == LIST else [cur])]
-            values = [v for v in values if v]
-            if values:
-                rows.append((field_label(b.key), tr("、").join(values)))
-        return rows
-
-    def _update_summary(self) -> None:
-        self.summary.set_rows(self.summary_rows())
 
     def _on_body_changed(self) -> None:
         if not self._loading:

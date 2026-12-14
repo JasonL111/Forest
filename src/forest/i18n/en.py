@@ -243,7 +243,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "相识": "How we met",
     "其他": "Other",
     "资料": "Profile",
-    "修改资料": "Edit profile",
     "头像": "Photo",
     "删除…": "Delete…",
     "移入回收站，可恢复": "Moves it to the trash; it can be restored",
@@ -262,7 +261,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "下次联系的写法特殊，没有自动清掉，请在文本编辑器里改。":
         "The next contact uses special syntax and was not cleared automatically; change it in a text editor.",
     "编辑": "Edit",
-    "资料页还没有填写内容。": "Nothing filled in on the profile yet.",
     "这是一个软链接文件": "it is a symbolic link",
     "frontmatter 没有闭合的 ---": "its frontmatter has no closing ---",
     "只读：{reason}，应用不会修改它。": "Read-only: {reason}; forest won't change it.",

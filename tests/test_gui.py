@@ -1907,35 +1907,22 @@ def test_bad_email_or_phone_is_not_saved(win, lib):
     assert "手机「wx@example.cn」" in win.prompter.info_text
 
 
-def test_notes_page_shows_the_profile(win, lib):
+def test_notes_page_does_not_duplicate_profile(win, lib):
     path = lib / "people" / "wang-xiao.md"
-    path.write_bytes(path.read_bytes().replace(b"org: ", b"hometown: \xe6\x9d\xad\xe5\xb7\x9e\norg: "))
+    path.write_bytes(path.read_bytes().replace(b"org: ", "hometown: 杭州\norg: ".encode()))
     win.rescan()
     win.select("wang-xiao")
     ed = win.editor
-    rows = dict(ed.summary_rows())
-    assert rows["家乡"] == "杭州" and rows["单位"] == "林学院" and rows["别名"] == "小王、Xiao Wang"
-    assert "姓名" not in rows and "上次联系" not in rows
-    shown = [w.text() for w in ed.summary.findChildren(QtWidgets.QLabel) if not w.isHidden()]
-    assert "家乡" in shown and "杭州" in shown
-    # The profile page lists hometown under 其他, with a Chinese label.
     assert ed.binding("hometown").widget.text() == "杭州"
-    # Unsaved edits on the profile page show on the notes page right away.
-    ed.binding("email").widget.add("wx@example.cn")
-    assert dict(ed.summary_rows())["邮箱"] == "wx@example.cn"
-    ed.show_page(1)
-    ed.summary.btn_edit.click()
-    assert ed.pages.currentIndex() == 0
+    ed.btn_notes.click()
+    notes = ed.pages.currentWidget()
+    assert ed.pages.currentIndex() == 1 and notes.isAncestorOf(ed.body_edit)
+    assert ed.person.body == ed.body_edit.toPlainText()
+    assert not notes.findChildren(QtWidgets.QFrame, "Card")
+    assert all(b.text() != "修改资料" for b in notes.findChildren(QtWidgets.QPushButton))
+    ed.btn_profile.click()
+    assert ed.pages.currentIndex() == 0 and ed.binding("hometown").widget.text() == "杭州"
 
-
-def test_notes_summary_for_empty_profile_and_no_frontmatter(win, lib):
-    (lib / "people" / "blank.md").write_text("---\nname: 空白\n---\n", encoding="utf-8")
-    (lib / "people" / "plain.md").write_text("只有正文。\n", encoding="utf-8")
-    win.rescan()
-    win.select("blank")
-    assert win.editor.summary_rows() == [] and not win.editor.summary.isHidden()
-    win.select("plain")
-    assert win.editor.summary_rows() is None and win.editor.summary.isHidden()
 
 # ------------------------------------------------------------- 准备发送
 from PySide6.QtCore import QObject, Signal  # noqa: E402
@@ -2078,8 +2065,7 @@ def test_common_keys_get_chinese_labels_but_stay_in_the_file(win, lib):
               if w.objectName() == "FieldLabel"]
     assert {"家乡", "生日", "微信", "fav_tree"} <= set(labels)
     assert not {"hometown", "birthday", "WeChat"} & set(labels)
-    rows = dict(win.editor.summary_rows())
-    assert rows["家乡"] == "合肥" and rows["生日"] == "1998" and rows["微信"] == "wx_1998"
+    assert win.editor.binding("hometown").widget.text() == "合肥"
     # A year alone is a fine birthday; editing it keeps the key as written.
     before = path.read_bytes()
     win.editor.binding("birthday").widget.setText("1998-05-20")
