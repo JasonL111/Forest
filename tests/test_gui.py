@@ -1850,7 +1850,7 @@ def test_assistant_not_in_notes_and_log(win, app, model_env, tmp_path):
     ask(page, app, "王晓的生日是哪天？")
     page.btn_send.click()
     assert answer_done(app, win) == "笔记里没有。"
-    assert not page.not_found.isHidden() and page.answer.text() == "笔记里没有。"
+    assert not page.not_found.isHidden() and page.answer.toPlainText() == "笔记里没有。"
     assert "本次用到的笔记：王晓" in page.used_label.text()
     log = (tmp_path / "state" / "forest" / "forest.log").read_text()
     assert "assistant_request notes=1 task=ask" in log and "assistant_done" in log
