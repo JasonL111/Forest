@@ -212,6 +212,8 @@ class MainWindow(StorageActions, QMainWindow):
         self.assistant = AssistantController(self.models)
         self._assistant_autostarted = False
         self._uninstalled = False
+        self.nav_capture = NavRow(tr("速记"), icon="capture")
+        self.nav_capture.clicked.connect(lambda: self.show_capture())
         self.nav_assistant = NavRow(tr("助手"), icon="chat")
         self.nav_assistant.setToolTip(tr("根据笔记问答、起草消息、想想下次聊什么"))
         self.nav_assistant.clicked.connect(lambda _=False: self.show_assistant())
@@ -226,8 +228,6 @@ class MainWindow(StorageActions, QMainWindow):
         # 今天 and 助手 are pages of their own, so they sit above the 联系人
         # group; everything under the 联系人 heading is about contacts.
         ll.addWidget(self.nav_reminders)
-        self.nav_capture = NavRow(tr("速记"), icon="capture")
-        self.nav_capture.clicked.connect(lambda: self.show_capture())
         ll.addWidget(self.nav_capture)
         ll.addWidget(self.nav_assistant)
         ll.addSpacing(12)

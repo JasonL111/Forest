@@ -81,12 +81,18 @@ def save(lib, groups):
             if p.disk_hash != original.disk_hash or p.read_only_reason:
                 raise ValueError
         else:
+            if not name.strip() or not name.isprintable():
+                raise ValueError
             p = lib.prepare_person("person-" + uuid.uuid4().hex, name)
-        if p.path in writes or not changes:
+        if p.path in writes or (original and not changes):
             raise ValueError
         keys = set()
         for change in changes:
-            if change.key and change.key in keys:
+            if (
+                change.key
+                and change.key in keys
+                and change.key not in ("phone", "email", "tags", "aliases")
+            ):
                 raise ValueError
             keys.add(change.key)
             change.apply(p)

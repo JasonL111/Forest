@@ -102,6 +102,11 @@ class Change:
 
     def validate(self, p):
         plain(self.value)
+        for value in (self.amount, self.note, self.occasion):
+            if value:
+                plain(value)
+        if self.field and self.op not in ("remove", "custom"):
+            raise ValueError
         if (
             self.op not in OPS
             or self.op in VALIDATORS
@@ -151,7 +156,11 @@ class Change:
         if self.op == "remove":
             p.doc.remove(self.key)
         elif self.key:
-            p.set(self.key, self.value)
+            if self.key in ("aliases", "tags", "email", "phone"):
+                existing = dates.records(p.doc.get(self.key))
+                p.set(self.key, [*existing, self.value])
+            else:
+                p.set(self.key, self.value)
         elif self.op in SECTIONS:
             p.set_body(
                 body.append_observation(
@@ -219,11 +228,36 @@ def parse(raw, text, today, p):
     uncertain |= bool(REVIEW.search(source))
     if uncertain and op in (*FIELDS, "custom", "remove", "mine", "theirs", "complete"):
         raise ValueError
+    if op == "remove" and not re.search(
+        r"不用|不再|作废|删除|移除|obsolete|no longer|remove|delete|stopped using",
+        source,
+        re.I,
+    ):
+        raise ValueError
     if op == "custom":
         args["field"] = key_for_name(args["field"]) or ""
     if op in ("met", "next_contact", "birthday"):
         value = resolve(value, today).isoformat()
+    if op in (
+        "interaction",
+        "exchange",
+        "important",
+        "birthday",
+        "next_contact",
+        "met",
+        "mine",
+        "theirs",
+    ) and re.search(r"农历|阴历|lunar", source, re.I):
+        raise ValueError
+    if uncertain and op in SECTIONS:
+        value = plain(source)
     default = op in ("interaction", "exchange") and not when
+    if default and re.search(
+        r"下个月|明年|明天|上周|昨天|前天|yesterday|tomorrow|last week|next month|next year|[0-9]{4}[-年/]",
+        source,
+        re.I,
+    ):
+        raise ValueError
     change = Change(
         op,
         value,

@@ -7,6 +7,7 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 
 EN: dict[str, str | tuple[str, str]] = {
     # ---- Capture
+    "用于匹配的资料共 {n} 份": "Profiles used for matching — {n}",
     "人物印象": "Personal impressions",
     "近期关注": "Current interests",
     "我能提供的帮助": "How I can help",

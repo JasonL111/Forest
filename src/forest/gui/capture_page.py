@@ -1,6 +1,7 @@
 """Memory-only Capture review. Only the GUI thread owns the active library."""
 
 import threading
+from copy import deepcopy
 from dataclasses import replace
 from datetime import date
 
@@ -142,6 +143,7 @@ class Item:
 class Card(QFrame):
     def __init__(self, page, m):
         super().__init__()
+        self.setObjectName("Card")
         self.m = m
         self.items = []
         self.page = page
@@ -168,6 +170,9 @@ class Card(QFrame):
             self.combo.addItem(tr("更新资料") + " · " + info, k)
         self.combo.setCurrentIndex(max(0, self.combo.findData(m.target)))
         content.addWidget(self.combo)
+        self.create = QCheckBox(tr("新增人物"))
+        self.create.toggled.connect(self.creation_changed)
+        content.addWidget(self.create)
         self.name = QLineEdit(m.mention)
         self.name.setAccessibleName(tr("姓名"))
         self.name.textChanged.connect(page.summary)
@@ -177,18 +182,23 @@ class Card(QFrame):
         self.render()
         self.combo.activated.connect(self.choose)
 
+    def creation_changed(self, checked):
+        if self.body:
+            self.body.setEnabled(checked or self.m.target != "new")
+        self.page.summary()
+
     def choose(self, index):
         target = self.combo.itemData(index)
         if target == self.m.target:
             return
         self.m.target = target
         self.m.changes = []
-        self.render()
+        self.render(ready=False)
         self.page.summary()
         if target and target != "skip":
             self.page.run(self)
 
-    def render(self):
+    def render(self, ready=True):
         self.name.setVisible(self.m.target == "new")
         if self.body:
             self.body.hide()
@@ -197,6 +207,9 @@ class Card(QFrame):
         self.container.addWidget(self.body)
         layout = QVBoxLayout(self.body)
         self.items = []
+        new = self.m.target == "new" and ready
+        self.create.setVisible(new)
+        self.create.setChecked(new)
         if self.m.changes:
             row = line(layout)
             button(row, tr("全部选择"), lambda: self.select(True))
@@ -204,10 +217,12 @@ class Card(QFrame):
             p = self.page.people.get(self.m.target)
             for c in sorted(self.m.changes, key=lambda c: c.op):
                 self.items.append(Item(layout, c, p, self.page.summary))
-        elif self.m.target and self.m.target != "skip":
+        elif ready and self.m.target and self.m.target not in ("skip", "new"):
             layout.addWidget(label(tr("没有可归档的建议")))
 
     def select(self, on):
+        if self.m.target == "new" and not self.create.isHidden():
+            self.create.setChecked(on)
         for item in self.items:
             if not on or item.safe:
                 item.check.setChecked(on)
@@ -267,12 +282,28 @@ class CapturePage(QWidget):
         self.count = label("")
         right.addWidget(self.count)
         self.save = button(right, tr("确认归档"), self.commit)
-        self.input.textChanged.connect(self.invalidate)
+        self.accepted_text = ""
+        self.input.textChanged.connect(self.input_changed)
         for key in ("Ctrl+Return", "Ctrl+Enter"):
             QShortcut(QKeySequence(key), self.input, activated=self.start)
         self.models.status_changed.connect(self.model_changed)
         self.result.connect(self.finished)
         self.referenced.connect(self.reference)
+        self.invalidate()
+
+    def input_changed(self):
+        text = self.input.toPlainText()
+        if len(text) > 2000:
+            self.input.blockSignals(True)
+            try:
+                self.input.setPlainText(self.accepted_text)
+                self.input.moveCursor(self.input.textCursor().MoveOperation.End)
+            finally:
+                self.input.blockSignals(False)
+            self.invalidate()
+            self.status.setText(tr("超过 2000 字，请缩短后再整理。"))
+            return
+        self.accepted_text = text
         self.invalidate()
 
     def reset(self):
@@ -293,7 +324,7 @@ class CapturePage(QWidget):
         self.scroll.setWidget(label(tr("整理后在此核对建议")))
         n = len(self.input.toPlainText())
         self.counter.setText(f"{n} / 2000")
-        self.status.setText(tr("超过 2000 字，请缩短后再整理。") if n > 2000 else "")
+        self.status.clear()
         self.busy(False)
 
     def busy(self, value):
@@ -313,8 +344,11 @@ class CapturePage(QWidget):
             self.status.setText(tr("有资料无法读取，请检查资料库。"))
             return
         self.library = self.win.library
+        self.refs.setPlainText(tr("用于匹配的资料共 {n} 份", n=len(self.win.people)))
         self.today = self.win.today()
-        self.people = {f"p{i}": p for i, p in enumerate(self.win.people.values())}
+        self.people = {
+            f"p{i}": deepcopy(p) for i, p in enumerate(self.win.people.values())
+        }
         self.run(None)
 
     def run(self, card):
@@ -369,6 +403,9 @@ class CapturePage(QWidget):
 
     def model_changed(self, status):
         self.model.setText(status.text)
+        if self.stop and status.phase != "ready":
+            self.invalidate()
+            self.status.setText(tr("整理失败"))
         if self.waiting and status.phase in ("ready", "failed", "idle", "exited"):
             self.waiting = False
             if status.phase == "ready":
@@ -387,8 +424,13 @@ class CapturePage(QWidget):
         if stop is not self.stop:
             return
         self.stop = None
+        self.pending = None
         data, error = outcome
         self.status.setText(error)
+        if error and card:
+            card.m.target = None
+            card.combo.setCurrentIndex(0)
+            card.render()
         if not error:
             if card:
                 card.m.changes = data
@@ -413,14 +455,27 @@ class CapturePage(QWidget):
         groups = []
         for card in self.cards:
             p = self.people.get(card.m.target)
+            if not p and not card.create.isChecked():
+                continue
             changes = [i.read(p) for i in card.items if i.check.isChecked()]
-            if changes:
+            if changes or card.create.isChecked():
+                keys = [
+                    c.key
+                    for c in changes
+                    if c.key and c.key not in ("phone", "email", "tags", "aliases")
+                ]
+                if (
+                    len(set(keys)) != len(keys)
+                    or p
+                    and any(existing is p for existing, _, _ in groups)
+                ):
+                    raise ValueError
                 groups.append((p, plain(card.name.text()) if not p else "", changes))
         return groups
 
     def summary(self):
         try:
-            n = sum(len(changes) for _, _, changes in self.groups())
+            n = sum(len(changes) + int(p is None) for p, _, changes in self.groups())
             self.count.setText(tr("已选择 {n} 项", n=n))
         except ValueError:
             n = 0
@@ -451,11 +506,22 @@ class CapturePage(QWidget):
             ):
                 return
             batch.save(lib, groups)
+            self.win._today_undo = None
+            self.win.reminders_page.hide_undo()
             self.reset()
             self.win.rescan()
-            self.status.setText(tr("归档成功"))
+            self.status.setText(
+                tr("归档成功")
+                + " · "
+                + tr(
+                    "已选择 {n} 项",
+                    n=sum(len(g[2]) + int(g[0] is None) for g in groups),
+                )
+            )
         except Exception:
-            self.status.setText(tr("归档失败，请检查资料库并重新整理。"))
+            if lib is self.library:
+                self.invalidate()
+                self.status.setText(tr("归档失败，请检查资料库并重新整理。"))
         finally:
             self.saving = False
             self.summary()

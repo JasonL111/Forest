@@ -13,9 +13,9 @@ DISCOVER = (
     RULES
     + """
 Find all named individuals in input, including nicknames, titles and identifying descriptions.
-Return {"people":[{"mention":"exact input substring","ids":["p0"]}]}.
+Return {"people":[{"mention":"exact input substring","ids":["p0"],"named":true}]}.
 Include every plausible id from this catalog batch (name, aliases, org, role, location).
-Use [] for no match. Omit anonymous people. Group repeated mentions of one person."""
+Use [] for no match. Set named true only for an explicit personal name, never a title or description. Omit anonymous people. Group repeated mentions of one person."""
 )
 EXTRACT = (
     RULES
@@ -56,7 +56,7 @@ class Match:
 
 def identity(p):
     return [
-        p.doc.get("name", ""),
+        p.field("name"),
         *p.aliases,
         p.field("org"),
         p.field("role"),
@@ -66,6 +66,8 @@ def identity(p):
 
 class Session:
     def __init__(self, sock, key, ctx, stop, text, today, people, reference):
+        if not text.strip() or len(text) > 2000:
+            raise ValueError
         self.sock, self.key, self.ctx, self.stop = sock, key, ctx, stop
         self.text, self.today, self.people, self.reference = (
             text,
@@ -124,6 +126,7 @@ class Session:
 
     def discover(self):
         found = {}
+        named = set()
 
         def batch(ids):
             catalog = {k: identity(self.people[k]) for k in ids}
@@ -133,7 +136,8 @@ class Session:
                     raise ValueError
                 for item in obj["people"]:
                     if (
-                        set(item) != {"mention", "ids"}
+                        set(item) - {"mention", "ids", "named"}
+                        or type(item.get("named", False)) is not bool
                         or plain(item["mention"]) not in self.text
                         or not isinstance(item["ids"], list)
                         or set(item["ids"]) - catalog.keys()
@@ -153,6 +157,8 @@ class Session:
             for row in rows:
                 name = row["mention"].strip()
                 found.setdefault(name, set()).update(row["ids"])
+                if row.get("named"):
+                    named.add(name)
 
         ids = list(self.people)
         for i in range(0, len(ids) or 1, 128):
@@ -167,6 +173,8 @@ class Session:
             }
             candidates.update(exact)
             target = next(iter(exact)) if len(candidates) == len(exact) == 1 else None
+            if not candidates and name in named:
+                target = "new"
             matches.append(Match(name, sorted(candidates), target))
         return matches
 
@@ -178,7 +186,9 @@ class Session:
         def validate(obj):
             if set(obj) != {"changes"} or not isinstance(obj["changes"], list):
                 raise ValueError
-            return [parse(row, self.text, self.today, p) for row in obj["changes"]]
+            changes = [parse(row, self.text, self.today, p) for row in obj["changes"]]
+            # The editable new identity already supplies the name.
+            return [c for c in changes if p or c.op != "name"]
 
         return self.request(
             EXTRACT,
