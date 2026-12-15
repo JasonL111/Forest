@@ -231,11 +231,19 @@ class Person:
     def set_task(self, task: bodyops.Task, done: bool) -> None:
         self.set_body(bodyops.set_task(self.doc.body, task.line, task.raw, done))
 
-    def add_task(self, title: str, due: dt.date | None = None) -> None:
-        self.set_body(bodyops.add_task(self.doc.body, title, due, self.doc.newline))
+    def set_task_state(self, task: bodyops.Task, state: str) -> None:
+        self.set_body(bodyops.set_state(self.doc.body, task.line, task.raw, state))
+
+    def add_task(self, title: str, due: dt.date | None = None,
+                 direction: str = bodyops.MINE) -> None:
+        self.set_body(bodyops.add_task(self.doc.body, title, due, direction,
+                                       newline=self.doc.newline))
 
     def edit_task(self, task: bodyops.Task, title: str, due: dt.date | None = None) -> None:
         self.set_body(bodyops.edit_task(self.doc.body, task.line, task.raw, title, due))
+
+    def postpone_task(self, task: bodyops.Task, due: dt.date) -> None:
+        self.set_body(bodyops.postpone_task(self.doc.body, task.line, task.raw, due))
 
     def delete_task(self, task: bodyops.Task) -> None:
         self.set_body(bodyops.delete_task(self.doc.body, task.line, task.raw))

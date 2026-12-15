@@ -62,10 +62,10 @@ MONTHS = (tr_noop("1月"), tr_noop("2月"), tr_noop("3月"), tr_noop("4月"), tr
 
 
 def promise_due(task: Task, today: dt.date, due_days: int = DEFAULT_DUE_DAYS) -> tuple[str, str]:
-    """Wording and tone for an open promise's due date: ``("", "")`` when it
-    has none or is done.  Within ``due_days`` it reads as soon; further out it
+    """Wording and tone for an open follow-up's due date: ``("", "")`` when it
+    has none or is done or cancelled.  Within ``due_days`` it reads as soon; further out it
     is just the date."""
-    if task.done or task.due is None:
+    if not task.is_open or task.due is None:
         return "", ""
     days = (task.due - today).days
     if days < 0:
@@ -122,13 +122,13 @@ def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS
             elif (today - last).days > every:
                 stale.append(Stale(p, last, (today - last).days, every))
         for t in p.tasks():
-            if not t.done:
+            if t.is_open:
                 tasks.append((p, t))
     due.sort(key=lambda d: (d.date, d.person.name.casefold()))
     # Furthest past their own interval first.
     stale.sort(key=lambda s: (-s.over, -s.days, s.person.name.casefold()))
     never.sort(key=lambda p: p.name.casefold())
-    # Promises with a due date first, soonest first; the rest keep their order.
+    # Follow-ups with a due date first, soonest first; the rest keep their order.
     tasks.sort(key=lambda pt: (pt[1].due is None, pt[1].due or today))
     important.sort(key=lambda d: (d.date, d.person.name.casefold(), d.title.casefold()))
     return Reminders(due, stale, never, tasks, bad, important)

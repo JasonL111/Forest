@@ -623,6 +623,112 @@ def test_reminders_show_promise_due_dates(win, lib):
     assert rows == [("把简历按她说的改成一页", "明天截止")]
 
 
+def test_follow_ups_have_two_lists(win, lib):
+    from forest.gui.promises import GROUP_TITLES
+    from forest.vault.body import MINE, THEIRS
+    path = lib / "people" / "lena-fischer.md"
+    before = path.read_bytes()
+    win.select("lena-fischer")
+    panel = win.editor.promises
+    assert panel.groups[MINE].isVisibleTo(panel) and not panel.groups[THEIRS].isVisibleTo(panel)
+    assert panel.direction() == MINE
+    assert panel.entry.text.placeholderText() == "答应了对方什么？写好按回车"
+    panel.picker.buttons[THEIRS].click()
+    assert panel.direction() == THEIRS
+    assert panel.entry.text.placeholderText() == "对方答应了什么？写好按回车"
+    _add_promise(win, "帮忙介绍做遥感的朋友", "2027-03-04")
+    assert panel.groups[THEIRS].isVisibleTo(panel)
+    assert panel.group_titles[THEIRS].text() == GROUP_TITLES[THEIRS]
+    assert [r.label.text() for r in panel.rows_in(THEIRS)] == ["帮忙介绍做遥感的朋友"]
+    assert [r.label.text() for r in panel.rows_in(MINE)] == ["把简历按她说的改成一页"]
+    assert panel.direction() == THEIRS                     # stays for the next one
+    _add_promise(win, "给项目反馈")
+    assert [r.label.text() for r in panel.rows_in(THEIRS)] == ["帮忙介绍做遥感的朋友", "给项目反馈"]
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "+### 对方答应我的", "+- [ ] 帮忙介绍做遥感的朋友（截止 2027-03-04）", "+- [ ] 给项目反馈", "+"]
+    assert "把简历按她说的改成一页\n\n### 对方答应我的\n" in path.read_text(encoding="utf-8")
+    # The reminders say who owes whom; what they promised is there to chase.
+    assert win.show_reminders()
+    rows = {r.title.text(): (r.detail.text(), r.pill.text()) for r in win.reminders_page.rows}
+    assert rows["帮忙介绍做遥感的朋友"] == ("Lena Fischer 答应我", "过期 1 天")
+    assert rows["把简历按她说的改成一页"] == ("我答应 Lena Fischer", "")
+    assert rows["给项目反馈"] == ("Lena Fischer 答应我", "")
+
+
+def test_cancel_and_reopen_a_follow_up(win, lib):
+    from forest.vault.body import CANCELLED, OPEN
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    panel = win.editor.promises
+    row = panel.rows[0]
+    assert row.act_cancel.isVisible() and not row.act_reopen.isVisible()
+    row.act_cancel.trigger()
+    row = panel.rows[0]
+    assert row.task.state == CANCELLED and row.pill.text() == "已取消"
+    assert row.label.property("done") and not row.check.isChecked() and row.check.cancelled
+    assert row.act_reopen.isVisible() and not row.act_cancel.isVisible()
+    assert not row.act_postpone.isVisible()
+    assert "- [-] 把样地照片按编号整理好发给他" in win.editor.body_edit.toPlainText()
+    assert win.save_current()
+    assert win.show_reminders()
+    assert "把样地照片按编号整理好发给他" not in [r.title.text() for r in win.reminders_page.rows]
+    # A click on the tick of a cancelled one opens it again.
+    win.select("alex-morgan")
+    panel = win.editor.promises
+    panel.rows[0].check.click()
+    assert panel.rows[0].task.state == OPEN and not panel.rows[0].pill.text()
+    # A done one reopens the same way.
+    panel.rows[1].check.click()
+    assert panel.rows[1].task.state == OPEN
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["-- [x] 借的教材还回去", "+- [ ] 借的教材还回去"]
+
+
+def test_postpone_a_follow_up(win, lib):
+    path = lib / "people" / "lena-fischer.md"
+    before = path.read_bytes()
+    win.select("lena-fischer")
+    panel = win.editor.promises
+    assert not panel.rows[0].act_postpone.isVisible()      # nothing to move without a date
+    panel.start_postpone(0)
+    assert panel.edit_entry is None
+    panel.start_edit(0)
+    panel.edit_entry.due.setText("2027-03-01")
+    panel.edit_entry._update()
+    panel.edit_entry.btn.click()
+    row = panel.rows[0]
+    assert row.pill.text() == "过期 4 天" and row.act_postpone.isVisible()
+    row.act_postpone.trigger()
+    entry = panel.edit_entry
+    # Overdue: a week from today, not from the old date.
+    assert entry.due.text() == "2027-03-12" and entry.btn.isEnabled()
+    entry.due.setText("2027-03-01")
+    entry._update()
+    assert not entry.btn.isEnabled()                       # the same date is no postponement
+    entry.btn_cancel.click()
+    assert panel.edit_entry is None and panel.rows[0].isVisibleTo(panel)
+    panel.start_postpone(0)
+    panel.edit_entry.due.line.returnPressed.emit()
+    row = panel.rows[0]
+    assert row.pill.text() == "7 天后截止"
+    assert row.note.isVisibleTo(row) and row.note.text() == "原定 2027-03-01，已延期"
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "-- [ ] 把简历按她说的改成一页", "+- [ ] 把简历按她说的改成一页（截止 2027-03-12，原定 2027-03-01）"]
+
+
+def test_follow_up_menu_offers_what_fits_the_state(win):
+    win.select("alex-morgan")
+    open_row, done_row = win.editor.promises.rows
+    assert [a.isVisible() for a in (open_row.act_postpone, open_row.act_cancel, open_row.act_reopen)] == \
+        [False, True, False]
+    assert [a.isVisible() for a in (done_row.act_postpone, done_row.act_cancel, done_row.act_reopen)] == \
+        [False, False, False]
+    assert done_row.check.toolTip() == "标记为没做完"
+
+
 # ------------------------------------------------------------- conflicts
 def test_conflict_cancel_keeps_both_versions(win, lib):
     path = lib / "people" / "lena-fischer.md"
@@ -801,7 +907,7 @@ def test_reminders_is_the_home_page(win):
     assert win.nav_reminders.isChecked()
     assert win.nav_reminders.badge.text() == "3"
     assert win.reminders_page.section_titles() == [
-        "该联系了  3", "承诺与跟进  5"]
+        "该联系了  3", "待跟进事项  5"]
     first = win.reminders_page.rows[0]
     assert first.stem == "chen-yu" and first.pill.text() == "过期 4 天"
     assert first.detail.text() == "春节后问候"
@@ -2049,7 +2155,7 @@ def test_contact_group_and_one_email_is_one_plain_line(win, lib):
     win.select("lena-fischer")
     titles = [w.text() for w in win.editor.column.findChildren(QtWidgets.QLabel)
               if w.objectName() == "CardTitle"]
-    assert titles[:5] == ["身份", "基本信息", "重要日期", "联系方式", "承诺与跟进"]
+    assert titles[:5] == ["身份", "基本信息", "重要日期", "联系方式", "待跟进事项"]
     email = win.editor.binding("email").widget
     assert isinstance(email, TagEdit)
     email.add("lena@example.de")
@@ -2406,6 +2512,7 @@ def test_profile_values_share_one_column(win, lib, lang):
     """Every value on the profile starts at the same x, whatever kind of
     widget draws it: text fields, the computed age, the first tag chip and
     the 「添加资料」 button."""
+    from PySide6.QtCore import Qt
     from forest import i18n
     from forest.gui import theme
     i18n.set_language(lang)
@@ -2434,7 +2541,8 @@ def test_profile_values_share_one_column(win, lib, lang):
     assert left(chip) == column + theme.VALUE_INSET
     assert left(ed.btn_add_field) == column
     labels = [w for w in ed.column.findChildren(QtWidgets.QLabel)
-              if w.objectName() == "FieldLabel" and w.isVisible()]
+              if w.objectName() == "FieldLabel" and w.isVisible()
+              and w.alignment() & Qt.AlignmentFlag.AlignRight]   # not the contact interval's hint
     assert len({left(w) + w.width() for w in labels}) == 1      # one right-aligned label column
 
 
