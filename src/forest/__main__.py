@@ -60,7 +60,15 @@ def main(argv: list[str] | None = None) -> int:
     if target:
         win.open_library(target)
     win.show()
-    return app.exec()
+    code = app.exec()
+    if win.restart_command:
+        # 设置 › 界面语言 › 现在重启: the window closed like a quit; start again.
+        from . import relaunch
+        try:
+            relaunch.restart(win.restart_command)
+        except OSError:
+            win.prompter.language_restart_failed(None, i18n.resolve(win.settings.ui_language))
+    return code
 
 
 if __name__ == "__main__":

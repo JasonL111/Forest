@@ -15,12 +15,14 @@ Only forest's own wording is translated.  What is stored in person files
 language, and neither does the language the assistant writes drafts in.
 
 The language is process-wide and set once at start-up from the settings; a
-change in the Settings menu takes effect on the next start.
+change in the Settings menu takes effect on the next start (forest offers to
+restart, see relaunch.py).
 """
 
 from __future__ import annotations
 
 import os
+from contextlib import contextmanager
 
 ZH, EN_ = "zh", "en"
 LANGUAGES = (ZH, EN_)
@@ -56,6 +58,19 @@ def resolve(setting: str, environ=None) -> str:
 def set_language(lang: str) -> None:
     global _current
     _current = lang if lang in LANGUAGES else ZH
+
+
+@contextmanager
+def language_as(lang: str):
+    """Build text in ``lang`` for a moment: the restart question after a
+    language change is asked in the language just chosen.  Only for
+    building one dialog's strings; the window around it stays as it is."""
+    before = _current
+    set_language(lang)
+    try:
+        yield
+    finally:
+        set_language(before)
 
 
 def use_saved_setting() -> str:
