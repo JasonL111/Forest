@@ -164,3 +164,9 @@ docs/               设计说明、使用说明、安全设计和本文
 - 界面文字一律经过 `forest.i18n`：`tr("中文原文", name=值)` 在用到的地方翻译，`trn("{n} 人", n)` 处理英文单复数，模块级常量用 `tr_noop()` 标记、显示时再 `tr()`。中文原文就是键，英文写在 `src/forest/i18n/en.py`。`tests/test_i18n.py` 会检查每条界面文字都有英文、占位符一致、没有漏掉没翻译的中文。写进笔记的内容（段落标题、提示词、日期标记等）是数据，不翻译。
 - 不引入需要 pip 安装的运行时依赖；新依赖需要在 openSUSE 官方源里有对应的包。
 - 测试只用虚构数据，不要把真实笔记放进仓库、Issue 或日志。
+
+## 速记
+
+文本采集和复核位于 gui/capture_page.py。llm/capture.py 按实际 token 预算拆分身份目录，逐人请求结构化建议。capture.py 验证原文、操作和日期，生成 Change。vault/batch.py 预检版本并在独立文档上应用修改，再统一提交。其他输入方式可复用复核和保存层，目前没有音频采集或音频依赖。
+
+用 `QT_QPA_PLATFORM=offscreen python -m pytest tests/test_capture.py tests/test_gui.py -k capture` 检查模拟响应、界面与写入失败。模拟响应不能衡量模型质量。实机另用虚构资料测试同名、多人饭局、转述、否定、完成承诺和超长上下文，检查归档前后的 Markdown 和今天页。打包检查共用 packaging/check_window.py。

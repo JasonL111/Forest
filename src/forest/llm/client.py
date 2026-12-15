@@ -58,7 +58,7 @@ def health(socket_path: str, timeout: float = 2) -> int | None:
 def stream_chat(socket_path: str, key: str, messages: list[dict],
                 should_stop: Callable[[], bool] = lambda: False,
                 max_tokens: int | None = None, temperature: float | None = None,
-                timeout: float = 120, no_thinking: bool = False) -> Iterator[str]:
+                timeout: float = 120, no_thinking: bool = False, json_object: bool = False) -> Iterator[str]:
     """Yield text pieces of the answer as they arrive.
 
     Stopping (``should_stop`` returning True, or the caller abandoning the
@@ -66,6 +66,8 @@ def stream_chat(socket_path: str, key: str, messages: list[dict],
     generating straight away.
     """
     body: dict = {"messages": messages, "stream": True}
+    if json_object:
+        body["response_format"] = {"type": "json_object"}
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
     if temperature is not None:

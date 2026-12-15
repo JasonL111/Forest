@@ -94,6 +94,7 @@ class IdleLock(QObject):
         self.timer.stop()
         self.win._rescan_timer.stop()
         lib = self.win.library
+        self.win.capture_page.reset()
         lib.lock()
         # Hide native surfaces without ending pending QDialog.exec() calls.
         windows = [w for w in QApplication.topLevelWidgets() if w.isVisible() and w.windowHandle()]

@@ -203,6 +203,18 @@ class PrivateLibrary(Library):
             raise FileExistsError
         self._update({**self._files, name: self._put(data)})
 
+    def commit_notes(self, writes):
+        files = self._files.copy()
+        for path, (original, data) in writes.items():
+            name = path.relative_to(self.root).as_posix()
+            _validate(name)
+            if path.parent != self.people_dir or len(data) > MAX_NOTE_BYTES:
+                raise OSError
+            if (self.changed_on_disk(original) if original else self.exists(path)):
+                raise OSError
+            files[name] = self._put(data)
+        self._update(files)
+
     def save(self, person):
         data = person.doc.to_bytes()
         if person.read_only_reason or len(data) > MAX_NOTE_BYTES:

@@ -26,7 +26,9 @@ from ..i18n import tr, tr_noop, trn
 from ..search.filter import all_tags, filter_people
 from ..vault import ConflictError, Library, ReadOnlyError
 from ..vault.frontmatter import Document, FrontmatterError
-from .storage import StorageActions, IdleLock
+from .storage import StorageActions, IdleLock, confirm
+from .capture_page import CapturePage
+from ..vault import batch
 from ..vault import trash
 from ..vault.body import CANCELLED, BodyError
 from ..vault.person import BadField, Person
@@ -131,7 +133,10 @@ class NavRow(QPushButton):
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         qp.setPen(pen)
         qp.setBrush(Qt.BrushStyle.NoBrush)
-        if self.icon == "chat":
+        if self.icon == "capture":
+            qp.drawLine(QPointF(7, 14), QPointF(14, 7))
+            qp.drawLine(QPointF(10, 15), QPointF(15, 15))
+        elif self.icon == "chat":
             # a speech bubble: the assistant
             qp.setPen(Qt.PenStyle.NoPen)
             qp.setBrush(QColor(t.accent) if on else QColor("#ffffff"))
@@ -207,6 +212,8 @@ class MainWindow(StorageActions, QMainWindow):
         self.assistant = AssistantController(self.models)
         self._assistant_autostarted = False
         self._uninstalled = False
+        self.nav_capture = NavRow(tr("速记"), icon="capture")
+        self.nav_capture.clicked.connect(lambda: self.show_capture())
         self.nav_assistant = NavRow(tr("助手"), icon="chat")
         self.nav_assistant.setToolTip(tr("根据笔记问答、起草消息、想想下次聊什么"))
         self.nav_assistant.clicked.connect(lambda _=False: self.show_assistant())
@@ -221,6 +228,7 @@ class MainWindow(StorageActions, QMainWindow):
         # 今天 and 助手 are pages of their own, so they sit above the 联系人
         # group; everything under the 联系人 heading is about contacts.
         ll.addWidget(self.nav_reminders)
+        ll.addWidget(self.nav_capture)
         ll.addWidget(self.nav_assistant)
         ll.addSpacing(12)
         head = QHBoxLayout()
@@ -304,6 +312,8 @@ class MainWindow(StorageActions, QMainWindow):
         self.assistant_page.open_model_page.connect(self.show_model)
         self.assistant_page.record_contact.connect(self.log_contact_from_assistant)
         self.content.addWidget(self.assistant_page)
+        self.capture_page = CapturePage(self)
+        self.content.addWidget(self.capture_page)
         right = QWidget()
         right.setObjectName("Content")
         rl = QVBoxLayout(right)
@@ -457,6 +467,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.act_reload.setEnabled(has_person)
         self.act_reminders.setEnabled(has_lib)
         self.nav_reminders.setEnabled(has_lib)
+        self.nav_capture.setEnabled(has_lib)
         self.nav_assistant.setEnabled(has_lib)
 
     def action_add_field(self) -> None:
@@ -482,6 +493,13 @@ class MainWindow(StorageActions, QMainWindow):
         self._update_content()
 
     def _update_content(self) -> None:
+        capture = self.current is None and self.view == "capture" and self.library is not None
+        self.nav_capture.setChecked(capture)
+        if capture:
+            self.nav_reminders.setChecked(False)
+            self.nav_assistant.setChecked(False)
+            self.content.setCurrentWidget(self.capture_page)
+            return
         if self.current is not None:
             self.nav_reminders.setChecked(False)
             self.nav_assistant.setChecked(False)
@@ -555,6 +573,15 @@ class MainWindow(StorageActions, QMainWindow):
         return self.activate_library(lib)
 
     def activate_library(self, lib):
+        if batch.pending(lib):
+            if not confirm(self, tr("速记"), tr("发现未完成的归档。仅在信任此库时恢复原文件并移除该次新增的人物。"), tr("恢复")):
+                return False
+            try:
+                batch.recover(lib)
+            except Exception:
+                self.prompter.info(self, tr("速记"), tr("恢复失败，请检查资料库。"))
+                return False
+        self.capture_page.reset()
         self._today_undo = None
         self.reminders_page.hide_undo()
         if self.library and self.library.encrypted and self.library is not lib:
@@ -1261,6 +1288,14 @@ class MainWindow(StorageActions, QMainWindow):
         return True
 
     # ------------------------------------------------------------ assistant
+    def show_capture(self):
+        if not self.show_reminders():
+            return False
+        self.view = "capture"
+        self._update_content()
+        self.capture_page.input.setFocus()
+        return True
+
     def show_assistant(self) -> bool:
         """Leave the open person (asking about unsaved edits) and show 助手.
 
@@ -1500,6 +1535,7 @@ class MainWindow(StorageActions, QMainWindow):
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:
         if self._confirm_leave():
+            self.capture_page.reset()
             self.idle_lock.arm(False)
             if self.library and self.library.encrypted:
                 self.library.lock()

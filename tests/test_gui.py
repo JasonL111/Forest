@@ -1903,7 +1903,7 @@ def test_sidebar_puts_reminders_and_assistant_above_contacts(win, app):
     win.activateWindow()
     assert wait_for(app, win.isActiveWindow, timeout=5.0), "sidebar window never activated"
     sidebar = win.nav_reminders.parentWidget()
-    order = [win.nav_reminders, win.nav_assistant, win.sidebar_title,
+    order = [win.nav_reminders, win.nav_capture, win.nav_assistant, win.sidebar_title,
              win.search, win.tag_filter, win.list]
     ys = [w.mapTo(sidebar, w.rect().topLeft()).y() for w in order]
     assert ys == sorted(ys) and len(set(ys)) == len(ys), ys
@@ -1914,7 +1914,7 @@ def test_sidebar_puts_reminders_and_assistant_above_contacts(win, app):
     # Test the window's actual Tab traversal, not QApplication's transient
     # global focus (which can be None on the offscreen platform). QWidget's
     # focusWidget() remembers the focused child of this particular window.
-    chain = [win.nav_reminders, win.nav_assistant, win.btn_add,
+    chain = [win.nav_reminders, win.nav_capture, win.nav_assistant, win.btn_add,
              win.search, win.tag_filter, win.list]
     chain[0].setFocus()
     assert win.focusWidget() is chain[0]
@@ -2174,6 +2174,10 @@ def test_lock_dialog_real(win, app, tmp_path, monkeypatch):
     monkeypatch.setattr(encrypted, "_derive", lambda p, s: vc._derive_key(p, s, 8192, 1, 1))
     secret = "test password 123"
     win.activate_library(encrypted.PrivateLibrary.create(tmp_path / "new", secret))
+    import threading
+    win.show_capture()
+    win.capture_page.input.setPlainText("private draft")
+    pending = win.capture_page.stop = threading.Event()
     win.show()
     app.processEvents()
     attempts = []
@@ -2188,6 +2192,9 @@ def test_lock_dialog_real(win, app, tmp_path, monkeypatch):
     QTimer.singleShot(10, respond)
     win.idle_lock.timer.timeout.emit()
     assert attempts == [False, False]
+    assert pending.is_set() and not win.capture_page.input.toPlainText()
+    win.capture_page.finished(pending, None, ([], "late result"))
+    assert not win.capture_page.status.text()
     assert win.isVisible() and win.windowHandle().isVisible()
     assert win.library.is_library()
 
@@ -2977,3 +2984,130 @@ def test_exchange_dialog_hides_the_amount_until_asked(app):
     dlg = ExchangeDialog(None, TODAY, odd)
     assert dlg.kind.currentData() == "随礼" and dlg.amount_row.isHidden()
     dlg.deleteLater()
+
+
+def test_capture_navigation_and_review(win, monkeypatch):
+    from forest.llm.capture import Match
+    from forest.capture import Change
+    import threading
+
+    assert win.show_capture()
+    page = win.capture_page
+    assert win.content.currentWidget() is page
+    for note, ok in [("", False), ("   ", False), ("中\nEnglish", True), ("😀"*2000, True)]:
+        page.input.setPlainText(note)
+        assert page.analyze.isEnabled() == ok
+    page.input.insertPlainText("a")
+    assert page.input.toPlainText() == "😀"*2000 and "2000" in page.status.text()
+    page.input.setPlainText("Alex likes tea")
+    assert win.show_assistant() and win.show_capture()
+    assert page.input.toPlainText() == "Alex likes tea"
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    change = Change("impression", "likes tea", "Alex likes tea", False)
+    page.finished(page.stop, None, ([Match("Alex", [], "new", [change])], ""))
+    assert page.save.isEnabled()
+    page.cards[0].items[0].editors["value"].setText("likes green tea")
+    page.commit()
+    assert any("likes green tea" in p.body for p in win.people.values())
+    assert not page.input.toPlainText() and not page.save.isEnabled()
+    page.input.setPlainText("keep")
+    page.start()
+    stop = page.stop = threading.Event()
+    page.input.insertPlainText("edited")
+    page.finished(stop, None, ([Match("Alex")], ""))
+    assert stop.is_set() and not page.cards
+
+
+def test_capture_local_pipeline(win, app, monkeypatch):
+    """Use the real worker and UI with deterministic socket-boundary fakes."""
+    import json
+    from forest.gui.llm_control import Status
+    from forest.llm import client
+
+    win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("陈雨和林风吃饭。林风喜欢白茶。")
+    requests = []
+
+    def fake(sock, key, messages, *args, **kwargs):
+        assert len(messages) == 2 and kwargs["json_object"]
+        data = json.loads(messages[1]["content"])
+        requests.append(data)
+        if "catalog" in data:
+            yield json.dumps({"people": [{"mention": name, "ids": [], "named": True}
+                                         for name in ("陈雨", "林风")]})
+        else:
+            changes = [dict(op="interaction", value="吃饭", source="陈雨和林风吃饭。", uncertain=False)]
+            if data["target"] == "林风":
+                assert not data["existing"]
+                changes.append(dict(op="impression", value="喜欢白茶", source="林风喜欢白茶。", uncertain=False))
+            else:
+                assert "陈雨" in data["existing"] and "Alex Morgan" not in data["existing"]
+            yield json.dumps({"changes": changes})
+
+    monkeypatch.setattr(client, "prompt_tokens", lambda *a, **kw: 200)
+    monkeypatch.setattr(client, "stream_chat", fake)
+    monkeypatch.setattr(win.models, "running_ctx", 4096)
+    monkeypatch.setattr(win.models, "status", Status("ready", "OK"))
+    page.analyze.click()
+    assert wait_for(app, lambda: page.save.isEnabled()), page.status.text()
+    assert len(requests) == 3 and len(page.cards) == 2
+    assert "陈雨" in page.refs.toPlainText()
+    assert all(p.name != "林风" for p in win.library.scan().people)
+    page.save.click()
+    page.commit()
+    saved = {p.name: p for p in win.library.scan().people}
+    assert "喜欢白茶" in saved["林风"].body
+    for name in ("陈雨", "林风"):
+        assert saved[name].body.count("吃饭") == 1
+    assert not page.input.toPlainText() and not page.cards
+
+
+def test_capture_conflict_and_switch(win, tmp_path, monkeypatch):
+    import threading
+    from forest.capture import Change
+    from forest.llm.capture import Match
+
+    win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex")
+    requests = []
+    monkeypatch.setattr(page, "run", requests.append)
+    page.start()
+    page.stop = threading.Event()
+    key = next(iter(page.people))
+    m = Match("Alex", [key], key, [Change("name", "Alex", "Alex", False)])
+    page.finished(page.stop, None, ([m], ""))
+    page.select(True)
+    assert not page.save.isEnabled()
+    card = page.cards[0]
+    card.items[0].check.setChecked(True)
+    assert page.save.isEnabled()
+    card.choose(1)
+    assert requests[-1] is card and not page.save.isEnabled() and not m.changes
+    stop = page.stop = threading.Event()
+    (tmp_path / "other" / "people").mkdir(parents=True)
+    assert win.open_library(tmp_path / "other")
+    page.finished(stop, card, ([Change("org", "test", "test", False)], ""))
+    assert stop.is_set() and not page.input.toPlainText() and not page.cards
+
+
+def test_capture_cancel_failure_and_close(win, monkeypatch):
+    import threading
+
+    win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("draft")
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, (None, "error"))
+    assert page.input.toPlainText() == "draft" and page.status.text() == "error"
+    pending = page.stop = threading.Event()
+    page.cancel.click()
+    assert pending.is_set() and page.input.toPlainText() == "draft"
+    pending = page.stop = threading.Event()
+    assert win.close()
+    assert pending.is_set() and not page.input.toPlainText()
