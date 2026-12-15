@@ -130,6 +130,13 @@ def _label(text: str, name: str) -> QLabel:
     return lab
 
 
+def _inset_label(text: str, name: str) -> QLabel:
+    """A label in a card's value column, its text where a field's text sits."""
+    lab = _label(text, name)
+    lab.setContentsMargins(theme.VALUE_INSET, 0, 0, 0)
+    return lab
+
+
 def _hairline() -> QFrame:
     f = QFrame()
     f.setObjectName("Hairline")
@@ -450,8 +457,14 @@ class PersonEditor(QWidget):
                 card = _Card()
                 for key in keys:
                     if key == "age":
-                        self.age_label = _label("", "FieldLabel")
-                        self.age_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                        # Worked out from the birthday, so read-only, but drawn
+                        # as a field like its neighbours: same font, same
+                        # column, same row height.
+                        self.age_label = QLineEdit()
+                        self.age_label.setObjectName("AgeValue")
+                        self.age_label.setReadOnly(True)
+                        self.age_label.setPlaceholderText(tr("未填写"))
+                        self.age_label.setAccessibleName(field_label(key))
                         card.add_row(field_label(key), self.age_label)
                         continue
                     kind = labels[key][1] if key in labels else None
@@ -476,6 +489,7 @@ class PersonEditor(QWidget):
                                                    editable and widget.isEnabled()))
                 if title == L.GROUP_OTHER and not read_only_person:
                     self.btn_add_field = QPushButton(tr(L.ADD_FIELD))
+                    self.btn_add_field.setObjectName("AddField")
                     self.btn_add_field.setProperty("flat", True)
                     self.btn_add_field.setCursor(Qt.CursorShape.PointingHandCursor)
                     self.btn_add_field.clicked.connect(self.add_field_requested)
@@ -593,7 +607,7 @@ class PersonEditor(QWidget):
 
     def _add_important_dates(self) -> None:
         card = _Card()
-        self.birthday_status = _label("", "Hint")
+        self.birthday_status = _inset_label("", "Hint")
         self.birthday_status.setWordWrap(True)
         card.add_row(None, self.birthday_status)
         self._date_rows = QWidget()
@@ -612,7 +626,8 @@ class PersonEditor(QWidget):
         age = dates.age_on(birthday, self._today())
         # Keep older manually recorded ages, but don't infer from partial birthdays.
         legacy_age = self.person.field("age")
-        self.age_label.setText(str(age) if age is not None else legacy_age or tr("未填写"))
+        self.age_label.setText(str(age) if age is not None else legacy_age or "")
+        self.age_label.setCursorPosition(0)
         self.age_label.setToolTip(tr("根据完整生日计算周岁") if age is not None else "")
         if self.birthday_status is not None:
             if age is not None:
@@ -641,8 +656,8 @@ class PersonEditor(QWidget):
             row = QWidget()
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
-            label = _label(" · ".join((entry.title, entry.date.isoformat(),
-                                      tr(REPEAT_LABELS[entry.repeat]), lead_label(entry.lead))), "Hint")
+            label = _inset_label(" · ".join((entry.title, entry.date.isoformat(),
+                                            tr(REPEAT_LABELS[entry.repeat]), lead_label(entry.lead))), "Hint")
             label.setWordWrap(True)
             h.addWidget(label, 1)
             if editable:
@@ -655,7 +670,7 @@ class PersonEditor(QWidget):
                     h.addWidget(btn)
             lay.addWidget(row)
         if unreadable:
-            warning = _label(tr("部分重要日期无法在界面中读取，原始内容已保留。"), "Hint")
+            warning = _inset_label(tr("部分重要日期无法在界面中读取，原始内容已保留。"), "Hint")
             warning.setWordWrap(True)
             lay.addWidget(warning)
         if editable:
@@ -707,7 +722,8 @@ class PersonEditor(QWidget):
             w.setEnabled(False)
             return w
         if kind == LIST:
-            w = TagEdit(placeholder=tr(L.PLACEHOLDERS.get(key, tr_noop("添加…"))))
+            w = TagEdit(placeholder=tr(L.PLACEHOLDERS.get(key, tr_noop("添加…"))),
+                        chip_inset=theme.VALUE_INSET)
             w.set_values(_as_list(original))
             w.changed.connect(self._on_edited)
         elif kind == DATE:

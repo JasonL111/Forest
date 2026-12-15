@@ -125,6 +125,12 @@ CHINESE_FONTS = {
 _STRATEGY = {"wenkai": QFont.StyleStrategy.PreferDefault,
              "sourcehan": QFont.StyleStrategy.PreferQuality}
 LATIN_FAMILIES = ("JetBrains Mono", "JetBrains Mono NL")
+# Every value on the profile starts at the same x.  A text field draws its
+# text VALUE_PAD px inside a 1 px (transparent) border, so anything else in
+# the value column (chips, read-only values, the flat "add" buttons) keeps
+# its text or its edge VALUE_INSET px in from the column.
+VALUE_PAD = 8
+VALUE_INSET = VALUE_PAD + 1
 
 
 def font_families(system_family: str, installed, chinese: str = DEFAULT_CHINESE_FONT) -> list[str]:
@@ -371,17 +377,19 @@ QRadioButton::indicator:checked:disabled {{ border-color: {_mix(t.card, t.accent
                   padding: 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
 #Card QSpinBox:hover {{ background: {t.field}; }}
 #Card QSpinBox:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 4px 7px; }}
-#Verbatim {{ color: {t.tertiary}; font-style: italic; }}
+#Verbatim {{ color: {t.tertiary}; font-style: italic; padding: 6px {VALUE_INSET}px; }}
 #RemoveField {{ color: {t.tertiary}; background: transparent; border: none; font-size: 15px; padding: 0 6px; }}
 #RemoveField:hover {{ color: {t.danger}; }}
 
 #Card QLineEdit {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
-                   padding: 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
+                   padding: 5px {VALUE_PAD}px; color: {t.text}; selection-background-color: {t.accent}; }}
 #Card QLineEdit:hover {{ background: {t.field}; }}
-#Card QLineEdit:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 4px 7px; }}
+#Card QLineEdit:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 4px {VALUE_PAD - 1}px; }}
 #Card QLineEdit:read-only {{ color: {t.secondary}; }}
 #Card QLineEdit:read-only:hover {{ background: transparent; }}
-QLineEdit[invalid="true"], #Card QLineEdit[invalid="true"] {{ border: 2px solid {t.danger}; padding: 4px 7px; }}
+#Card QLineEdit:read-only:focus {{ background: transparent; border: 1px solid transparent; padding: 5px {VALUE_PAD}px; }}
+QLineEdit[invalid="true"], #Card QLineEdit[invalid="true"] {{ border: 2px solid {t.danger}; padding: 4px {VALUE_PAD - 1}px; }}
+#Card QPushButton#AddField, #Card QPushButton#AddImportantDate {{ padding-left: {VALUE_INSET}px; padding-right: {VALUE_INSET}px; }}
 #Card QLineEdit#LanguageEdit {{ background: {t.field}; padding: 4px 10px; }}
 #Card QLineEdit#LanguageEdit:focus {{ background: {t.card}; padding: 3px 9px; }}
 #Card QLineEdit#LanguageEdit[invalid="true"] {{ border: 2px solid {t.danger}; padding: 3px 9px; }}

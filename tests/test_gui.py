@@ -2207,7 +2207,7 @@ def test_profile_dates_layout_and_live_age(win, lib):
     assert other_labels(win)[:3] == ["认识日期", "经过", "介绍人"]
     birthday = ed.binding("birthday").widget
     birthday.setText("2007/11")
-    assert ed.age_label.text() == "未填写"
+    assert ed.age_label.text() == "" and ed.age_label.placeholderText() == "未填写"
     assert "填写完整生日" in ed.birthday_status.text()
     birthday.setText("2007/3/8")
     assert ed.age_label.text() == "19"
@@ -2220,6 +2220,42 @@ def test_profile_dates_layout_and_live_age(win, lib):
     assert win.nav_reminders.badge.text() == "4"
     assert b"important_dates" not in (lib / "people" / "lena-fischer.md").read_bytes()
     assert b"\nage:" not in (lib / "people" / "lena-fischer.md").read_bytes()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_profile_values_share_one_column(win, lib, lang):
+    """Every value on the profile starts at the same x, whatever kind of
+    widget draws it: text fields, the computed age, the first tag chip and
+    the 「添加资料」 button."""
+    from forest import i18n
+    from forest.gui import theme
+    i18n.set_language(lang)
+    path = lib / "people" / "lena-fischer.md"
+    path.write_bytes(path.read_bytes().replace(
+        b"language: en\n", b"language: zh, en\nhometown: \xe5\xa4\xa9\xe6\xb4\xa5\nbirthday: 2007/10/29\n"))
+    win.rescan()
+    win.select("lena-fischer")
+    win.resize(1100, 900)
+    win.show()
+    QtWidgets.QApplication.processEvents()
+    ed = win.editor
+
+    def left(w):
+        return w.mapTo(ed.column, w.rect().topLeft()).x()
+
+    fields = [ed.binding(k).widget for k in ("name", "hometown", "birthday", "location", "language", "role")]
+    fields.append(ed.age_label)
+    assert all(isinstance(w, QtWidgets.QLineEdit) for w in fields)
+    assert len({left(w) for w in fields}) == 1
+    column = left(fields[0])
+    assert ed.age_label.isReadOnly() and ed.age_label.height() == ed.binding("birthday").widget.height()
+    assert left(ed.binding("met").widget.line) == column
+    chip = ed.binding("tags").widget.chips()[0]
+    assert left(chip) == column + theme.VALUE_INSET
+    assert left(ed.btn_add_field) == column
+    labels = [w for w in ed.column.findChildren(QtWidgets.QLabel)
+              if w.objectName() == "FieldLabel" and w.isVisible()]
+    assert len({left(w) + w.width() for w in labels}) == 1      # one right-aligned label column
 
 
 def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
