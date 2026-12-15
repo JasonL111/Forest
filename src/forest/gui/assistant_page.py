@@ -16,7 +16,7 @@ from typing import Callable
 from PySide6.QtCore import QEvent, QMimeData, QStringListModel, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QCompleter, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit,
+    QCompleter, QFrame, QHBoxLayout, QLayout, QLineEdit,
     QPlainTextEdit, QScrollArea, QSizePolicy, QToolButton,
     QVBoxLayout, QWidget,
 )
@@ -27,6 +27,7 @@ from ..llm import prompts
 from ..search import filter as tagfilter
 from ..search import retrieve as rt
 from ..vault.person import Person
+from .answer_view import KLIPPER_HINT, AnswerView
 from .assistant import AssistantController
 from .editor import _Card, _centered, _hairline, _label, _Segmented
 from .llm_control import ModelController, Status
@@ -37,7 +38,6 @@ from .widgets import ChevronCombo, Switch
 # Room for the note wrappers and the chat template around the notes.
 WRAP_OVERHEAD = 300
 NO_TAG = tr_noop("不限")
-KLIPPER_HINT = "x-kde-passwordManagerHint"
 LAYER_LABELS = {rt.MANUAL: tr_noop("你选的"), rt.TAG: tr_noop("带这个标签"), rt.MENTION: tr_noop("问题里提到了"),
                 rt.KEYWORD: tr_noop("关键词相关")}
 PLACEHOLDERS = {
@@ -320,11 +320,7 @@ class AssistantPage(QWidget):
         self.not_found = _label(tr("笔记里没有"), "Pill")
         self.not_found.setProperty("tone", "overdue")
         self.not_found.setToolTip(tr("模型说笔记里找不到问到的信息"))
-        self.answer = QLabel()
-        self.answer.setObjectName("AnswerText")
-        self.answer.setWordWrap(True)
-        self.answer.setTextFormat(Qt.TextFormat.PlainText)
-        self.answer.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.answer = AnswerView(confirm=self._confirm_link)
         self.answer_state = _label("", "Hint")
         self.answer_state.setWordWrap(True)
         self.btn_copy = _button(tr("复制"), flat=True)
@@ -688,13 +684,14 @@ class AssistantPage(QWidget):
         if not self._accept_turn:
             return
         self._answer += text
-        self.answer.setText(self._answer)
+        self.answer.append(text)
 
     def _on_finished(self, err: str, stopped: bool) -> None:
         if not self._accept_turn:
             self._update_buttons()
             return
         self._accept_turn = False
+        self.answer.finish()
         if err:
             self.answer_state.setText(err)
         elif stopped:
@@ -761,6 +758,9 @@ class AssistantPage(QWidget):
         else:
             text = tr("没能打开邮件程序：{how}。可以用「复制」手动粘贴。", how=how)
         self.answer_state.setText(" ".join(t for t in (text, self._mail_note) if t))
+
+    def _confirm_link(self, url: str) -> bool:
+        return self.prompter is not None and self.prompter.confirm_link(self.window(), url)
 
     def _copy_secret(self, text: str) -> None:
         data = QMimeData()

@@ -344,7 +344,8 @@ QPushButton#NavRow:checked {{ background: {t.accent}; }}
 #QuestionEdit {{ background: {t.field}; border: 1px solid transparent; border-radius: 10px;
                  padding: 6px 8px; color: {t.text}; font-size: 14px; }}
 #QuestionEdit:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 5px 7px; }}
-#AnswerText {{ color: {t.text}; font-size: 14px; background: transparent; }}
+#AnswerText {{ color: {t.text}; font-size: 14px; background: transparent; border: none;
+               selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
 #Card QComboBox {{ background: {t.field}; border: 1px solid transparent; border-radius: 7px;
                   padding: 4px 10px; color: {t.text}; }}
 #Card QComboBox:hover {{ border: 1px solid {t.hairline}; }}
