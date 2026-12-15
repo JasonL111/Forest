@@ -116,6 +116,15 @@ class FakePrompter:
         self.asked.append(("prepare_mail", list(addresses), subject, name))
         return self._next("prepare_mail")
 
+    def choose_contacts_file(self, parent, start):
+        return self._next("contacts_file")
+
+    def import_contacts(self, parent, result, entries, file_name, names, exists):
+        self.asked.append(("import_contacts", file_name,
+                           [(e.contact.name, e.action, e.match) for e in entries]))
+        answer = self._next("import_contacts", False)
+        return answer(entries) if callable(answer) else answer
+
     def info(self, parent, title, text):
         self.asked.append(("info", title))
         self.info_text = text
@@ -2539,3 +2548,125 @@ def test_free_chat_requires_explicit_references_and_forgets_removed_history(win,
     page.question.setPlainText("Another chat")
     page.send()
     assert sent[-1][-1]["content"] == "Another chat" and len(sent[-1]) == 2
+
+
+# --------------------------------------------------------- contacts import
+CONTACTS = Path(__file__).parent / "fixtures" / "contacts"
+
+
+def test_import_contacts_cancel_writes_nothing(win, lib):
+    before = snapshot(lib)
+    win.prompter.queue("contacts_file", str(CONTACTS / "iphone-30.vcf"))
+    assert not win.action_import_contacts()                  # the preview was cancelled
+    asked = [a for a in win.prompter.asked if a[0] == "import_contacts"][0]
+    assert asked[1] == "iphone-30.vcf"
+    assert ("孙悦", "create", "") in asked[2]
+    assert ("Lena Fischer", "skip", "lena-fischer") in asked[2]
+    assert snapshot(lib) == before
+
+
+def test_import_contacts_creates_and_merges(win, lib):
+    lena_before = (lib / "people" / "lena-fischer.md").read_bytes()
+
+    def merge_lena(entries):
+        for e in entries:
+            if e.match == "lena-fischer":
+                e.action = "merge"
+        return True
+    win.prompter.queue("contacts_file", str(CONTACTS / "iphone-30.vcf"))
+    win.prompter.queue("import_contacts", merge_lena)
+    assert win.action_import_contacts()
+    assert "sun-yue" in win.people and win.people["sun-yue"].name == "孙悦"
+    assert win.people["sun-yue"].phones == ["(541) 555-0142"]
+    pic = lib / "people" / "avatars" / "sun-yue.jpg"
+    assert pic.read_bytes().startswith(b"\xff\xd8\xff")     # re-encoded by forest, not the PNG
+    assert stat.S_IMODE(pic.stat().st_mode) == 0o600
+    lena = (lib / "people" / "lena-fischer.md").read_bytes()
+    changed = diff_lines(lena_before, lena)
+    assert changed == ["+email: [lena.fischer@cascade.example]", "+phone: [+1 503 555 0199]"]
+    assert win.prompter.asked[-1][0] == "info"
+    assert "新建 1 人，合并 1 人，跳过 0 人" in win.prompter.info_text
+
+
+def test_import_contacts_into_open_person_asks_about_unsaved(win, lib):
+    assert win.open_person("lena-fischer")
+    win.editor.binding("org").widget.setText("Edited")
+    assert win.editor.has_changes()
+
+    def merge(entries):
+        for e in entries:
+            if e.match:
+                e.action = "merge"
+        return True
+    win.prompter.queue("contacts_file", str(CONTACTS / "iphone-30.vcf"))
+    win.prompter.queue("import_contacts", merge)
+    win.prompter.queue("unsaved", "cancel")
+    before = snapshot(lib)
+    assert not win.action_import_contacts()
+    assert snapshot(lib) == before                           # stopped before writing
+    win.prompter.queue("contacts_file", str(CONTACTS / "iphone-30.vcf"))
+    win.prompter.queue("import_contacts", merge)
+    win.prompter.queue("unsaved", "discard")
+    assert win.action_import_contacts()
+    assert win.current.emails == ["lena.fischer@cascade.example"]   # reloaded after the merge
+    assert not win.editor.has_changes()
+
+
+def test_import_contacts_bad_file(win, lib, tmp_path):
+    bad = tmp_path / "broken.csv"
+    bad.write_bytes(b'Name,Email\n"never closed,a@example.com\n')
+    win.prompter.queue("contacts_file", str(bad))
+    before = snapshot(lib)
+    assert not win.action_import_contacts()
+    assert win.prompter.asked[-1] == ("info", "没有导入")
+    assert "引号没有配对" in win.prompter.info_text
+    assert snapshot(lib) == before
+
+
+def test_import_dialog(app, lib):
+    from forest import contacts_import as ci
+    from forest.gui.import_dialog import ImportDialog, check_stems
+    from forest.vault import Library
+    library = Library(lib)
+    result = ci.parse((CONTACTS / "chinese-gbk.csv").read_bytes(), "chinese-gbk.csv")
+    people = library.scan().people
+    taken = lambda s: library.exists(library.people_dir / f"{s}.md")
+    entries = ci.plan(result.contacts, people, taken)
+    dlg = ImportDialog(None, result, entries, "chinese-gbk.csv", {p.stem: p.name for p in people}, taken)
+    assert "读到 3 人" in dlg.findChild(QtWidgets.QLabel, "DialogText").text()
+    assert "微信、爱吃的菜" in dlg.findChild(QtWidgets.QLabel, "DialogText").text()
+    assert [e.action for e in entries] == ["create", "skip", "skip"]
+    assert dlg.ok_button.text() == "导入 1 人"
+    dlg.bulk.setCurrentIndex(1)                               # 全部合并: only rows with a match
+    assert [e.action for e in entries] == ["create", "merge", "skip"]
+    assert dlg.table.item(1, 3).text() == ""                  # merging needs no file name
+    dlg.table.item(0, 3).setText("Bad Name")
+    assert "文件名只能用" in check_stems(entries, taken)
+    dlg.table.item(0, 3).setText("alex-morgan")
+    assert "已经有人用了" in check_stems(entries, taken)
+    dlg.table.item(0, 3).setText("li-hua")
+    assert check_stems(entries, taken) == ""
+    dlg.combos[2].setCurrentIndex(1)                          # the repeated row: 仍然新建
+    assert entries[2].action == "create" and dlg.ok_button.text() == "导入 3 人"
+    dlg.deleteLater()
+
+
+def test_import_into_private_library_stays_encrypted(app, tmp_path, lib, monkeypatch):
+    from forest import contacts_import as ci, vaultcrypt as vc
+    from forest.gui import import_dialog
+    from forest.vault import Library, encrypted
+    from forest.vault.encrypted import PrivateLibrary
+    monkeypatch.setattr(encrypted, "_derive", lambda p, s: vc._derive_key(p, s, 8192, 1, 1))
+    private = PrivateLibrary.create(tmp_path / "sealed", "A unique long test password", Library(lib))
+    result = ci.parse((CONTACTS / "android-21.vcf").read_bytes(), "android-21.vcf")
+    entries = ci.plan(result.contacts, private.scan().people,
+                      lambda s: private.exists(private.people_dir / f"{s}.md"))
+    out = import_dialog.write(private, entries)
+    assert len(out.created) == 3 and out.photos == 1 and not out.failed
+    names = {p.name for p in private.scan().people}
+    assert {"赵一鸣", "钱多多"} <= names
+    assert private.read_avatar(out.created[0]).startswith(b"\xff\xd8\xff")
+    for f in (tmp_path / "sealed").rglob("*"):
+        if f.is_file():
+            data = f.read_bytes()
+            assert "赵一鸣".encode() not in data and b"yiming.zhao" not in data and b"PNG" not in data

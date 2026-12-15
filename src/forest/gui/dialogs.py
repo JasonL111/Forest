@@ -478,6 +478,17 @@ class Prompter:
     def uninstall(self, parent, items, keep: list[tuple[str, str]]) -> bool:
         return UninstallDialog(parent, items, keep).exec() == QDialog.DialogCode.Accepted
 
+    # ------------------------------------------------------------ contacts
+    def choose_contacts_file(self, parent, start: str) -> str | None:
+        path = pickers.open_file(parent, tr("选择通讯录文件"), start,
+                                 tr("通讯录 (*.vcf *.vcard *.csv *.VCF *.CSV)"))
+        return path or None
+
+    def import_contacts(self, parent, result, entries, file_name: str, names, exists) -> bool:
+        from .import_dialog import ImportDialog
+        dlg = ImportDialog(parent, result, entries, file_name, names, exists)
+        return dlg.exec() == QDialog.DialogCode.Accepted
+
     # ------------------------------------------------------------- avatars
     def choose_image(self, parent, start: str) -> str | None:
         names = {b"jpeg": "*.jpg *.jpeg *.JPG *.JPEG", b"png": "*.png *.PNG", b"webp": "*.webp *.WEBP"}

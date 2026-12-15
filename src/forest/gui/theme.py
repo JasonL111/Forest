@@ -457,6 +457,20 @@ QToolButton#RowMenu::menu-indicator {{ image: none; width: 0; }}
 #DialogCard {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 12px; }}
 #DialogCard QLineEdit {{ background: transparent; border: none; padding: 7px 4px; color: {t.text};
                          selection-background-color: {t.accent}; }}
+QTableWidget#ImportTable {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px;
+                            color: {t.text}; outline: 0; }}
+QTableWidget#ImportTable::item {{ padding: 2px 6px; border-bottom: 1px solid {t.hairline}; }}
+QTableWidget#ImportTable QHeaderView::section {{ background: {t.card}; color: {t.secondary}; border: none;
+                                               border-bottom: 1px solid {t.hairline}; padding: 6px;
+                                               font-size: 12px; font-weight: 600; }}
+QTableWidget#ImportTable QLineEdit {{ background: {t.field}; color: {t.text}; border: 1px solid {t.accent};
+                                     border-radius: 5px; padding: 1px 4px; }}
+QTableWidget#ImportTable QComboBox {{ background: {t.field}; border: 1px solid transparent; border-radius: 7px;
+                                     padding: 2px 26px 2px 8px; color: {t.text}; margin: 2px 4px; }}
+QTableWidget#ImportTable QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox#ImportBulk {{ background: {t.field}; border: 1px solid transparent; border-radius: 7px;
+                       padding: 4px 26px 4px 10px; color: {t.text}; }}
+QComboBox#ImportBulk::drop-down {{ border: none; width: 22px; }}
 QPlainTextEdit#DiffView {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px;
                            color: {t.text}; font-family: monospace; }}
 QCalendarWidget QWidget {{ alternate-background-color: {t.field}; }}

@@ -20,6 +20,7 @@ from .. import reminders as reminders_mod
 from .. import settings as settings_mod
 from .. import bundle, relaunch, uninstall
 from .. import vaultcrypt
+from .. import contacts_import
 from .. import i18n
 from ..i18n import tr, tr_noop, trn
 from ..search.filter import all_tags, filter_people
@@ -29,6 +30,7 @@ from .storage import StorageActions, IdleLock
 from ..vault import trash
 from ..vault.person import Person
 from .dialogs import Prompter
+from . import import_dialog
 from .avatars import AvatarError, AvatarStore, encode, load_source
 from . import theme
 from .editor import PersonEditor
@@ -41,6 +43,16 @@ from .assistant import AssistantController
 from .assistant_page import AssistantPage
 
 ALL_TAGS = tr_noop("全部标签")
+
+
+IMPORT_ERRORS = {
+    "unreadable": tr_noop("打不开这个文件，请检查权限。"),
+    "not-file": tr_noop("这不是一个普通文件。"),
+    "too-large": tr_noop("文件太大了（最多 64 MB）。"),
+    "encoding": tr_noop("读不出文件的文字编码。请另存为 UTF-8 再试。"),
+    "format": tr_noop("这不像是通讯录导出的 vCard 或 CSV 文件，或者文件已损坏（比如引号没有配对）。"),
+    "empty": tr_noop("文件里没有可导入的联系人。"),
+}
 
 
 def _breakable(path: Path) -> str:
@@ -340,6 +352,9 @@ class MainWindow(StorageActions, QMainWindow):
         self.act_import = QAction(tr("从加密文件导入…"), self)
         self.act_import.triggered.connect(self.action_import)
         m.addAction(self.act_import)
+        self.act_import_contacts = QAction(tr("导入通讯录（vCard / CSV）…"), self)
+        self.act_import_contacts.triggered.connect(self.action_import_contacts)
+        m.addAction(self.act_import_contacts)
         m.addSeparator()
         # The contact list already has a + button; retain its keyboard route.
         self.act_new = QAction(tr("新建人物…"), self)
@@ -429,6 +444,7 @@ class MainWindow(StorageActions, QMainWindow):
         for action in self.private_actions:
             action.setEnabled(private)
         self.act_export.setEnabled(has_lib)
+        self.act_import_contacts.setEnabled(has_lib)
         self.act_save.setEnabled(editable)
         self.act_reload.setEnabled(has_person)
         self.act_reminders.setEnabled(has_lib)
@@ -1195,6 +1211,59 @@ class MainWindow(StorageActions, QMainWindow):
         if self.vault_prompts.import_done(self, result):
             self.open_library(result.root)
         return True
+
+    # ------------------------------------------------------ contacts import
+    def _stem_taken(self, stem: str) -> bool:
+        """A note of this name exists, or waits in the 回收站 (its picture
+        would otherwise pass to the new note)."""
+        name = f"{stem}.md"
+        return (self.library.exists(self.library.people_dir / name)
+                or any(item.name == name for item in self.library.trashed()))
+
+    def action_import_contacts(self) -> bool:
+        """Read a .vcf or CSV file, show what would happen, write on 导入."""
+        if self.library is None:
+            return False
+        path = self.prompter.choose_contacts_file(self, str(Path.home()))
+        if not path:
+            return False
+        try:
+            result = contacts_import.parse(contacts_import.read_source(path), Path(path).name)
+        except contacts_import.ContactsError as e:
+            self.prompter.info(self, tr("没有导入"), tr(IMPORT_ERRORS.get(e.reason, IMPORT_ERRORS["format"])))
+            return False
+        if not result.contacts:
+            self.prompter.info(self, tr("没有导入"), tr("文件里没有带姓名、邮箱或电话的联系人。"))
+            return False
+        entries = contacts_import.plan(result.contacts, list(self.people.values()), self._stem_taken)
+        names = {stem: p.name for stem, p in self.people.items()}
+        if not self.prompter.import_contacts(self, result, entries, Path(path).name, names, self._stem_taken):
+            return False
+        merging_current = self.current is not None and any(
+            e.action == contacts_import.MERGE and e.match == self.current.stem for e in entries)
+        if merging_current and not self._confirm_leave():
+            return False
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            out = import_dialog.write(self.library, entries)
+        finally:
+            QApplication.restoreOverrideCursor()
+        for stem in out.created + out.merged:
+            self.avatars.forget(stem)
+        self.rescan()
+        if merging_current:
+            self.reload_current(force=True)
+        text = tr("新建 {created} 人，合并 {merged} 人，跳过 {skipped} 人。",
+                  created=len(out.created), merged=len(set(out.merged)), skipped=out.skipped)
+        if out.kept:
+            text += trn("\n合并时有 {n} 项和库里不一样，保留了库里的。", out.kept)
+        if out.failed:
+            text += trn("\n{n} 人没有写入：{names}。请检查库的状态、空间和权限。", len(out.failed),
+                        names=tr("、").join(out.failed[:5]) + (tr("等") if len(out.failed) > 5 else ""))
+        self.prompter.info(self, tr("导入完成") if not out.failed else tr("部分没有导入"), text)
+        if len(out.created) == 1 and not out.merged:
+            self.open_person(out.created[0])
+        return bool(out.created or out.merged)
 
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:
