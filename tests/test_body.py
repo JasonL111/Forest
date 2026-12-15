@@ -105,7 +105,7 @@ EXAMPLE = [
 
 
 def test_add_exchange_creates_table_without_amount_column():
-    body = "## 人情往来\n\n## 承诺与跟进\n"
+    body = "## 人情往来\n\n## 待跟进事项\n"
     for date, kind, item, occasion, note in reversed(EXAMPLE):     # out of order on purpose
         body = b.add_exchange(body, date, kind, item, occasion, note)
     assert body == (
@@ -117,7 +117,7 @@ def test_add_exchange_creates_table_without_amount_column():
         "| 2026-12-08 | 受邀 | 午餐 | 交流 |  |\n"
         "| 2026-12-10 | 帮忙 | 修改简历 | 求职 |  |\n"
         "| 2026-12-12 | 受助 | 引荐朋友 | 工作 | 已致谢 |\n\n"
-        "## 承诺与跟进\n")
+        "## 待跟进事项\n")
     rows = b.list_exchanges(body)
     assert [(e.date, e.kind, e.item, e.occasion, e.note) for e in rows] == EXAMPLE
     assert [e.given for e in rows] == [True, False, True, False, True, False]
@@ -179,7 +179,7 @@ def test_columns_found_by_header():
 
 
 def test_edit_and_delete_exchange():
-    body = "## 人情往来\n\n## 承诺与跟进\n"
+    body = "## 人情往来\n\n## 待跟进事项\n"
     for date, kind, item, occasion, note in EXAMPLE[:3]:
         body = b.add_exchange(body, date, kind, item, occasion, note)
     rows = b.list_exchanges(body)
@@ -257,7 +257,7 @@ DUE = dt.date(2027, 3, 20)
 ])
 def test_split_due(text, title, due):
     assert b.split_due(text) == (title, due)
-    t = b.Task(0, False, text, "- [ ] " + text)
+    t = b.Task(0, b.OPEN, text, "- [ ] " + text)
     assert (t.title, t.due) == (title, due)
 
 
@@ -269,18 +269,26 @@ def test_add_task_after_the_last_one():
 
 
 @pytest.mark.parametrize("body,expected", [
-    # The template's empty section: after the blank line under the heading.
-    ("## 答应过的事\n\n## 引荐\n", "## 答应过的事\n\n- [ ] 新的\n\n## 引荐\n"),
-    ("## 答应过的事\n## 引荐\n", "## 答应过的事\n- [ ] 新的\n\n## 引荐\n"),
-    ("## 答应过的事\n", "## 答应过的事\n- [ ] 新的\n"),
-    ("## 答应过的事", "## 答应过的事\n- [ ] 新的"),
-    # Text but no task yet: a list after the text, with a blank line between.
-    ("## 答应过的事\n说明\n\n## 引荐\n", "## 答应过的事\n说明\n\n- [ ] 新的\n\n## 引荐\n"),
+    # The template's empty section: the heading for the user's own promises.
+    ("## 答应过的事\n\n## 引荐\n", "## 答应过的事\n\n### 我答应对方的\n- [ ] 新的\n\n## 引荐\n"),
+    ("## 答应过的事\n## 引荐\n", "## 答应过的事\n\n### 我答应对方的\n- [ ] 新的\n\n## 引荐\n"),
+    ("## 待跟进事项\n", "## 待跟进事项\n\n### 我答应对方的\n- [ ] 新的\n"),
+    ("## 待跟进事项", "## 待跟进事项\n\n### 我答应对方的\n- [ ] 新的"),
+    # Text but no task yet: the heading and list after the text.
+    ("## 待跟进事项\n说明\n\n## 引荐\n", "## 待跟进事项\n说明\n\n### 我答应对方的\n- [ ] 新的\n\n## 引荐\n"),
     # No section: one is added at the end.
-    ("## 一句话\n测试\n", "## 一句话\n测试\n\n## 承诺与跟进\n\n- [ ] 新的\n"),
-    ("", "## 承诺与跟进\n\n- [ ] 新的\n"),
-    # Indented, starred lists keep their bullet.
+    ("## 一句话\n测试\n", "## 一句话\n测试\n\n## 待跟进事项\n\n### 我答应对方的\n- [ ] 新的\n"),
+    ("", "## 待跟进事项\n\n### 我答应对方的\n- [ ] 新的\n"),
+    # A plain list right under the section is the user's own; it grows,
+    # and indented, starred lists keep their bullet.
+    ("## 答应过的事\n- [ ] 旧的\n\n## 引荐\n", "## 答应过的事\n- [ ] 旧的\n- [ ] 新的\n\n## 引荐\n"),
     ("## 答应过的事\n  * [x] 旧的\n", "## 答应过的事\n  * [x] 旧的\n  * [ ] 新的\n"),
+    # The template's two empty headings.
+    ("## 待跟进事项\n### 我答应对方的\n### 对方答应我的\n## 引荐\n",
+     "## 待跟进事项\n### 我答应对方的\n- [ ] 新的\n\n### 对方答应我的\n## 引荐\n"),
+    # Only the other direction so far: the user's heading goes before it.
+    ("## 待跟进事项\n\n### 对方答应我的\n- [ ] 他的\n\n## 引荐\n",
+     "## 待跟进事项\n\n### 我答应对方的\n- [ ] 新的\n\n### 对方答应我的\n- [ ] 他的\n\n## 引荐\n"),
 ])
 def test_add_task_places(body, expected):
     assert b.add_task(body, "新的") == expected
@@ -322,7 +330,7 @@ def test_new_labels_keep_legacy_notes_and_structure_compatible():
     assert updated == ("## 人物印象\r\n保留正文\r\n## 近期关注  （近况）\r\n"
                        "```md\r\n## 答应过的事\r\n```\r\n"
                        "## 我能提供的帮助\r\n## 专长与资源\r\n"
-                       "## 人情往来\r\n## 承诺与跟进\r\n- [ ] 回信")
+                       "## 人情往来\r\n## 待跟进事项\r\n- [ ] 回信")
     assert b.section_text(before, "人物印象") == "## 一句话\r\n保留正文\r\n"
     assert b.section_text(updated, "一句话") == "## 人物印象\r\n保留正文\r\n"
     assert b.list_tasks(before)[0].text == b.list_tasks(updated)[0].text == "回信"
@@ -330,3 +338,115 @@ def test_new_labels_keep_legacy_notes_and_structure_compatible():
     assert b.add_exchange(updated, "2027-03-01", "送礼", "书", newline="\r\n").count("## 人情往来") == 1
     # The name between the two earlier ones still finds the same section.
     assert b.section_text("## 礼尚往来\n| x |\n", "人情往来") == "## 礼尚往来\n| x |\n"
+
+
+# ------------------------------------------------- two-way follow-ups
+TWO_WAY = ("## 待跟进事项\n"
+           "- [ ] 没有小标题也算我的\n"
+           "\n### 我答应对方的\n"
+           "- [ ] 发一份资料（截止 2027-03-20）\n"
+           "- [-] 下周约饭\n"
+           "\n### 对方答应我的\n"
+           "- [ ] 帮忙介绍朋友\n"
+           "- [X] 确认活动时间\n"
+           "#### 细节\n"
+           "- [ ] 小标题下面还是对方的\n"
+           "\n### 别的\n"
+           "- [ ] 不认识的小标题算我的\n"
+           "\n## 引荐\n"
+           "- [ ] 别的节不算\n")
+
+
+def test_follow_ups_know_who_promised_and_their_state():
+    got = [(t.direction, t.state, t.title) for t in b.list_tasks(TWO_WAY)]
+    assert got == [
+        (b.MINE, b.OPEN, "没有小标题也算我的"),
+        (b.MINE, b.OPEN, "发一份资料"),
+        (b.MINE, b.CANCELLED, "下周约饭"),
+        (b.THEIRS, b.OPEN, "帮忙介绍朋友"),
+        (b.THEIRS, b.DONE, "确认活动时间"),
+        (b.THEIRS, b.OPEN, "小标题下面还是对方的"),
+        (b.MINE, b.OPEN, "不认识的小标题算我的"),
+    ]
+    t = b.list_tasks(TWO_WAY)[2]
+    assert (t.cancelled, t.done, t.is_open) == (True, False, False)
+
+
+@pytest.mark.parametrize("body,expected", [
+    ("", "## 待跟进事项\n\n### 对方答应我的\n- [ ] 新的\n"),
+    ("## 待跟进事项\n- [ ] 我的\n\n## 引荐\n",
+     "## 待跟进事项\n- [ ] 我的\n\n### 对方答应我的\n- [ ] 新的\n\n## 引荐\n"),
+    ("## 待跟进事项\n### 我答应对方的\n### 对方答应我的\n## 引荐\n",
+     "## 待跟进事项\n### 我答应对方的\n### 对方答应我的\n- [ ] 新的\n\n## 引荐\n"),
+    ("## 待跟进事项\r\n### 对方答应我的\r\n- [ ] 他的\r\n",
+     "## 待跟进事项\r\n### 对方答应我的\r\n- [ ] 他的\r\n- [ ] 新的\r\n"),
+    ("## 待跟进事项\n### 我答应对方的\n- [ ] 我的", "## 待跟进事项\n### 我答应对方的\n- [ ] 我的\n\n### 对方答应我的\n- [ ] 新的"),
+])
+def test_add_their_promise(body, expected):
+    newline = "\r\n" if "\r\n" in body else "\n"
+    out = b.add_task(body, "新的", direction=b.THEIRS, newline=newline)
+    assert out == expected
+    assert [(t.direction, t.title) for t in b.list_tasks(out)][-1] == (b.THEIRS, "新的")
+
+
+def test_add_my_promise_goes_under_my_heading():
+    out = b.add_task(TWO_WAY, "推荐一本书")
+    assert out == TWO_WAY.replace("- [-] 下周约饭\n", "- [-] 下周约饭\n- [ ] 推荐一本书\n")
+    with pytest.raises(b.BodyError):
+        b.add_task(TWO_WAY, "x", direction="nobody")
+
+
+@pytest.mark.parametrize("state,mark", [(b.DONE, "x"), (b.CANCELLED, "-"), (b.OPEN, " ")])
+def test_set_state_changes_only_the_mark(state, mark):
+    t = b.list_tasks(TWO_WAY)[1]
+    out = b.set_state(TWO_WAY, t.line, t.raw, state)
+    assert out == TWO_WAY.replace("- [ ] 发一份资料", f"- [{mark}] 发一份资料")
+    with pytest.raises(b.BodyError):
+        b.set_state(TWO_WAY, t.line, t.raw, "maybe")
+
+
+def test_reopen_keeps_an_uppercase_x_until_it_changes():
+    t = b.list_tasks(TWO_WAY)[4]
+    assert b.set_state(TWO_WAY, t.line, t.raw, b.DONE) == TWO_WAY
+    assert "- [ ] 确认活动时间" in b.set_state(TWO_WAY, t.line, t.raw, b.OPEN)
+
+
+def test_postpone_keeps_the_first_date():
+    body = "## 待跟进事项\n### 对方答应我的\n  * [ ] 给反馈（截止 2027-03-20）\n"
+    t = b.list_tasks(body)[0]
+    once = b.postpone_task(body, t.line, t.raw, dt.date(2027, 3, 27))
+    assert once == body.replace("（截止 2027-03-20）", "（截止 2027-03-27，原定 2027-03-20）")
+    t = b.list_tasks(once)[0]
+    assert (t.title, t.due, t.first_due, t.postponed, t.direction) == (
+        "给反馈", dt.date(2027, 3, 27), DUE, True, b.THEIRS)
+    twice = b.postpone_task(once, t.line, t.raw, dt.date(2027, 4, 3))
+    assert "（截止 2027-04-03，原定 2027-03-20）" in twice
+    # Back to the first date: nothing left to record.
+    t = b.list_tasks(twice)[0]
+    assert b.postpone_task(twice, t.line, t.raw, DUE) == body
+    # No date before: postponing just sets one.
+    plain = "## 待跟进事项\n- [ ] 约饭\n"
+    t = b.list_tasks(plain)[0]
+    assert b.postpone_task(plain, t.line, t.raw, DUE) == "## 待跟进事项\n- [ ] 约饭（截止 2027-03-20）\n"
+    with pytest.raises(b.LineMismatch):
+        b.postpone_task(plain, t.line, "- [ ] 别的", DUE)
+
+
+def test_edit_keeps_the_postponement_record():
+    body = "## 待跟进事项\n- [ ] 寄书（截止 2027-03-27，原定 2027-03-20）\n"
+    t = b.list_tasks(body)[0]
+    assert b.edit_task(body, t.line, t.raw, "寄两本书", dt.date(2027, 3, 27)) == \
+        "## 待跟进事项\n- [ ] 寄两本书（截止 2027-03-27，原定 2027-03-20）\n"
+    assert b.edit_task(body, t.line, t.raw, "寄书", None) == "## 待跟进事项\n- [ ] 寄书\n"
+    assert b.edit_task(body, t.line, t.raw, "寄书", DUE) == "## 待跟进事项\n- [ ] 寄书（截止 2027-03-20）\n"
+
+
+@pytest.mark.parametrize("text,parsed", [
+    ("寄书（截止 2027-03-27，原定 2027-03-20）", ("寄书", dt.date(2027, 3, 27), DUE)),
+    ("寄书 (截止: 2027-03-27, 原定: 2027-03-20)", ("寄书", dt.date(2027, 3, 27), DUE)),
+    ("寄书（截止 2027-03-20，原定 2027-03-20）", ("寄书", DUE, None)),
+    ("寄书（截止 2027-03-27，原定 2027-02-30）", ("寄书（截止 2027-03-27，原定 2027-02-30）", None, None)),
+    ("寄书（截止 2027-03-27，原来 2027-03-20）", ("寄书（截止 2027-03-27，原来 2027-03-20）", None, None)),
+])
+def test_parse_due_with_first_date(text, parsed):
+    assert b.parse_due(text) == parsed

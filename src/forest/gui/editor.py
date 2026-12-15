@@ -198,6 +198,11 @@ class _Segmented(QFrame):
         self.buttons[0].setChecked(True)
 
 
+def _same(task: bodyops.Task) -> tuple:
+    """What makes two reads of a follow-up the same item in the same place."""
+    return task.state, task.direction, task.text
+
+
 def _centered(widget: QWidget) -> QWidget:
     """Wrap ``widget`` so that it stays a readable column in the middle."""
     outer = QWidget()
@@ -317,12 +322,14 @@ class PersonEditor(QWidget):
         self.column_lay = QVBoxLayout(self.column)
         self.column_lay.setContentsMargins(0, 8, 0, 28)
         self.column_lay.setSpacing(6)
-        # 承诺与跟进: tick, add, edit and delete promises.  They are stored as
-        # task lines in the notes, so every change goes through the notes.
+        # 待跟进事项: tick, add, edit, postpone, cancel and delete follow-ups,
+        # both ways.  They are stored as task lines in the notes, so every
+        # change goes through the notes.
         self.promises = PromisePanel()
-        self.promises.toggled.connect(self.toggle_task)
+        self.promises.state_changed.connect(self.set_task_state)
         self.promises.added.connect(self.add_task)
         self.promises.edited.connect(self.edit_task)
+        self.promises.postponed.connect(self.postpone_task)
         self.promises.deleted.connect(self.delete_task)
         # The promise panel outlives each rebuilt form (so a half-typed promise
         # survives a save).  Between forms it waits inside this hidden holder:
@@ -773,7 +780,7 @@ class PersonEditor(QWidget):
     def _refresh_tasks(self, force: bool = False) -> None:
         """Show the promises in the notes as they stand, unsaved edits included."""
         tasks = bodyops.list_tasks(self.body_edit.toPlainText()) if self.person else []
-        if not force and [(t.done, t.text) for t in tasks] == [(t.done, t.text) for t in self._tasks]:
+        if not force and [_same(t) for t in tasks] == [_same(t) for t in self._tasks]:
             self._tasks = tasks
             return
         self._tasks = tasks
@@ -997,15 +1004,15 @@ class PersonEditor(QWidget):
         if index is not None:
             fresh = p.tasks()
             if (not (0 <= index < len(shown)) or index >= len(fresh)
-                    or (fresh[index].done, fresh[index].text) != (shown[index].done, shown[index].text)):
-                self.message.emit(tr("笔记已改动，承诺与跟进已刷新，请再试一次。"))
+                    or _same(fresh[index]) != _same(shown[index])):
+                self.message.emit(tr("笔记已改动，待跟进事项已刷新，请再试一次。"))
                 self._reload_body()
                 return False
             task = fresh[index]
         try:
             change(task)
         except bodyops.LineMismatch:
-            self.message.emit(tr("笔记已改动，承诺与跟进已刷新，请再试一次。"))
+            self.message.emit(tr("笔记已改动，待跟进事项已刷新，请再试一次。"))
             self._reload_body()
             return False
         self._reload_body()
@@ -1026,12 +1033,16 @@ class PersonEditor(QWidget):
             self._loading = False
 
     def toggle_task(self, index: int, done: bool) -> bool:
-        return self._change_promises(index, lambda t: self.person.set_task(t, done))
+        return self.set_task_state(index, bodyops.DONE if done else bodyops.OPEN)
 
-    def add_task(self, text: str, due: dt.date | None = None) -> bool:
+    def set_task_state(self, index: int, state: str) -> bool:
+        return self._change_promises(index, lambda t: self.person.set_task_state(t, state))
+
+    def add_task(self, text: str, due: dt.date | None = None,
+                 direction: str = bodyops.MINE) -> bool:
         if not text.strip():
             return False
-        ok = self._change_promises(None, lambda _t: self.person.add_task(text, due))
+        ok = self._change_promises(None, lambda _t: self.person.add_task(text, due, direction))
         if ok:
             self.promises.reset_input()
         return ok
@@ -1040,6 +1051,9 @@ class PersonEditor(QWidget):
         if not text.strip():
             return False
         return self._change_promises(index, lambda t: self.person.edit_task(t, text, due))
+
+    def postpone_task(self, index: int, due: dt.date) -> bool:
+        return self._change_promises(index, lambda t: self.person.postpone_task(t, due))
 
     def delete_task(self, index: int) -> bool:
         return self._change_promises(index, lambda t: self.person.delete_task(t))
