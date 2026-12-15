@@ -444,6 +444,12 @@ QToolButton#RowMenu {{ background: transparent; border: none; border-radius: 6px
                        padding: 0 6px; font-size: 16px; }}
 QToolButton#RowMenu:hover {{ background: {t.field}; color: {t.text}; }}
 QToolButton#RowMenu::menu-indicator {{ image: none; width: 0; }}
+QPushButton#RowAction {{ background: {t.accent_soft}; color: {t.accent if not t.dark else t.text}; border: none;
+                         border-radius: 12px; padding: 3px 12px; min-height: 18px; font-size: 13px;
+                         font-weight: 600; }}
+QPushButton#RowAction:hover {{ background: {_mix(t.accent_soft, t.accent, 0.18)}; }}
+#UndoBar {{ background: {t.chip}; border-radius: 10px; }}
+#UndoText {{ color: {t.text}; background: transparent; }}
 #Card QLineEdit#PromiseInput {{ background: {t.field}; padding: 5px 10px; }}
 #Card QLineEdit#PromiseInput:focus {{ background: {t.card}; padding: 4px 9px; }}
 #Card #PromiseDue QLineEdit {{ background: {t.field}; padding: 5px 10px; }}

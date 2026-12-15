@@ -114,8 +114,9 @@ class _FormDialog(_Shell):
 class ContactDialog(_FormDialog):
     """Log a contact. The date defaults to today and can be changed."""
 
-    def __init__(self, parent, today: dt.date, occasion: str = ""):
-        super().__init__(parent, tr("记一次互动"), tr("会写在「往来记录」最上面，并把上次联系改成这一天。"), tr("记下"))
+    def __init__(self, parent, today: dt.date, occasion: str = "", name: str = ""):
+        super().__init__(parent, tr("记一次和 {name} 的互动", name=name) if name else tr("记一次互动"),
+                         tr("会写在「往来记录」最上面，并把上次联系改成这一天。"), tr("记下"))
         self.date = DateEdit(self)
         self.date.setText(today.isoformat())
         self.occasion = QLineEdit(occasion, self)
@@ -134,6 +135,29 @@ class ContactDialog(_FormDialog):
 
     def values(self):
         return (dt.date.fromisoformat(self.date.text().strip()), self.occasion.text(), self.content.text())
+
+
+class PostponeDialog(_FormDialog):
+    """推迟提醒 › 选日期…: the day to be reminded (or the new due date)."""
+
+    def __init__(self, parent, title: str, text: str, start: dt.date, earliest: dt.date):
+        super().__init__(parent, title, text, tr("推迟"))
+        self.earliest = earliest
+        self.date = DateEdit(self)
+        self.date.setText(start.isoformat())
+        self.add_row(tr("日期"), self.date)
+        self.date.line.setFocus()
+        self.date.line.selectAll()
+
+    def validate(self) -> str:
+        if not self.date.text().strip() or not self.date.is_valid():
+            return tr("日期要写成 YYYY-MM-DD")
+        if dt.date.fromisoformat(self.date.text().strip()) < self.earliest:
+            return tr("要选 {date} 或更晚的日子", date=self.earliest.isoformat())
+        return ""
+
+    def values(self) -> dt.date:
+        return dt.date.fromisoformat(self.date.text().strip())
 
 
 class MailDialog(_FormDialog):
@@ -474,8 +498,12 @@ class Prompter:
         return ChoiceDialog(parent, tr("打开这个链接？"), tr("{target}会用系统默认程序打开：\n{url}", target=target, url=url),
                             [("cancel", tr("取消"), ""), ("open", tr("打开"), "primary")]).exec_choice() == "open"
 
-    def contact(self, parent, today: dt.date, occasion: str = ""):
-        dlg = ContactDialog(parent, today, occasion)
+    def contact(self, parent, today: dt.date, occasion: str = "", name: str = ""):
+        dlg = ContactDialog(parent, today, occasion, name)
+        return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
+
+    def postpone(self, parent, title: str, text: str, start: dt.date, earliest: dt.date):
+        dlg = PostponeDialog(parent, title, text, start, earliest)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def prepare_mail(self, parent, addresses: list[str], subject: str, name: str = ""):
