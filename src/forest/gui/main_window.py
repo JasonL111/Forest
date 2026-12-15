@@ -258,7 +258,8 @@ class MainWindow(StorageActions, QMainWindow):
         self.editor.edited.connect(self._update_title)
         self.editor.message.connect(lambda m: self.notify(m, 8000))
         self.editor.btn_contact.clicked.connect(self.action_contact)
-        self.editor.btn_gift.clicked.connect(self.action_gift)
+        self.editor.btn_exchange.clicked.connect(self.action_exchange)
+        self.editor.exchange_edit_requested.connect(self.action_edit_exchange)
         self.editor.btn_save.clicked.connect(self.save_current)
         self.editor.btn_delete.clicked.connect(self.move_to_trash)
         self.editor.avatar_image = self.avatars.image
@@ -827,12 +828,23 @@ class MainWindow(StorageActions, QMainWindow):
         if r:
             self.editor.record_contact(*r)
 
-    def action_gift(self) -> None:
+    def action_exchange(self) -> None:
+        """「记一次往来」: a row in the 人情往来 table."""
         if self.current is None or self.current.read_only_reason:
             return
-        r = self.prompter.gift(self, self.today())
+        r = self.prompter.exchange(self, self.today())
         if r:
-            self.editor.record_gift(*r)
+            self.editor.record_exchange(*r)
+
+    def action_edit_exchange(self, index: int) -> None:
+        if self.current is None or self.current.read_only_reason:
+            return
+        entry = self.editor.exchange_at(index)
+        if entry is None:
+            return
+        r = self.prompter.exchange(self, self.today(), entry)
+        if r:
+            self.editor.edit_exchange(index, *r)
 
     # -------------------------------------------------------------- avatars
     def _avatar_menu(self) -> None:

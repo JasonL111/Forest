@@ -20,9 +20,11 @@ from PySide6.QtWidgets import (
 from .. import i18n
 from ..i18n import tr, trn
 from .. import mail
+from ..vault.body import EXCHANGE_TYPES
 from ..vault.naming import is_valid_stem, suggest_stem
 from . import avatars, pickers
-from .editor import _Card
+from . import exchanges as X
+from .editor import _Card, _hairline, label_width
 from .widgets import ChevronCombo, DateEdit
 
 
@@ -186,33 +188,94 @@ class ReminderSettingsDialog(_FormDialog):
         return self.due.value()
 
 
-class GiftDialog(_FormDialog):
-    def __init__(self, parent, today: dt.date):
-        super().__init__(parent, tr("记一次往来"), tr("会加到「礼尚往来」表格的最后一行。"), tr("记下"))
+class ExchangeDialog(_FormDialog):
+    """Record one exchange, or change one (``current``).  金额 stays out of
+    sight until 「＋ 金额」 is clicked, or the entry already has one."""
+
+    def __init__(self, parent, today: dt.date, current=None):
+        super().__init__(parent, tr("编辑往来") if current else tr("记一次往来"),
+                         tr("按日期写进「人情往来」表格。"), tr("保存") if current else tr("记下"))
+        self.setMinimumWidth(460)
         self.date = DateEdit(self)
-        self.date.setText(today.isoformat())
+        self.date.setText(current.date if current else today.isoformat())
+        self.kind = ChevronCombo(self)
+        for kind in EXCHANGE_TYPES:
+            self.kind.addItem(X.type_label(kind), kind)
+            self.kind.setItemData(self.kind.count() - 1, tr(X.TYPE_TIPS[kind]), Qt.ItemDataRole.ToolTipRole)
+        if current is not None and current.kind not in EXCHANGE_TYPES:
+            self.kind.addItem(current.kind, current.kind)      # a type written by hand
+        self.kind.setCurrentIndex(max(0, self.kind.findData(current.kind)) if current else 0)
         self.item = QLineEdit(self)
-        self.item.setPlaceholderText(tr("送了什么"))
         self.occasion = QLineEdit(self)
-        self.occasion.setPlaceholderText(tr("生日、拜访、节日…"))
-        self.reaction = QLineEdit(self)
-        self.reaction.setPlaceholderText(tr("对方的反应，可以留空"))
+        self.occasion.setPlaceholderText(tr("生日、拜访、聚会、求职…"))
+        self.amount = QLineEdit(self)
+        self.amount.setPlaceholderText(tr("比如：200 元"))
+        self.note = QLineEdit(self)
+        self.note.setPlaceholderText(tr("对方的反应、是否已致谢…可以留空"))
         self.add_row(tr("日期"), self.date)
-        self.add_row(tr("礼物"), self.item)
+        self.add_row(tr("类型"), self.kind)
+        self.add_row(tr("内容"), self.item)
         self.add_row(tr("场合"), self.occasion)
-        self.add_row(tr("反应"), self.reaction)
+        # 金额: a row of its own that stays hidden until asked for.
+        self.amount_row = QWidget(self.card)
+        av = QVBoxLayout(self.amount_row)
+        av.setContentsMargins(0, 0, 0, 0)
+        av.setSpacing(0)
+        sep = QHBoxLayout()
+        sep.setContentsMargins(18 + label_width() + 12, 0, 0, 0)
+        sep.addWidget(_hairline())
+        av.addLayout(sep)
+        row = QHBoxLayout()
+        row.setContentsMargins(18, 5, 14, 5)
+        row.setSpacing(12)
+        lab = _label(tr("金额"), "FieldLabel")
+        lab.setWordWrap(False)
+        lab.setFixedWidth(label_width())
+        lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(lab)
+        row.addWidget(self.amount, 1)
+        av.addLayout(row)
+        self.card.lay.addWidget(self.amount_row)
+        self.add_row(tr("备注"), self.note)
+        self.amount_button = QPushButton(tr("＋ 金额"))
+        self.amount_button.setObjectName("ShowAmount")
+        self.amount_button.setProperty("flat", True)
+        self.amount_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.amount_button.setToolTip(tr("金额可以不记"))
+        self.amount_button.clicked.connect(self.show_amount)
+        self.buttons.insertWidget(0, self.amount_button)
+        if current is not None:
+            self.item.setText(current.item)
+            self.occasion.setText(current.occasion)
+            self.note.setText(current.note)
+            self.amount.setText(current.amount)
+        self.amount_row.setVisible(bool(current and current.amount))
+        self.amount_button.setVisible(self.amount_row.isHidden())
+        self.kind.currentIndexChanged.connect(self._hint)
+        self._hint()
         self.item.setFocus()
+
+    def _hint(self, *_a) -> None:
+        kind = self.kind.currentData()
+        self.item.setPlaceholderText(tr(X.ITEM_HINTS[kind]) if kind in X.ITEM_HINTS else tr("内容"))
+
+    def show_amount(self) -> None:
+        self.amount_row.setVisible(True)
+        self.amount_button.setVisible(False)
+        self.amount.setFocus()
 
     def validate(self) -> str:
         if not self.date.text().strip() or not self.date.is_valid():
             return tr("日期要写成 YYYY-MM-DD")
         if not self.item.text().strip():
-            return tr("请填写送了什么")
+            return tr("请填写内容")
         return ""
 
     def values(self):
-        return (dt.date.fromisoformat(self.date.text().strip()), self.item.text(),
-                self.occasion.text(), self.reaction.text())
+        """(date, type, 内容, 场合, 备注, 金额)."""
+        amount = self.amount.text() if not self.amount_row.isHidden() else ""
+        return (dt.date.fromisoformat(self.date.text().strip()), self.kind.currentData(),
+                self.item.text(), self.occasion.text(), self.note.text(), amount)
 
 
 class NewPersonDialog(_FormDialog):
@@ -423,8 +486,8 @@ class Prompter:
         dlg = ReminderSettingsDialog(parent, due_days)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
-    def gift(self, parent, today: dt.date):
-        dlg = GiftDialog(parent, today)
+    def exchange(self, parent, today: dt.date, current=None):
+        dlg = ExchangeDialog(parent, today, current)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def new_person(self, parent, exists):

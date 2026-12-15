@@ -49,7 +49,7 @@ DATA_LITERALS = {
     ("vault/person.py", r"^(\d+)\s*(?:天|d|days?)?$"),   # contact_every as people write it
 }
 # English text that keeps some Chinese on purpose.
-EN_KEEPS_CHINESE = re.compile(r"中文|日本語|往来记录|送礼记录|答应过的事")
+EN_KEEPS_CHINESE = re.compile(r"中文|日本語|往来记录|人情往来|答应过的事")
 
 
 def _docstrings(tree) -> set[int]:

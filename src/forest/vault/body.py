@@ -14,10 +14,11 @@ from dataclasses import dataclass
 from .frontmatter import line_ending, split_lines, strip_eol
 
 CONTACTS = "往来记录"
-GIFTS = "礼尚往来"
+EXCHANGES = "人情往来"
 PROMISES = "待跟进事项"
 LEGACY_TITLES = {
-    "送礼记录": GIFTS,
+    "送礼记录": EXCHANGES,
+    "礼尚往来": EXCHANGES,
     "答应过的事": PROMISES,
     "承诺与跟进": PROMISES,
     "我能帮他的": "我能提供的帮助",
@@ -26,7 +27,15 @@ LEGACY_TITLES = {
     "一句话": "人物印象",
 }
 
-GIFT_HEADER = ("日期", "送了什么", "场合", "反应")
+# 人情往来: a Markdown table, one row per exchange, kept in date order.
+# The 类型 column holds one of these words; the first three are what I gave,
+# the last three what I received.  金额 is a column only once some row has
+# an amount, so a table without money stays without the column.
+EXCHANGE_TYPES = ("送礼", "收礼", "请客", "受邀", "帮忙", "受助")
+GIVEN_TYPES = ("送礼", "请客", "帮忙")
+RECEIVED_TYPES = ("收礼", "受邀", "受助")
+EXCHANGE_HEADER = ("日期", "类型", "内容", "场合", "备注")
+AMOUNT_COLUMN = "金额"
 
 _HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*$")
 _FENCE_RE = re.compile(r"^[ \t]{0,3}(```|~~~)")
@@ -233,43 +242,334 @@ def add_contact(body: str, date: str, occasion: str = "", content: str = "",
     return "".join(lines)
 
 
-# --------------------------------------------------------------- gift table
+# ---------------------------------------------------------- exchange table
+#
+# Columns are found by their header, so a table someone reordered by hand,
+# or an older 送礼记录 table (日期 | 送了什么 | 场合 | 反应), still reads
+# right: 送了什么 is the 内容, 反应 the 备注, and a row with no 类型 column
+# is a gift given.  A row is changed by its line index and its text as it
+# was read, like a promise, and LineMismatch means the notes moved on.
+
+DATE, KIND, ITEM, OCCASION, AMOUNT, NOTE = "date", "kind", "item", "occasion", "amount", "note"
+_FIELD_ORDER = (DATE, KIND, ITEM, OCCASION, AMOUNT, NOTE)
+_COLUMN_FIELDS = {
+    "日期": DATE, "类型": KIND, "内容": ITEM, "送了什么": ITEM, "礼物": ITEM,
+    "场合": OCCASION, AMOUNT_COLUMN: AMOUNT, "备注": NOTE, "反应": NOTE,
+}
+_FIELD_COLUMNS = {DATE: "日期", KIND: "类型", ITEM: "内容", OCCASION: "场合",
+                  AMOUNT: AMOUNT_COLUMN, NOTE: "备注"}
+_SEPARATOR_RE = re.compile(r"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+@dataclass(frozen=True)
+class Exchange:
+    line: int         # index into the body's lines
+    raw: str          # the row without line ending
+    date: str         # as written
+    kind: str
+    item: str
+    occasion: str = ""
+    note: str = ""
+    amount: str = ""
+
+    @property
+    def day(self) -> dt.date | None:
+        return _iso_day(self.date)
+
+    @property
+    def given(self) -> bool:
+        return self.kind in GIVEN_TYPES
+
+    @property
+    def received(self) -> bool:
+        return self.kind in RECEIVED_TYPES
+
+
+@dataclass
+class _Table:
+    header: int                   # line index of the header row
+    end: int                      # one past the last row
+    fields: list[str | None]      # what each column holds (None: unknown)
+
+    @property
+    def rows(self) -> range:
+        return range(self.header + 2, self.end)
+
+
+def _iso_day(text: str) -> dt.date | None:
+    text = text.strip()
+    if not _ISO_DATE_RE.match(text):
+        return None
+    try:
+        return dt.date.fromisoformat(text)
+    except ValueError:
+        return None
+
 
 def _cell(text: str) -> str:
     return _one_line(text).replace("|", "\\|")
 
 
-def gift_row(date: str, item: str, occasion: str = "", reaction: str = "") -> str:
-    return "| " + " | ".join(_cell(c) for c in (date, item, occasion, reaction)) + " |"
+def _pipes(row: str) -> list[int]:
+    """Positions of the pipes that separate cells (not ``\\|``)."""
+    out, slashes = [], 0
+    for i, c in enumerate(row):
+        if c == "|" and slashes % 2 == 0:
+            out.append(i)
+        slashes = slashes + 1 if c == "\\" else 0
+    return out
 
 
-def add_gift(body: str, date: str, item: str, occasion: str = "", reaction: str = "",
-             newline: str = "\n") -> str:
-    """Append a row to the table in 送礼记录, creating the table if needed."""
-    lines = split_lines(body)
-    row = gift_row(date, item, occasion, reaction)
-    header = ["| " + " | ".join(GIFT_HEADER) + " |", "|" + "---|" * len(GIFT_HEADER)]
-    sec = find_section(lines, GIFTS)
+def _cell_spans(row: str) -> list[tuple[int, int]]:
+    """Where each cell's text sits in ``row`` (outer pipes optional)."""
+    bounds = _pipes(row)
+    if not bounds:
+        return [(0, len(row))]
+    if row[:bounds[0]].strip():
+        bounds = [-1] + bounds
+    if row[bounds[-1] + 1:].strip():
+        bounds = bounds + [len(row)]
+    return [(a + 1, b) for a, b in zip(bounds, bounds[1:])]
+
+
+def _cells(row: str) -> list[str]:
+    return [row[a:b].strip().replace("\\|", "|") for a, b in _cell_spans(row)]
+
+
+def _is_row(text: str) -> bool:
+    return text.lstrip().startswith("|")
+
+
+def _tables(lines: list[str], sec: Section) -> list[_Table]:
+    out = []
+    i = sec.heading + 1
+    while i < sec.end:
+        s = strip_eol(lines[i])
+        if (_is_row(s) and i + 1 < sec.end and _SEPARATOR_RE.match(strip_eol(lines[i + 1]))
+                and "|" in strip_eol(lines[i + 1])):
+            fields = [_COLUMN_FIELDS.get(c) for c in _cells(s)]
+            end = i + 2
+            while end < sec.end and _is_row(strip_eol(lines[end])):
+                end += 1
+            out.append(_Table(i, end, fields))
+            i = end
+        else:
+            i += 1
+    return out
+
+
+def _exchange_table(lines: list[str]) -> tuple[Section | None, _Table | None]:
+    sec = find_section(lines, EXCHANGES)
     if sec is None:
-        _append_section(lines, GIFTS, header + [row], newline)
+        return None, None
+    for t in _tables(lines, sec):
+        if DATE in t.fields:
+            return sec, t
+    return sec, None
+
+
+def _read_row(table: _Table, line: int, raw: str) -> Exchange | None:
+    values = {f: "" for f in _FIELD_ORDER}
+    for field, text in zip(table.fields, _cells(raw)):
+        if field is not None and not values[field]:
+            values[field] = text
+    if not any(values.values()):
+        return None                     # an empty row: | | | |
+    if KIND not in table.fields:
+        values[KIND] = "送礼"           # an older 送礼记录 table
+    return Exchange(line, raw, values[DATE], values[KIND], values[ITEM],
+                    values[OCCASION], values[NOTE], values[AMOUNT])
+
+
+def list_exchanges(body: str) -> list[Exchange]:
+    """The rows of the 人情往来 table, in the order they are written."""
+    lines = split_lines(body)
+    _sec, table = _exchange_table(lines)
+    if table is None:
+        return []
+    out = []
+    for i in table.rows:
+        e = _read_row(table, i, strip_eol(lines[i]))
+        if e is not None:
+            out.append(e)
+    return out
+
+
+def _check_values(date: str, kind: str, item: str) -> None:
+    if _iso_day(date) is None:
+        raise BodyError("an exchange needs a YYYY-MM-DD date")
+    if not _one_line(kind):
+        raise BodyError("an exchange needs a type")
+    if not _one_line(item):
+        raise BodyError("an exchange needs some text")
+
+
+def _insert_cell(row: str, at: int, text: str, separator: bool = False) -> str:
+    """``row`` with a new cell before cell ``at`` (or at the end)."""
+    spans = _cell_spans(row)
+    if at < len(spans):
+        pos = spans[at][0]
+        return row[:pos] + ("---|" if separator else f" {text} |") + row[pos:]
+    body, tail = row.rstrip(), row[len(row.rstrip()):]
+    pipes = _pipes(body)
+    if pipes and pipes[-1] == len(body) - 1:
+        return body + ("---|" if separator else f" {text} |") + tail
+    return body + (" | ---" if separator else f" | {text}") + tail
+
+
+def _ensure_columns(lines: list[str], table: _Table, needed: set[str]) -> None:
+    """Add a column for each field in ``needed`` the table lacks, where it
+    belongs in 日期 | 类型 | 内容 | 场合 | 金额 | 备注.  Rows keep their text."""
+    for field in _FIELD_ORDER:
+        if field not in needed or field in table.fields:
+            continue
+        rank = _FIELD_ORDER.index(field)
+        at = 0
+        for k, f in enumerate(table.fields):
+            if f is not None and _FIELD_ORDER.index(f) < rank:
+                at = k + 1
+        for i in range(table.header, table.end):
+            raw = lines[i]
+            s = strip_eol(raw)
+            if i == table.header:
+                new = _insert_cell(s, at, _FIELD_COLUMNS[field])
+            elif i == table.header + 1:
+                new = _insert_cell(s, at, "", separator=True)
+            elif at < len(_cell_spans(s)):
+                # Rows of an older 送礼记录 table were all gifts given.
+                fill = "送礼" if field == KIND and any(_cells(s)) else ""
+                new = _insert_cell(s, at, fill)
+            else:
+                continue                # a short row: the missing cell is empty
+            lines[i] = new + line_ending(raw)
+        table.fields.insert(at, field)
+
+
+def _row_text(table: _Table, values: dict[str, str], keep: list[str] | None = None) -> str:
+    cells = []
+    for k, field in enumerate(table.fields):
+        if field is None:
+            cells.append(keep[k] if keep is not None and k < len(keep) else "")
+        else:
+            cells.append(values.get(field, ""))
+    return "| " + " | ".join(_cell(c) for c in cells) + " |"
+
+
+def _sorted_position(lines: list[str], table: _Table, day: dt.date, skip: int | None = None) -> int:
+    """Where a row dated ``day`` goes: after the last row on or before it."""
+    after = None
+    first_later = None
+    for i in table.rows:
+        if i == skip:
+            continue
+        e = _read_row(table, i, strip_eol(lines[i]))
+        d = e.day if e is not None else None
+        if d is None:
+            continue
+        if d <= day:
+            after = i + 1
+        elif first_later is None:
+            first_later = i
+    if after is not None:
+        return after
+    if first_later is not None:
+        return first_later
+    return table.end
+
+
+def exchange_values(date: str, kind: str, item: str, occasion: str = "", note: str = "",
+                    amount: str = "") -> dict[str, str]:
+    return {DATE: date, KIND: kind, ITEM: item, OCCASION: occasion, NOTE: note, AMOUNT: amount}
+
+
+def _new_table(values: dict[str, str]) -> tuple[_Table, list[str]]:
+    columns = list(EXCHANGE_HEADER)
+    if _one_line(values.get(AMOUNT, "")):
+        columns.insert(columns.index("备注"), AMOUNT_COLUMN)
+    table = _Table(0, 2, [_COLUMN_FIELDS[c] for c in columns])
+    header = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+    return table, header + [_row_text(table, values)]
+
+
+def add_exchange(body: str, date: str, kind: str, item: str, occasion: str = "",
+                 note: str = "", amount: str = "", newline: str = "\n") -> str:
+    """Add a row to the 人情往来 table, in date order.
+
+    With no table, one is made under the heading (after any text there);
+    with no section, the section is added at the end of the notes."""
+    _check_values(date, kind, item)
+    values = exchange_values(date, kind, item, occasion, note, amount)
+    lines = split_lines(body)
+    sec, table = _exchange_table(lines)
+    if sec is None:
+        _table, content = _new_table(values)
+        _append_section(lines, EXCHANGES, content, newline)
         return "".join(lines)
-    last_table = None
-    for i in range(sec.heading + 1, sec.end):
-        if strip_eol(lines[i]).lstrip().startswith("|"):
-            last_table = i
-    if last_table is not None:
-        _insert(lines, last_table + 1, row, newline)
+    if table is None:
+        _table, content = _new_table(values)
+        last_text = sec.heading
+        for i in range(sec.heading + 1, sec.end):
+            if strip_eol(lines[i]).strip():
+                last_text = i
+        at = last_text + 1
+        if last_text == sec.heading:
+            if at < len(lines) and at < sec.end and strip_eol(lines[at]).strip() == "":
+                at += 1         # keep a blank line that follows the heading
+        else:
+            _insert(lines, at, "", newline)       # a blank line after the text
+            at += 1
+        for k, c in enumerate(content):
+            _insert(lines, at + k, c, newline)
+        after = at + len(content)
+        if after < len(lines) and strip_eol(lines[after]).strip():
+            lines.insert(after, newline)
         return "".join(lines)
-    # No table yet: put it after the heading (and any blank lines right after it).
-    at = sec.heading + 1
-    if at < len(lines) and strip_eol(lines[at]).strip() == "":
-        at += 1
-    for k, content in enumerate(header + [row]):
-        _insert(lines, at + k, content, newline)
-    # Keep a blank line between the table and whatever follows.
-    after = at + len(header) + 1
-    if after < len(lines) and strip_eol(lines[after]).strip():
-        lines.insert(after, newline)
+    _ensure_columns(lines, table, {f for f, v in values.items() if _one_line(v)})
+    at = _sorted_position(lines, table, _iso_day(date))
+    _insert(lines, at, _row_text(table, values), newline)
+    return "".join(lines)
+
+
+def _row_at(lines: list[str], line: int, expected_raw: str) -> _Table:
+    if not (0 <= line < len(lines)) or strip_eol(lines[line]) != expected_raw:
+        raise LineMismatch("exchange row changed since it was read")
+    _sec, table = _exchange_table(lines)
+    if table is None or line not in table.rows:
+        raise LineMismatch("line is not an exchange row")
+    return table
+
+
+def edit_exchange(body: str, line: int, expected_raw: str, date: str, kind: str, item: str,
+                  occasion: str = "", note: str = "", amount: str = "", newline: str = "\n") -> str:
+    """Rewrite the row at ``line``.  Columns the form does not know keep their
+    text.  A new date moves the row to its place in date order."""
+    _check_values(date, kind, item)
+    lines = split_lines(body)
+    table = _row_at(lines, line, expected_raw)
+    values = exchange_values(date, kind, item, occasion, note, amount)
+    old = _read_row(table, line, expected_raw)
+    _ensure_columns(lines, table, {f for f, v in values.items() if _one_line(v)})
+    new = _row_text(table, values, keep=_cells(strip_eol(lines[line])))
+    if old is not None and old.date.strip() == date.strip():
+        if new == expected_raw:
+            return body
+        lines[line] = new + line_ending(lines[line])
+        return "".join(lines)
+    moved = delete_exchange("".join(lines), line, strip_eol(lines[line]))
+    lines = split_lines(moved)
+    _sec, table = _exchange_table(lines)
+    _insert(lines, _sorted_position(lines, table, _iso_day(date)), new, newline)
+    return "".join(lines)
+
+
+def delete_exchange(body: str, line: int, expected_raw: str) -> str:
+    """Remove the row at ``line`` and nothing else."""
+    lines = split_lines(body)
+    _row_at(lines, line, expected_raw)
+    if line == len(lines) - 1 and line > 0 and line_ending(lines[line]) == "":
+        lines[line - 1] = strip_eol(lines[line - 1])
+    del lines[line]
     return "".join(lines)
 
 
