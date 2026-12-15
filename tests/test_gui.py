@@ -2174,6 +2174,10 @@ def test_lock_dialog_real(win, app, tmp_path, monkeypatch):
     monkeypatch.setattr(encrypted, "_derive", lambda p, s: vc._derive_key(p, s, 8192, 1, 1))
     secret = "test password 123"
     win.activate_library(encrypted.PrivateLibrary.create(tmp_path / "new", secret))
+    import threading
+    win.show_capture()
+    win.capture_page.input.setPlainText("private draft")
+    pending = win.capture_page.stop = threading.Event()
     win.show()
     app.processEvents()
     attempts = []
@@ -2188,6 +2192,9 @@ def test_lock_dialog_real(win, app, tmp_path, monkeypatch):
     QTimer.singleShot(10, respond)
     win.idle_lock.timer.timeout.emit()
     assert attempts == [False, False]
+    assert pending.is_set() and not win.capture_page.input.toPlainText()
+    win.capture_page.finished(pending, None, ([], "late result"))
+    assert not win.capture_page.status.text()
     assert win.isVisible() and win.windowHandle().isVisible()
     assert win.library.is_library()
 
@@ -3085,3 +3092,22 @@ def test_capture_conflict_and_switch(win, tmp_path, monkeypatch):
     assert win.open_library(tmp_path / "other")
     page.finished(stop, card, ([Change("org", "test", "test", False)], ""))
     assert stop.is_set() and not page.input.toPlainText() and not page.cards
+
+
+def test_capture_cancel_failure_and_close(win, monkeypatch):
+    import threading
+
+    win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("draft")
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, (None, "error"))
+    assert page.input.toPlainText() == "draft" and page.status.text() == "error"
+    pending = page.stop = threading.Event()
+    page.cancel.click()
+    assert pending.is_set() and page.input.toPlainText() == "draft"
+    pending = page.stop = threading.Event()
+    assert win.close()
+    assert pending.is_set() and not page.input.toPlainText()

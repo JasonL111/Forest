@@ -1,4 +1,4 @@
-"""Stateless Capture requests using the running Forest socket."""
+"""Stateless Capture inference using the running Forest socket."""
 
 import json
 from dataclasses import dataclass, field
