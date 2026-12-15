@@ -217,7 +217,7 @@ class DaysEdit(QWidget):
         self.line.setFixedWidth(max(fm.horizontalAdvance("0" * 5), fm.horizontalAdvance(tr("不提醒"))) + 24)
         self.line.textEdited.connect(self._on_edited)
         self.suffix = QLabel(self)
-        self.suffix.setObjectName("FieldLabel")
+        self.suffix.setObjectName("FieldHint")   # styled like a label, but not one
         self.suffix.setTextFormat(Qt.TextFormat.PlainText)
         self.suffix.setWordWrap(True)
         lay.addWidget(self.line)

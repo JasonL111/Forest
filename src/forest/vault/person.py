@@ -221,9 +221,22 @@ class Person:
             self.set(k, "")
         return True
 
-    def record_gift(self, day: dt.date, item: str, occasion: str = "", reaction: str = "") -> None:
-        self.set_body(bodyops.add_gift(self.doc.body, day.isoformat(), item, occasion,
-                                       reaction, self.doc.newline))
+    def exchanges(self) -> list[bodyops.Exchange]:
+        return bodyops.list_exchanges(self.doc.body)
+
+    def record_exchange(self, day: dt.date, kind: str, item: str, occasion: str = "",
+                        note: str = "", amount: str = "") -> None:
+        """Add a row to 人情往来, in date order."""
+        self.set_body(bodyops.add_exchange(self.doc.body, day.isoformat(), kind, item, occasion,
+                                           note, amount, self.doc.newline))
+
+    def edit_exchange(self, entry: bodyops.Exchange, day: dt.date, kind: str, item: str,
+                      occasion: str = "", note: str = "", amount: str = "") -> None:
+        self.set_body(bodyops.edit_exchange(self.doc.body, entry.line, entry.raw, day.isoformat(),
+                                            kind, item, occasion, note, amount, self.doc.newline))
+
+    def delete_exchange(self, entry: bodyops.Exchange) -> None:
+        self.set_body(bodyops.delete_exchange(self.doc.body, entry.line, entry.raw))
 
     def tasks(self) -> list[bodyops.Task]:
         return bodyops.list_tasks(self.doc.body)
@@ -231,11 +244,19 @@ class Person:
     def set_task(self, task: bodyops.Task, done: bool) -> None:
         self.set_body(bodyops.set_task(self.doc.body, task.line, task.raw, done))
 
-    def add_task(self, title: str, due: dt.date | None = None) -> None:
-        self.set_body(bodyops.add_task(self.doc.body, title, due, self.doc.newline))
+    def set_task_state(self, task: bodyops.Task, state: str) -> None:
+        self.set_body(bodyops.set_state(self.doc.body, task.line, task.raw, state))
+
+    def add_task(self, title: str, due: dt.date | None = None,
+                 direction: str = bodyops.MINE) -> None:
+        self.set_body(bodyops.add_task(self.doc.body, title, due, direction,
+                                       newline=self.doc.newline))
 
     def edit_task(self, task: bodyops.Task, title: str, due: dt.date | None = None) -> None:
         self.set_body(bodyops.edit_task(self.doc.body, task.line, task.raw, title, due))
+
+    def postpone_task(self, task: bodyops.Task, due: dt.date) -> None:
+        self.set_body(bodyops.postpone_task(self.doc.body, task.line, task.raw, due))
 
     def delete_task(self, task: bodyops.Task) -> None:
         self.set_body(bodyops.delete_task(self.doc.body, task.line, task.raw))

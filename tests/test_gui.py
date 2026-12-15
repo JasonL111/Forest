@@ -88,9 +88,9 @@ class FakePrompter:
         self.asked.append(("reminder_settings", due_days))
         return self._next("reminder_settings")
 
-    def gift(self, parent, today):
-        self.asked.append(("gift", today))
-        return self._next("gift")
+    def exchange(self, parent, today, current=None):
+        self.asked.append(("exchange", today) if current is None else ("exchange", today, current.raw))
+        return self._next("exchange")
 
     def add_field(self, parent, check):
         self.asked.append(("add_field",))
@@ -115,6 +115,15 @@ class FakePrompter:
     def prepare_mail(self, parent, addresses, subject, name=""):
         self.asked.append(("prepare_mail", list(addresses), subject, name))
         return self._next("prepare_mail")
+
+    def choose_contacts_file(self, parent, start):
+        return self._next("contacts_file")
+
+    def import_contacts(self, parent, result, entries, file_name, names, exists):
+        self.asked.append(("import_contacts", file_name,
+                           [(e.contact.name, e.action, e.match) for e in entries]))
+        answer = self._next("import_contacts", False)
+        return answer(entries) if callable(answer) else answer
 
     def info(self, parent, title, text):
         self.asked.append(("info", title))
@@ -448,21 +457,22 @@ def test_record_contact(win, lib):
         "-last_contact:", "+last_contact: 2027-03-05", "+- 2027-03-05 咖啡 聊了实习"]
 
 
-def test_record_gift(win, lib):
+def test_record_exchange(win, lib):
     path = lib / "people" / "wang-xiao.md"
     before = path.read_bytes()
     win.select("wang-xiao")
-    win.prompter.queue("gift", (TODAY, "一本书", "生日", "很喜欢"))
-    win.action_gift()
+    win.prompter.queue("exchange", (TODAY, "收礼", "一本书", "生日", "已致谢", ""))
+    win.editor.btn_exchange.click()
+    assert win.prompter.asked[-1] == ("exchange", TODAY)
     assert win.save_current()
-    assert diff_lines(before, path.read_bytes()) == ["+| 2027-03-05 | 一本书 | 生日 | 很喜欢 |"]
+    assert diff_lines(before, path.read_bytes()) == ["+| 2027-03-05 | 收礼 | 一本书 | 生日 | 已致谢 |"]
 
 
 def test_cancelled_quick_action_changes_nothing(win, lib):
     before = snapshot(lib)
     win.select("lena-fischer")
     win.action_contact()
-    win.action_gift()
+    win.action_exchange()
     assert not win.editor.has_changes()
     assert snapshot(lib) == before
 
@@ -621,6 +631,112 @@ def test_reminders_show_promise_due_dates(win, lib):
     rows = [(r.title.text(), r.pill.text()) for r in win.reminders_page.rows
             if r.title.text() == "把简历按她说的改成一页"]
     assert rows == [("把简历按她说的改成一页", "明天截止")]
+
+
+def test_follow_ups_have_two_lists(win, lib):
+    from forest.gui.promises import GROUP_TITLES
+    from forest.vault.body import MINE, THEIRS
+    path = lib / "people" / "lena-fischer.md"
+    before = path.read_bytes()
+    win.select("lena-fischer")
+    panel = win.editor.promises
+    assert panel.groups[MINE].isVisibleTo(panel) and not panel.groups[THEIRS].isVisibleTo(panel)
+    assert panel.direction() == MINE
+    assert panel.entry.text.placeholderText() == "答应了对方什么？写好按回车"
+    panel.picker.buttons[THEIRS].click()
+    assert panel.direction() == THEIRS
+    assert panel.entry.text.placeholderText() == "对方答应了什么？写好按回车"
+    _add_promise(win, "帮忙介绍做遥感的朋友", "2027-03-04")
+    assert panel.groups[THEIRS].isVisibleTo(panel)
+    assert panel.group_titles[THEIRS].text() == GROUP_TITLES[THEIRS]
+    assert [r.label.text() for r in panel.rows_in(THEIRS)] == ["帮忙介绍做遥感的朋友"]
+    assert [r.label.text() for r in panel.rows_in(MINE)] == ["把简历按她说的改成一页"]
+    assert panel.direction() == THEIRS                     # stays for the next one
+    _add_promise(win, "给项目反馈")
+    assert [r.label.text() for r in panel.rows_in(THEIRS)] == ["帮忙介绍做遥感的朋友", "给项目反馈"]
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "+### 对方答应我的", "+- [ ] 帮忙介绍做遥感的朋友（截止 2027-03-04）", "+- [ ] 给项目反馈", "+"]
+    assert "把简历按她说的改成一页\n\n### 对方答应我的\n" in path.read_text(encoding="utf-8")
+    # The reminders say who owes whom; what they promised is there to chase.
+    assert win.show_reminders()
+    rows = {r.title.text(): (r.detail.text(), r.pill.text()) for r in win.reminders_page.rows}
+    assert rows["帮忙介绍做遥感的朋友"] == ("Lena Fischer 答应我", "过期 1 天")
+    assert rows["把简历按她说的改成一页"] == ("我答应 Lena Fischer", "")
+    assert rows["给项目反馈"] == ("Lena Fischer 答应我", "")
+
+
+def test_cancel_and_reopen_a_follow_up(win, lib):
+    from forest.vault.body import CANCELLED, OPEN
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    panel = win.editor.promises
+    row = panel.rows[0]
+    assert row.act_cancel.isVisible() and not row.act_reopen.isVisible()
+    row.act_cancel.trigger()
+    row = panel.rows[0]
+    assert row.task.state == CANCELLED and row.pill.text() == "已取消"
+    assert row.label.property("done") and not row.check.isChecked() and row.check.cancelled
+    assert row.act_reopen.isVisible() and not row.act_cancel.isVisible()
+    assert not row.act_postpone.isVisible()
+    assert "- [-] 把样地照片按编号整理好发给他" in win.editor.body_edit.toPlainText()
+    assert win.save_current()
+    assert win.show_reminders()
+    assert "把样地照片按编号整理好发给他" not in [r.title.text() for r in win.reminders_page.rows]
+    # A click on the tick of a cancelled one opens it again.
+    win.select("alex-morgan")
+    panel = win.editor.promises
+    panel.rows[0].check.click()
+    assert panel.rows[0].task.state == OPEN and not panel.rows[0].pill.text()
+    # A done one reopens the same way.
+    panel.rows[1].check.click()
+    assert panel.rows[1].task.state == OPEN
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["-- [x] 借的教材还回去", "+- [ ] 借的教材还回去"]
+
+
+def test_postpone_a_follow_up(win, lib):
+    path = lib / "people" / "lena-fischer.md"
+    before = path.read_bytes()
+    win.select("lena-fischer")
+    panel = win.editor.promises
+    assert not panel.rows[0].act_postpone.isVisible()      # nothing to move without a date
+    panel.start_postpone(0)
+    assert panel.edit_entry is None
+    panel.start_edit(0)
+    panel.edit_entry.due.setText("2027-03-01")
+    panel.edit_entry._update()
+    panel.edit_entry.btn.click()
+    row = panel.rows[0]
+    assert row.pill.text() == "过期 4 天" and row.act_postpone.isVisible()
+    row.act_postpone.trigger()
+    entry = panel.edit_entry
+    # Overdue: a week from today, not from the old date.
+    assert entry.due.text() == "2027-03-12" and entry.btn.isEnabled()
+    entry.due.setText("2027-03-01")
+    entry._update()
+    assert not entry.btn.isEnabled()                       # the same date is no postponement
+    entry.btn_cancel.click()
+    assert panel.edit_entry is None and panel.rows[0].isVisibleTo(panel)
+    panel.start_postpone(0)
+    panel.edit_entry.due.line.returnPressed.emit()
+    row = panel.rows[0]
+    assert row.pill.text() == "7 天后截止"
+    assert row.note.isVisibleTo(row) and row.note.text() == "原定 2027-03-01，已延期"
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "-- [ ] 把简历按她说的改成一页", "+- [ ] 把简历按她说的改成一页（截止 2027-03-12，原定 2027-03-01）"]
+
+
+def test_follow_up_menu_offers_what_fits_the_state(win):
+    win.select("alex-morgan")
+    open_row, done_row = win.editor.promises.rows
+    assert [a.isVisible() for a in (open_row.act_postpone, open_row.act_cancel, open_row.act_reopen)] == \
+        [False, True, False]
+    assert [a.isVisible() for a in (done_row.act_postpone, done_row.act_cancel, done_row.act_reopen)] == \
+        [False, False, False]
+    assert done_row.check.toolTip() == "标记为没做完"
 
 
 # ------------------------------------------------------------- conflicts
@@ -801,7 +917,7 @@ def test_reminders_is_the_home_page(win):
     assert win.nav_reminders.isChecked()
     assert win.nav_reminders.badge.text() == "3"
     assert win.reminders_page.section_titles() == [
-        "该联系了  3", "承诺与跟进  5"]
+        "该联系了  3", "待跟进事项  5"]
     first = win.reminders_page.rows[0]
     assert first.stem == "chen-yu" and first.pill.text() == "过期 4 天"
     assert first.detail.text() == "春节后问候"
@@ -1683,7 +1799,7 @@ def test_library_menu_owns_contact_actions(win):
     assert win.act_new.shortcut().toString() == "Ctrl+N"
     win.select("lena-fischer")
     assert win.editor.btn_contact.isVisible() or not win.isVisible()
-    assert win.editor.btn_contact.text() == "记一次互动" and win.editor.btn_gift.text() == "记一次往来"
+    assert win.editor.btn_contact.text() == "记一次互动" and win.editor.btn_exchange.text() == "记一次往来"
 
 
 def test_delete_at_profile_bottom_uses_recoverable_trash(win, lib, app, monkeypatch):
@@ -2049,7 +2165,7 @@ def test_contact_group_and_one_email_is_one_plain_line(win, lib):
     win.select("lena-fischer")
     titles = [w.text() for w in win.editor.column.findChildren(QtWidgets.QLabel)
               if w.objectName() == "CardTitle"]
-    assert titles[:5] == ["身份", "基本信息", "重要日期", "联系方式", "承诺与跟进"]
+    assert titles[:5] == ["身份", "基本信息", "重要日期", "联系方式", "待跟进事项"]
     email = win.editor.binding("email").widget
     assert isinstance(email, TagEdit)
     email.add("lena@example.de")
@@ -2406,6 +2522,7 @@ def test_profile_values_share_one_column(win, lib, lang):
     """Every value on the profile starts at the same x, whatever kind of
     widget draws it: text fields, the computed age, the first tag chip and
     the 「添加资料」 button."""
+    from PySide6.QtCore import Qt
     from forest import i18n
     from forest.gui import theme
     i18n.set_language(lang)
@@ -2429,11 +2546,13 @@ def test_profile_values_share_one_column(win, lib, lang):
     column = left(fields[0])
     assert ed.age_label.isReadOnly() and ed.age_label.height() == ed.binding("birthday").widget.height()
     assert left(ed.binding("met").widget.line) == column
+    assert left(ed.binding("contact_every").widget.line) == column
     chip = ed.binding("tags").widget.chips()[0]
     assert left(chip) == column + theme.VALUE_INSET
     assert left(ed.btn_add_field) == column
     labels = [w for w in ed.column.findChildren(QtWidgets.QLabel)
-              if w.objectName() == "FieldLabel" and w.isVisible()]
+              if w.objectName() == "FieldLabel" and w.isVisible()
+              and w.alignment() & Qt.AlignmentFlag.AlignRight]   # not the contact interval's hint
     assert len({left(w) + w.width() for w in labels}) == 1      # one right-aligned label column
 
 
@@ -2539,3 +2658,287 @@ def test_free_chat_requires_explicit_references_and_forgets_removed_history(win,
     page.question.setPlainText("Another chat")
     page.send()
     assert sent[-1][-1]["content"] == "Another chat" and len(sent[-1]) == 2
+
+
+# --------------------------------------------------------- contacts import
+CONTACTS = Path(__file__).parent / "fixtures" / "contacts"
+
+
+def test_import_contacts_cancel_writes_nothing(win, lib):
+    before = snapshot(lib)
+    win.prompter.queue("contacts_file", str(CONTACTS / "iphone-30.vcf"))
+    assert not win.action_import_contacts()                  # the preview was cancelled
+    asked = [a for a in win.prompter.asked if a[0] == "import_contacts"][0]
+    assert asked[1] == "iphone-30.vcf"
+    assert ("孙悦", "create", "") in asked[2]
+    assert ("Lena Fischer", "skip", "lena-fischer") in asked[2]
+    assert snapshot(lib) == before
+
+
+def test_import_contacts_creates_and_merges(win, lib):
+    lena_before = (lib / "people" / "lena-fischer.md").read_bytes()
+
+    def merge_lena(entries):
+        for e in entries:
+            if e.match == "lena-fischer":
+                e.action = "merge"
+        return True
+    win.prompter.queue("contacts_file", str(CONTACTS / "iphone-30.vcf"))
+    win.prompter.queue("import_contacts", merge_lena)
+    assert win.action_import_contacts()
+    assert "sun-yue" in win.people and win.people["sun-yue"].name == "孙悦"
+    assert win.people["sun-yue"].phones == ["(541) 555-0142"]
+    pic = lib / "people" / "avatars" / "sun-yue.jpg"
+    assert pic.read_bytes().startswith(b"\xff\xd8\xff")     # re-encoded by forest, not the PNG
+    assert stat.S_IMODE(pic.stat().st_mode) == 0o600
+    lena = (lib / "people" / "lena-fischer.md").read_bytes()
+    changed = diff_lines(lena_before, lena)
+    assert changed == ["+email: [lena.fischer@cascade.example]", "+phone: [+1 503 555 0199]"]
+    assert win.prompter.asked[-1][0] == "info"
+    assert "新建 1 人，合并 1 人，跳过 0 人" in win.prompter.info_text
+
+
+def test_import_contacts_into_open_person_asks_about_unsaved(win, lib):
+    assert win.open_person("lena-fischer")
+    win.editor.binding("org").widget.setText("Edited")
+    assert win.editor.has_changes()
+
+    def merge(entries):
+        for e in entries:
+            if e.match:
+                e.action = "merge"
+        return True
+    win.prompter.queue("contacts_file", str(CONTACTS / "iphone-30.vcf"))
+    win.prompter.queue("import_contacts", merge)
+    win.prompter.queue("unsaved", "cancel")
+    before = snapshot(lib)
+    assert not win.action_import_contacts()
+    assert snapshot(lib) == before                           # stopped before writing
+    win.prompter.queue("contacts_file", str(CONTACTS / "iphone-30.vcf"))
+    win.prompter.queue("import_contacts", merge)
+    win.prompter.queue("unsaved", "discard")
+    assert win.action_import_contacts()
+    assert win.current.emails == ["lena.fischer@cascade.example"]   # reloaded after the merge
+    assert not win.editor.has_changes()
+
+
+def test_import_contacts_bad_file(win, lib, tmp_path):
+    bad = tmp_path / "broken.csv"
+    bad.write_bytes(b'Name,Email\n"never closed,a@example.com\n')
+    win.prompter.queue("contacts_file", str(bad))
+    before = snapshot(lib)
+    assert not win.action_import_contacts()
+    assert win.prompter.asked[-1] == ("info", "没有导入")
+    assert "引号没有配对" in win.prompter.info_text
+    assert snapshot(lib) == before
+
+
+def test_import_dialog(app, lib):
+    from forest import contacts_import as ci
+    from forest.gui.import_dialog import ImportDialog, check_stems
+    from forest.vault import Library
+    library = Library(lib)
+    result = ci.parse((CONTACTS / "chinese-gbk.csv").read_bytes(), "chinese-gbk.csv")
+    people = library.scan().people
+    taken = lambda s: library.exists(library.people_dir / f"{s}.md")
+    entries = ci.plan(result.contacts, people, taken)
+    dlg = ImportDialog(None, result, entries, "chinese-gbk.csv", {p.stem: p.name for p in people}, taken)
+    assert "读到 3 人" in dlg.findChild(QtWidgets.QLabel, "DialogText").text()
+    assert "微信、爱吃的菜" in dlg.findChild(QtWidgets.QLabel, "DialogText").text()
+    assert [e.action for e in entries] == ["create", "skip", "skip"]
+    assert dlg.ok_button.text() == "导入 1 人"
+    dlg.bulk.setCurrentIndex(1)                               # 全部合并: only rows with a match
+    assert [e.action for e in entries] == ["create", "merge", "skip"]
+    assert dlg.table.item(1, 3).text() == ""                  # merging needs no file name
+    dlg.table.item(0, 3).setText("Bad Name")
+    assert "文件名只能用" in check_stems(entries, taken)
+    dlg.table.item(0, 3).setText("alex-morgan")
+    assert "已经有人用了" in check_stems(entries, taken)
+    dlg.table.item(0, 3).setText("li-hua")
+    assert check_stems(entries, taken) == ""
+    dlg.combos[2].setCurrentIndex(1)                          # the repeated row: 仍然新建
+    assert entries[2].action == "create" and dlg.ok_button.text() == "导入 3 人"
+    dlg.deleteLater()
+
+
+def test_import_into_private_library_stays_encrypted(app, tmp_path, lib, monkeypatch):
+    from forest import contacts_import as ci, vaultcrypt as vc
+    from forest.gui import import_dialog
+    from forest.vault import Library, encrypted
+    from forest.vault.encrypted import PrivateLibrary
+    monkeypatch.setattr(encrypted, "_derive", lambda p, s: vc._derive_key(p, s, 8192, 1, 1))
+    private = PrivateLibrary.create(tmp_path / "sealed", "A unique long test password", Library(lib))
+    result = ci.parse((CONTACTS / "android-21.vcf").read_bytes(), "android-21.vcf")
+    entries = ci.plan(result.contacts, private.scan().people,
+                      lambda s: private.exists(private.people_dir / f"{s}.md"))
+    out = import_dialog.write(private, entries)
+    assert len(out.created) == 3 and out.photos == 1 and not out.failed
+    names = {p.name for p in private.scan().people}
+    assert {"赵一鸣", "钱多多"} <= names
+    assert private.read_avatar(out.created[0]).startswith(b"\xff\xd8\xff")
+    for f in (tmp_path / "sealed").rglob("*"):
+        if f.is_file():
+            data = f.read_bytes()
+            assert "赵一鸣".encode() not in data and b"yiming.zhao" not in data and b"PNG" not in data
+
+
+def test_message_dialog_fits_wrapped_text(app):
+    # Whether a line gets cut depends on where the text wraps, so try many lengths.
+    from forest.gui import theme
+    from forest.gui.dialogs import ChoiceDialog
+    words = "the library's value was kept and nothing else in this person changed at all".split()
+    for n in range(1, 60):
+        text = "Added 3, merged 1, skipped 2.\n" + " ".join((words * 5)[:n])
+        dlg = ChoiceDialog(None, "Import finished", text, [("ok", "OK", "primary")])
+        dlg.setStyleSheet(theme.stylesheet(theme.tokens(False)))    # the app's fonts, as in use
+        dlg.show()
+        app.processEvents()
+        label = next(w for w in dlg.findChildren(QtWidgets.QLabel) if w.objectName() == "DialogText")
+        assert label.height() >= label.heightForWidth(label.width()), n     # no line cut off
+        dlg.close()
+# ------------------------------------------------------------ 人情往来
+def _texts(panel):
+    from forest.gui.exchanges import row_texts
+    return row_texts(panel)
+
+
+def test_exchanges_card_reads_an_older_gift_table(win):
+    win.select("alex-morgan")
+    panel = win.editor.exchanges
+    assert _texts(panel) == [("2027-02-06", "送礼", "一盒枫糖", "office hour", "说他女儿会喜欢")]
+    assert [h.text() for h in panel.heads] == ["日期", "类型", "内容", "场合", "备注"]
+    assert panel.row_labels[0][1].property("tone") == "soon"
+    assert panel.btn_add.isVisibleTo(panel) and not panel.btn_more.isVisibleTo(panel)
+    win.editor.show_page(0)
+    titles = [l.text() for l in win.editor.column.findChildren(QtWidgets.QLabel) if l.objectName() == "CardTitle"]
+    assert titles.index("人情往来") == titles.index("待跟进事项") + 1
+
+
+def test_exchanges_newest_first_and_amount_column_only_when_used(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    before = path.read_bytes()
+    win.select("wang-xiao")
+    ed, panel = win.editor, win.editor.exchanges
+    assert panel.entries == [] and panel.empty.isVisibleTo(panel)
+    for values in [(dt.date(2026, 12, 3), "收礼", "书籍", "生日", "已致谢", ""),
+                   (dt.date(2026, 12, 1), "送礼", "茶叶", "拜访", "喜欢清香型", ""),
+                   (dt.date(2026, 12, 12), "受助", "引荐朋友", "工作", "已致谢", "")]:
+        win.prompter.queue("exchange", values)
+        panel.btn_add.click()
+    assert [t[:2] for t in _texts(panel)] == [("2026-12-12", "受助"), ("2026-12-03", "收礼"),
+                                              ("2026-12-01", "送礼")]
+    assert [r[1].property("tone") for r in panel.row_labels] == ["ready", "ready", "soon"]
+    assert "金额" not in [h.text() for h in panel.heads]
+    assert ed.record_exchange(dt.date(2026, 12, 6), "请客", "晚餐", "聚会", "四人", "380 元")
+    assert [h.text() for h in panel.heads] == ["日期", "类型", "内容", "场合", "金额", "备注"]
+    assert _texts(panel)[1] == ("2026-12-06", "请客", "晚餐", "聚会", "380 元", "四人")
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "-| 日期 | 类型 | 内容 | 场合 | 备注 |", "-|---|---|---|---|---|",
+        "+| 日期 | 类型 | 内容 | 场合 | 金额 | 备注 |", "+|---|---|---|---|---|---|",
+        "+| 2026-12-01 | 送礼 | 茶叶 | 拜访 |  | 喜欢清香型 |",
+        "+| 2026-12-03 | 收礼 | 书籍 | 生日 |  | 已致谢 |",
+        "+| 2026-12-06 | 请客 | 晚餐 | 聚会 | 380 元 | 四人 |",
+        "+| 2026-12-12 | 受助 | 引荐朋友 | 工作 |  | 已致谢 |"]
+
+
+def test_edit_and_delete_exchange_from_the_card(win, lib):
+    path = lib / "people" / "alex-morgan.md"
+    before = path.read_bytes()
+    win.select("alex-morgan")
+    ed, panel = win.editor, win.editor.exchanges
+    win.prompter.queue("exchange", (dt.date(2027, 2, 6), "送礼", "一盒枫糖", "office hour", "已致谢", ""))
+    panel.edit_requested.emit(0)
+    assert win.prompter.asked[-1] == ("exchange", TODAY, "| 2027-02-06 | 一盒枫糖 | office hour | 说他女儿会喜欢 |")
+    assert _texts(panel) == [("2027-02-06", "送礼", "一盒枫糖", "office hour", "已致谢")]
+    win.prompter.queue("exchange", None)          # cancelled: nothing changes
+    panel.edit_requested.emit(0)
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == [
+        "-| 日期 | 送了什么 | 场合 | 反应 |", "-|---|---|---|---|",
+        "-| 2027-02-06 | 一盒枫糖 | office hour | 说他女儿会喜欢 |",
+        "+| 日期 | 类型 | 送了什么 | 场合 | 反应 |", "+|---|---|---|---|---|",
+        "+| 2027-02-06 | 送礼 | 一盒枫糖 | office hour | 已致谢 |"]
+    panel.delete_requested.emit(0)
+    assert panel.entries == [] and ed.has_changes()
+    assert "一盒枫糖" not in ed.body_edit.toPlainText()
+
+
+def test_exchanges_follow_unsaved_notes_and_refuse_stale_rows(win):
+    win.select("alex-morgan")
+    ed, panel = win.editor, win.editor.exchanges
+    ed.body_edit.setPlainText(ed.body_edit.toPlainText().replace(
+        "| 2027-02-06 | 一盒枫糖 | office hour | 说他女儿会喜欢 |",
+        "| 2027-02-06 | 一盒枫糖 | office hour | 说他女儿会喜欢 |\n| 2027-03-01 | 一本书 | 生日 | |"))
+    assert [t[2] for t in _texts(panel)] == ["一本书", "一盒枫糖"]
+    # The panel's row 1 is the book; if the notes lose it first, nothing is deleted.
+    shown = list(ed._exchanges)
+    p = win.current
+    ed.flush()
+    p.set_body(p.body.replace("| 2027-03-01 | 一本书 | 生日 | |\n", ""))
+    ed._exchanges = shown
+    assert not ed.delete_exchange(1)
+    assert "一盒枫糖" in ed.body_edit.toPlainText()
+
+
+def test_exchanges_show_newest_five_then_all(win):
+    win.select("wang-xiao")
+    ed, panel = win.editor, win.editor.exchanges
+    for day in range(1, 8):
+        ed.record_exchange(dt.date(2027, 1, day), "帮忙", f"第 {day} 次")
+    assert [t[2] for t in _texts(panel)] == [f"第 {d} 次" for d in (7, 6, 5, 4, 3)]
+    assert panel.btn_more.isVisibleTo(panel) and panel.btn_more.text() == "显示全部 7 条"
+    panel.btn_more.click()
+    assert len(_texts(panel)) == 7 and panel.btn_more.text() == "收起"
+    ed.record_exchange(dt.date(2027, 1, 8), "帮忙", "第 8 次")      # stays open
+    assert len(_texts(panel)) == 8
+    panel.btn_more.click()
+    assert len(_texts(panel)) == 5
+    win.prompter.queue("unsaved", "discard")
+    panel.btn_more.click()
+    win.select("alex-morgan")
+    assert not panel.show_all
+
+
+def test_read_only_person_exchanges_cannot_change(win):
+    win.select("alex-morgan")
+    win.current.read_only_reason = "unclosed"
+    win.editor.refresh()
+    panel = win.editor.exchanges
+    assert not panel.btn_add.isVisibleTo(panel)
+    assert all(not b.isVisibleTo(panel) for b in panel.menu_buttons)
+    assert not win.editor.delete_exchange(0)
+    win.action_exchange()
+    assert "exchange" not in win.prompter.kinds()
+    win.current.read_only_reason = None
+
+
+def test_exchange_dialog_hides_the_amount_until_asked(app):
+    from forest.gui.dialogs import ExchangeDialog
+    from forest.vault.body import EXCHANGE_TYPES, Exchange
+    dlg = ExchangeDialog(None, TODAY)
+    assert dlg.windowTitle() == "记一次往来" and dlg.date.text() == "2027-03-05"
+    assert [dlg.kind.itemData(i) for i in range(dlg.kind.count())] == list(EXCHANGE_TYPES)
+    assert dlg.amount_row.isHidden() and not dlg.amount_button.isHidden()
+    assert dlg.item.placeholderText() == "送了什么，比如：茶叶"
+    dlg.kind.setCurrentIndex(dlg.kind.findData("受助"))
+    assert dlg.item.placeholderText() == "对方帮了什么，比如：引荐朋友"
+    assert dlg.validate() == "请填写内容"
+    dlg.item.setText("引荐朋友")
+    dlg.amount.setText("不会写进去")          # still hidden, so not part of the entry
+    assert dlg.values() == (TODAY, "受助", "引荐朋友", "", "", "")
+    dlg.amount_button.click()
+    assert not dlg.amount_row.isHidden() and dlg.amount_button.isHidden()
+    dlg.amount.setText("200 元")
+    assert dlg.values()[-1] == "200 元"
+    dlg.deleteLater()
+
+    entry = Exchange(3, "", "2026-12-06", "请客", "晚餐", "聚会", "四人", "380 元")
+    dlg = ExchangeDialog(None, TODAY, entry)
+    assert dlg.windowTitle() == "编辑往来" and not dlg.amount_row.isHidden() and dlg.amount_button.isHidden()
+    assert dlg.values() == (dt.date(2026, 12, 6), "请客", "晚餐", "聚会", "四人", "380 元")
+    dlg.deleteLater()
+    odd = Exchange(3, "", "2026-12-06", "随礼", "红包", "婚礼")      # a type written by hand
+    dlg = ExchangeDialog(None, TODAY, odd)
+    assert dlg.kind.currentData() == "随礼" and dlg.amount_row.isHidden()
+    dlg.deleteLater()

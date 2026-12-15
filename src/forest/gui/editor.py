@@ -33,6 +33,7 @@ from . import theme
 from .important_dates import DateDialog, REPEAT_LABELS, lead_label
 from .people import detail_line
 from .preview import SafeBrowser
+from .exchanges import ExchangePanel
 from .promises import PromisePanel
 from .widgets import DateEdit, DaysEdit, TagEdit, valid_date_text
 
@@ -197,6 +198,11 @@ class _Segmented(QFrame):
         self.buttons[0].setChecked(True)
 
 
+def _same(task: bodyops.Task) -> tuple:
+    """What makes two reads of a follow-up the same item in the same place."""
+    return task.state, task.direction, task.text
+
+
 def _centered(widget: QWidget) -> QWidget:
     """Wrap ``widget`` so that it stays a readable column in the middle."""
     outer = QWidget()
@@ -239,6 +245,7 @@ class PersonEditor(QWidget):
     message = Signal(str)             # short notice for the status bar
     avatar_clicked = Signal()         # the header avatar was clicked
     add_field_requested = Signal()    # 「添加资料」 was clicked
+    exchange_edit_requested = Signal(int)   # ⋯ 编辑 on a 人情往来 row
 
     def __init__(self, parent=None, confirm_link: Callable[[str], bool] | None = None,
                  today: Callable[[], dt.date] = dt.date.today):
@@ -250,6 +257,7 @@ class PersonEditor(QWidget):
         self._loading = False
         self._today = today
         self._tasks: list[bodyops.Task] = []
+        self._exchanges: list[bodyops.Exchange] = []
         self.due_days: Callable[[], int] = lambda: rem.DEFAULT_DUE_DAYS
 
         # ---- header
@@ -271,8 +279,8 @@ class PersonEditor(QWidget):
         names.addStretch(1)
 
         self.btn_contact = QPushButton(tr("记一次互动"))
-        self.btn_gift = QPushButton(tr("记一次往来"))
-        for b in (self.btn_contact, self.btn_gift):
+        self.btn_exchange = QPushButton(tr("记一次往来"))
+        for b in (self.btn_contact, self.btn_exchange):
             b.setProperty("pill", True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -281,7 +289,7 @@ class PersonEditor(QWidget):
         top.addWidget(self.avatar)
         top.addLayout(names, 1)
         top.addWidget(self.btn_contact, 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addWidget(self.btn_gift, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.btn_exchange, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.tabs = _Segmented([tr("资料"), tr("笔记")])
         self.btn_profile, self.btn_notes = self.tabs.buttons
@@ -314,12 +322,14 @@ class PersonEditor(QWidget):
         self.column_lay = QVBoxLayout(self.column)
         self.column_lay.setContentsMargins(0, 8, 0, 28)
         self.column_lay.setSpacing(6)
-        # 承诺与跟进: tick, add, edit and delete promises.  They are stored as
-        # task lines in the notes, so every change goes through the notes.
+        # 待跟进事项: tick, add, edit, postpone, cancel and delete follow-ups,
+        # both ways.  They are stored as task lines in the notes, so every
+        # change goes through the notes.
         self.promises = PromisePanel()
-        self.promises.toggled.connect(self.toggle_task)
+        self.promises.state_changed.connect(self.set_task_state)
         self.promises.added.connect(self.add_task)
         self.promises.edited.connect(self.edit_task)
+        self.promises.postponed.connect(self.postpone_task)
         self.promises.deleted.connect(self.delete_task)
         # The promise panel outlives each rebuilt form (so a half-typed promise
         # survives a save).  Between forms it waits inside this hidden holder:
@@ -327,6 +337,12 @@ class PersonEditor(QWidget):
         self._parked = QWidget(self)
         self._parked.hide()
         self.promises.setParent(self._parked)
+        # 人情往来: rows of a table in the notes, shown newest first.  Adding
+        # and editing open the exchange dialog (the window does that).
+        self.exchanges = ExchangePanel(self._parked)
+        self.exchanges.add_requested.connect(self.btn_exchange.click)
+        self.exchanges.edit_requested.connect(self.exchange_edit_requested)
+        self.exchanges.delete_requested.connect(self.delete_exchange)
         self.btn_delete = QPushButton(tr("删除…"), self._parked)
         self.btn_delete.setProperty("danger", True)
         self.btn_delete.setToolTip(tr("移入回收站，可恢复"))
@@ -384,6 +400,7 @@ class PersonEditor(QWidget):
     def set_person(self, person: Person | None) -> None:
         if person is not self.person:
             self.promises.reset_input()
+            self.exchanges.collapse()
         self.person = person
         self.refresh()
 
@@ -395,13 +412,15 @@ class PersonEditor(QWidget):
             self.body_edit.setPlainText(p.body if p else "")
             self._body_touched = False
             self._refresh_tasks(force=True)
+            self._refresh_exchanges(force=True)
             if self.btn_preview.isChecked():
                 self._render_preview()
             ro = p is None or p.read_only_reason is not None
             self.body_edit.setReadOnly(ro)
             self.btn_contact.setEnabled(not ro)
-            self.btn_gift.setEnabled(not ro)
+            self.btn_exchange.setEnabled(not ro)
             self.promises.set_read_only(ro)
+            self.exchanges.set_read_only(ro)
             if p is not None and p.read_only_reason:
                 reason = {"symlink": tr("这是一个软链接文件"), "unclosed": tr("frontmatter 没有闭合的 ---")}
                 self.show_banner(tr("只读：{reason}，应用不会修改它。", reason=reason.get(p.read_only_reason, p.read_only_reason)))
@@ -418,6 +437,7 @@ class PersonEditor(QWidget):
         self.birthday_status = None
         self._date_rows = None
         self.promises.setParent(self._parked)
+        self.exchanges.setParent(self._parked)
         self.btn_delete.setParent(self._parked)
         self.btn_delete.hide()
         while self.column_lay.count():
@@ -505,9 +525,11 @@ class PersonEditor(QWidget):
                     self._add_important_dates()
                 if title == PROMISES_AFTER:
                     self._add_promises()
+                    self._add_exchanges()
                     promises_added = True
         if not promises_added:
             self._add_promises()
+            self._add_exchanges()
         # (btn_add_field is rebuilt with the form; None when there is none.)
         self.column_lay.addStretch(1)
         self.column_lay.addSpacing(20)
@@ -717,6 +739,12 @@ class PersonEditor(QWidget):
         self.promises.show()
         self._add_section(tr(L.PROMISES), card)
 
+    def _add_exchanges(self) -> None:
+        card = _Card()
+        card.add_row(None, self.exchanges)
+        self.exchanges.show()
+        self._add_section(tr("人情往来"), card)
+
     def _make_widget(self, kind, original, editable, present, key) -> QWidget:
         if present and not self.person.doc.is_editable(key) and original is None:
             w = _label(tr("多行或特殊写法，原样保留；请在文本编辑器里修改"), "Verbatim")
@@ -752,11 +780,20 @@ class PersonEditor(QWidget):
     def _refresh_tasks(self, force: bool = False) -> None:
         """Show the promises in the notes as they stand, unsaved edits included."""
         tasks = bodyops.list_tasks(self.body_edit.toPlainText()) if self.person else []
-        if not force and [(t.done, t.text) for t in tasks] == [(t.done, t.text) for t in self._tasks]:
+        if not force and [_same(t) for t in tasks] == [_same(t) for t in self._tasks]:
             self._tasks = tasks
             return
         self._tasks = tasks
         self.promises.set_tasks(tasks, self._today(), self.due_days())
+
+    def _refresh_exchanges(self, force: bool = False) -> None:
+        """Show the 人情往来 rows in the notes as they stand, unsaved edits included."""
+        rows = bodyops.list_exchanges(self.body_edit.toPlainText()) if self.person else []
+        if not force and [e.raw for e in rows] == [e.raw for e in self._exchanges]:
+            self._exchanges = rows
+            return
+        self._exchanges = rows
+        self.exchanges.set_entries(rows)
 
     # -------------------------------------------------------------- header
     def _value(self, key: str) -> str:
@@ -822,6 +859,7 @@ class PersonEditor(QWidget):
         if not self._loading:
             self._body_touched = True
             self._refresh_tasks()
+            self._refresh_exchanges()
             self.edited.emit()
 
     def validate(self) -> list[str]:
@@ -905,11 +943,49 @@ class PersonEditor(QWidget):
         self.refresh()
         self.edited.emit()
 
-    def record_gift(self, day: dt.date, item: str, occasion: str, reaction: str) -> None:
+    # ---------------------------------------------------------- exchanges
+    def exchange_at(self, index: int) -> bodyops.Exchange | None:
+        """The 人情往来 row the panel shows as ``index``."""
+        return self._exchanges[index] if 0 <= index < len(self._exchanges) else None
+
+    def _change_exchanges(self, index: int | None, change) -> bool:
+        """Like ``_change_promises``, for the 人情往来 table."""
+        p = self.person
+        if p is None or p.read_only_reason:
+            return False
+        shown = list(self._exchanges)
         self.flush()
-        self.person.record_gift(day, item, occasion, reaction)
-        self.refresh()
+        entry = None
+        if index is not None:
+            fresh = p.exchanges()
+            if (not (0 <= index < len(shown)) or index >= len(fresh)
+                    or fresh[index].raw != shown[index].raw):
+                self.message.emit(tr("笔记已改动，人情往来已刷新，请再试一次。"))
+                self._reload_body()
+                return False
+            entry = fresh[index]
+        try:
+            change(entry)
+        except bodyops.LineMismatch:
+            self.message.emit(tr("笔记已改动，人情往来已刷新，请再试一次。"))
+            self._reload_body()
+            return False
+        self._reload_body()
         self.edited.emit()
+        return True
+
+    def record_exchange(self, day: dt.date, kind: str, item: str, occasion: str = "",
+                        note: str = "", amount: str = "") -> bool:
+        return self._change_exchanges(None, lambda _e: self.person.record_exchange(
+            day, kind, item, occasion, note, amount))
+
+    def edit_exchange(self, index: int, day: dt.date, kind: str, item: str, occasion: str = "",
+                      note: str = "", amount: str = "") -> bool:
+        return self._change_exchanges(index, lambda e: self.person.edit_exchange(
+            e, day, kind, item, occasion, note, amount))
+
+    def delete_exchange(self, index: int) -> bool:
+        return self._change_exchanges(index, lambda e: self.person.delete_exchange(e))
 
     # ----------------------------------------------------------- promises
     def _change_promises(self, index: int | None, change: Callable[[bodyops.Task | None], None]) -> bool:
@@ -928,15 +1004,15 @@ class PersonEditor(QWidget):
         if index is not None:
             fresh = p.tasks()
             if (not (0 <= index < len(shown)) or index >= len(fresh)
-                    or (fresh[index].done, fresh[index].text) != (shown[index].done, shown[index].text)):
-                self.message.emit(tr("笔记已改动，承诺与跟进已刷新，请再试一次。"))
+                    or _same(fresh[index]) != _same(shown[index])):
+                self.message.emit(tr("笔记已改动，待跟进事项已刷新，请再试一次。"))
                 self._reload_body()
                 return False
             task = fresh[index]
         try:
             change(task)
         except bodyops.LineMismatch:
-            self.message.emit(tr("笔记已改动，承诺与跟进已刷新，请再试一次。"))
+            self.message.emit(tr("笔记已改动，待跟进事项已刷新，请再试一次。"))
             self._reload_body()
             return False
         self._reload_body()
@@ -950,18 +1026,23 @@ class PersonEditor(QWidget):
             self.body_edit.setPlainText(self.person.body)
             self._body_touched = False
             self._refresh_tasks(force=True)
+            self._refresh_exchanges(force=True)
             if self.btn_preview.isChecked():
                 self._render_preview()
         finally:
             self._loading = False
 
     def toggle_task(self, index: int, done: bool) -> bool:
-        return self._change_promises(index, lambda t: self.person.set_task(t, done))
+        return self.set_task_state(index, bodyops.DONE if done else bodyops.OPEN)
 
-    def add_task(self, text: str, due: dt.date | None = None) -> bool:
+    def set_task_state(self, index: int, state: str) -> bool:
+        return self._change_promises(index, lambda t: self.person.set_task_state(t, state))
+
+    def add_task(self, text: str, due: dt.date | None = None,
+                 direction: str = bodyops.MINE) -> bool:
         if not text.strip():
             return False
-        ok = self._change_promises(None, lambda _t: self.person.add_task(text, due))
+        ok = self._change_promises(None, lambda _t: self.person.add_task(text, due, direction))
         if ok:
             self.promises.reset_input()
         return ok
@@ -970,6 +1051,9 @@ class PersonEditor(QWidget):
         if not text.strip():
             return False
         return self._change_promises(index, lambda t: self.person.edit_task(t, text, due))
+
+    def postpone_task(self, index: int, due: dt.date) -> bool:
+        return self._change_promises(index, lambda t: self.person.postpone_task(t, due))
 
     def delete_task(self, index: int) -> bool:
         return self._change_promises(index, lambda t: self.person.delete_task(t))

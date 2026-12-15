@@ -38,6 +38,7 @@ DATA: dict[str, str] = {
     "llm/subsandbox_guard.py": "checked against EN by test_guard_reasons_are_in_the_catalogue",
     "i18n/en.py": "the catalogue",
     "mail.py": "words and separators the model may write in a draft",
+    "contacts_import.py": "column names other apps write in CSV exports, and separators in their values",
 }
 DATA_LITERALS = {
     ("gui/widgets.py", "[,，、]"), ("gui/widgets.py", "[,，、]$"),     # separators the user may type
@@ -48,7 +49,7 @@ DATA_LITERALS = {
     ("vault/person.py", r"^(\d+)\s*(?:天|d|days?)?$"),   # contact_every as people write it
 }
 # English text that keeps some Chinese on purpose.
-EN_KEEPS_CHINESE = re.compile(r"中文|日本語|往来记录|送礼记录|答应过的事")
+EN_KEEPS_CHINESE = re.compile(r"中文|日本語|往来记录|人情往来|答应过的事")
 
 
 def _docstrings(tree) -> set[int]:
