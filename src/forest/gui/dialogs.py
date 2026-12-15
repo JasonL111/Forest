@@ -59,6 +59,16 @@ class _Shell(QDialog):
         self.v.addSpacing(6)
         self.v.addLayout(self.buttons)
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # The first size comes from the size hint, before wrapped text knows its final width;
+        # grow to fit, so the last line isn't cut off.
+        lay = self.layout()
+        if lay is not None and lay.hasHeightForWidth():
+            need = lay.totalHeightForWidth(self.width())
+            if need > self.height():
+                self.resize(self.width(), need)
+
     def add_button(self, text: str, slot, primary: bool = False, danger: bool = False) -> QPushButton:
         b = QPushButton(text)
         b.setMinimumWidth(84)
@@ -540,6 +550,17 @@ class Prompter:
 
     def uninstall(self, parent, items, keep: list[tuple[str, str]]) -> bool:
         return UninstallDialog(parent, items, keep).exec() == QDialog.DialogCode.Accepted
+
+    # ------------------------------------------------------------ contacts
+    def choose_contacts_file(self, parent, start: str) -> str | None:
+        path = pickers.open_file(parent, tr("选择通讯录文件"), start,
+                                 tr("通讯录 (*.vcf *.vcard *.csv *.VCF *.CSV)"))
+        return path or None
+
+    def import_contacts(self, parent, result, entries, file_name: str, names, exists) -> bool:
+        from .import_dialog import ImportDialog
+        dlg = ImportDialog(parent, result, entries, file_name, names, exists)
+        return dlg.exec() == QDialog.DialogCode.Accepted
 
     # ------------------------------------------------------------- avatars
     def choose_image(self, parent, start: str) -> str | None:

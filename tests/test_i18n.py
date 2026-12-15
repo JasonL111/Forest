@@ -38,6 +38,7 @@ DATA: dict[str, str] = {
     "llm/subsandbox_guard.py": "checked against EN by test_guard_reasons_are_in_the_catalogue",
     "i18n/en.py": "the catalogue",
     "mail.py": "words and separators the model may write in a draft",
+    "contacts_import.py": "column names other apps write in CSV exports, and separators in their values",
 }
 DATA_LITERALS = {
     ("gui/widgets.py", "[,，、]"), ("gui/widgets.py", "[,，、]$"),     # separators the user may type

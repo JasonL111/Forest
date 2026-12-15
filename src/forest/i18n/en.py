@@ -1120,4 +1120,61 @@ EN: dict[str, str | tuple[str, str]] = {
         "and Klipper is asked not to keep it.",
     "已复制": "Copied",
     "只有列出设备可以不加 Landlock": "Only listing devices may run without Landlock",
+    # contacts import (.vcf / CSV)
+    "导入通讯录（vCard / CSV）…": "Import Contacts (vCard / CSV)…",
+    "选择通讯录文件": "Choose a contacts file",
+    "通讯录 (*.vcf *.vcard *.csv *.VCF *.CSV)": "Contacts (*.vcf *.vcard *.csv *.VCF *.CSV)",
+    "导入联系人": "Import contacts",
+    "从「{file}」读到 {n} 人。点「导入」之前不会写入任何文件。": (
+        "Found {n} person in “{file}”. Nothing is written until you click Import.",
+        "Found {n} people in “{file}”. Nothing is written until you click Import."),
+    "{n} 人可能已经在库里或在文件里重复，默认跳过；也可以合并，合并只补上空着的资料，不改已有的。": (
+        "{n} person may already be in the library or appear twice in the file and will be skipped. "
+        "You can merge instead: merging only fills in empty fields and never changes what's there.",
+        "{n} people may already be in the library or appear twice in the file and will be skipped. "
+        "You can merge instead: merging only fills in empty fields and never changes what's there."),
+    "认不出的列存为自定义资料：{keys}。": "Columns forest doesn't recognize are kept as custom fields: {keys}.",
+    "{n} 张照片是网络链接，没有下载。": (
+        "{n} photo is a web link and wasn't downloaded.",
+        "{n} photos are web links and weren't downloaded."),
+    "{n} 条没有姓名、邮箱或电话，已略过。": (
+        "{n} entry has no name, email or phone and was left out.",
+        "{n} entries have no name, email or phone and were left out."),
+    "文件里超过 {n} 人，只读了前 {n} 人。": "The file has more than {n} people; only the first {n} were read.",
+    "等": " and more",
+    "姓名相同": "same name",
+    "手机号相同": "same phone",
+    "邮箱相同": "same email",
+    "库里已有的人：": "People already in the library:",
+    "全部跳过": "Skip all",
+    "全部合并": "Merge all",
+    "方式": "Action",
+    "说明": "Note",
+    "新建": "Add",
+    "跳过": "Skip",
+    "合并到「{name}」": "Merge into “{name}”",
+    "仍然新建": "Add anyway",
+    "可能是「{name}」（{why}）": "May be “{name}” ({why})",
+    "和前面的「{name}」重复（{why}）": "Repeats “{name}” above ({why})",
+    "有头像": "has a photo",
+    "另有 {n} 项资料": ("{n} more field", "{n} more fields"),
+    "导入 {n} 人": ("Import {n} person", "Import {n} people"),
+    "「{name}」的文件名只能用小写字母、数字和连字符，比如 xiao-wang":
+        "The file name for “{name}” can only use lowercase letters, digits and hyphens, like xiao-wang",
+    "文件名「{stem}」已经有人用了": "The file name “{stem}” is already taken",
+    "文件太大了（最多 64 MB）。": "The file is too large (64 MB at most).",
+    "读不出文件的文字编码。请另存为 UTF-8 再试。": "Couldn't tell the file's text encoding. Save it as UTF-8 and try again.",
+    "这不像是通讯录导出的 vCard 或 CSV 文件，或者文件已损坏（比如引号没有配对）。":
+        "This doesn't look like a vCard or CSV contacts export, or the file is damaged (for example, a quote is never closed).",
+    "文件里没有可导入的联系人。": "The file has no contacts to import.",
+    "文件里没有带姓名、邮箱或电话的联系人。": "The file has no contacts with a name, email or phone.",
+    "新建 {created} 人，合并 {merged} 人，跳过 {skipped} 人。": "Added {created}, merged {merged}, skipped {skipped}.",
+    "\n合并时有 {n} 项和库里不一样，保留了库里的。": (
+        "\nWhile merging, {n} field differed from the library; the library's value was kept.",
+        "\nWhile merging, {n} fields differed from the library; the library's values were kept."),
+    "\n{n} 人没有写入：{names}。请检查库的状态、空间和权限。": (
+        "\n{n} person wasn't written: {names}. Check the library's state, space and permissions.",
+        "\n{n} people weren't written: {names}. Check the library's state, space and permissions."),
+    "导入完成": "Import finished",
+    "部分没有导入": "Some contacts weren't imported",
 }

@@ -295,8 +295,9 @@ class Library(PlainTrash):
         return self.load(person.path)
 
     # ---------------------------------------------------------- creating
-    def create_person(self, stem: str, name: str) -> Person:
-        """Create ``people/<stem>.md`` from ``_template.md`` with ``name`` filled in."""
+    def create_person(self, stem: str, name: str, fields=()) -> Person:
+        """Create ``people/<stem>.md`` from ``_template.md`` with ``name`` filled in,
+        then each ``(key, value)`` of ``fields``, in one write."""
         if not is_valid_stem(stem):
             raise ValueError("file name must be lowercase letters, digits and hyphens")
         if not self.is_library():
@@ -312,6 +313,8 @@ class Library(PlainTrash):
         if not doc.has_frontmatter:
             raise LibraryError("template has no frontmatter")
         doc.set("name", name)
+        for key, value in fields:
+            doc.set(key, value)
         doc.set_body(bodyops.current_section_headings(doc.body))
         data = doc.to_bytes()
         if len(data) > MAX_NOTE_BYTES:
