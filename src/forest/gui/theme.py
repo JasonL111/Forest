@@ -433,6 +433,8 @@ QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
                        selection-color: {t.accent_text}; }}
 #PromiseText {{ color: {t.text}; font-size: 14px; padding: 1px 0; }}
 #PromiseText[done="true"] {{ color: {t.tertiary}; text-decoration: line-through; }}
+#PromiseNote {{ color: {t.secondary}; font-size: 12px; }}
+#PromiseGroup {{ color: {t.secondary}; font-size: 12px; font-weight: 600; }}
 QToolButton#RowMenu {{ background: transparent; border: none; border-radius: 6px; color: {t.secondary};
                        padding: 0 6px; font-size: 16px; }}
 QToolButton#RowMenu:hover {{ background: {t.field}; color: {t.text}; }}

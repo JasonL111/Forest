@@ -1,9 +1,11 @@
-"""The 答应过的事 card on the person page.
+"""The 待跟进事项 card on the person page.
 
-The promises themselves live in the notes, as ``- [ ]`` / ``- [x]`` lines
-under 「答应过的事」.  This panel only shows them and asks for changes: it
-emits a signal and the editor changes the notes, then hands the new list back
-with ``set_tasks``.  So the panel and the notes can never disagree.
+Two lists: what the user promised the other person (我答应对方的) and what
+the other person promised the user (对方答应我的).  The items themselves live
+in the notes, as ``- [ ]`` / ``- [x]`` / ``- [-]`` lines under 「待跟进事项」.
+This panel only shows them and asks for changes: it emits a signal and the
+editor changes the notes, then hands the new list back with ``set_tasks``.
+So the panel and the notes can never disagree.
 """
 
 from __future__ import annotations
@@ -14,19 +16,24 @@ from typing import Callable
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy,
-    QToolButton, QVBoxLayout, QWidget,
+    QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
+    QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .. import reminders as rem
 from ..i18n import tr, tr_noop
-from ..vault.body import Task
+from ..vault.body import CANCELLED, DONE, MINE, OPEN, THEIRS, Task
 from . import theme
 from .widgets import DateEdit, valid_date_text
 
-EMPTY_HINT = tr_noop("还没有。在下面写下答应对方的事，按回车就记上了。")
-ADD_PLACEHOLDER = tr_noop("答应了什么？写好按回车")
+EMPTY_HINT = tr_noop("还没有。选好是谁答应的，在下面写下这件事，按回车就记上了。")
 DUE_PLACEHOLDER = tr_noop("截止日期（可不填）")
+# The two lists, in the order they are shown.
+DIRECTIONS = (MINE, THEIRS)
+GROUP_TITLES = {MINE: tr_noop("我答应对方的"), THEIRS: tr_noop("对方答应我的")}
+ADD_PLACEHOLDERS = {MINE: tr_noop("答应了对方什么？写好按回车"),
+                    THEIRS: tr_noop("对方答应了什么？写好按回车")}
+POSTPONE_DAYS = 7
 
 
 def _label(text: str, name: str) -> QLabel:
@@ -51,12 +58,13 @@ def _due_of(edit: DateEdit) -> dt.date | None:
 
 class Tick(QAbstractButton):
     """A round tick box: an empty ring while open, a filled circle with a
-    check mark once kept."""
+    check mark once kept, a ring with a dash once cancelled."""
 
     SIZE = 18
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.cancelled = False
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(self.SIZE + 4, self.SIZE + 4)
@@ -80,6 +88,12 @@ class Tick(QAbstractButton):
         p.setPen(QPen(ring, 1.5))
         p.setBrush(fill)
         p.drawEllipse(r)
+        if self.cancelled and not on:
+            pen = QPen(QColor(t.tertiary), 1.8)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            y = r.center().y()
+            p.drawLine(QPointF(r.left() + r.width() * 0.3, y), QPointF(r.right() - r.width() * 0.3, y))
         if on:
             path = QPainterPath(QPointF(r.left() + r.width() * 0.28, r.top() + r.height() * 0.52))
             path.lineTo(QPointF(r.left() + r.width() * 0.44, r.top() + r.height() * 0.67))
@@ -115,12 +129,13 @@ class _Entry(QWidget):
         self.text = QLineEdit()
         self.text.setObjectName("PromiseInput")
         self.text.setPlaceholderText(placeholder)
-        self.text.setAccessibleName(tr("答应的事"))
+        self.text.setAccessibleName(tr("要跟进的事"))
         self.due = DateEdit()
         self.due.setObjectName("PromiseDue")
         self.due.line.setPlaceholderText(tr(DUE_PLACEHOLDER))
         self.due.line.setAccessibleName(tr("截止日期"))
-        self.due.line.setFixedWidth(158)
+        fm = self.due.line.fontMetrics()
+        self.due.line.setFixedWidth(max(158, fm.horizontalAdvance(tr(DUE_PLACEHOLDER)) + 30))
         self.btn = QPushButton(button)
         self.btn.setProperty("primary", True)
         self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -169,8 +184,69 @@ class _Entry(QWidget):
         self.set_values("", None)
 
 
+class _PostponeEntry(QWidget):
+    """The item's text and, under it, 「延期到」 and a date: shown in place
+    of a row being postponed."""
+
+    submitted = Signal(object)           # the new due date
+    cancelled = Signal()
+
+    def __init__(self, task: Task, today: dt.date, parent=None):
+        super().__init__(parent)
+        self.task = task
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
+        self.title = _label(task.title or task.text, "PromiseText")
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.title.setContentsMargins(Tick.SIZE + 4 + 10, 0, 0, 0)    # under the row's text
+        h = QHBoxLayout()
+        h.setContentsMargins(Tick.SIZE + 4 + 10, 0, 0, 0)
+        h.setSpacing(6)
+        self.caption = _label(tr("延期到"), "Hint")
+        self.due = DateEdit()
+        self.due.setObjectName("PromiseDue")
+        self.due.line.setAccessibleName(tr("新的截止日期"))
+        self.due.line.setFixedWidth(130)
+        base = max(task.due or today, today)
+        self.due.setText((base + dt.timedelta(days=POSTPONE_DAYS)).isoformat())
+        self.btn = QPushButton(tr("延期"))
+        self.btn.setProperty("primary", True)
+        self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cancel = QPushButton(tr("取消"))
+        self.btn_cancel.setProperty("flat", True)
+        self.btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        h.addWidget(self.caption)
+        h.addWidget(self.due)
+        h.addStretch(1)
+        h.addWidget(self.btn)
+        h.addWidget(self.btn_cancel)
+        v.addWidget(self.title)
+        v.addLayout(h)
+        self.btn.clicked.connect(self.submit)
+        self.due.line.returnPressed.connect(self.submit)
+        self.btn_cancel.clicked.connect(self.cancelled)
+        self.due.changed.connect(self._update)
+        esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        esc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        esc.activated.connect(self.cancelled)
+        self._update()
+        self.setMinimumHeight(self.sizeHint().height())
+
+    def ready(self) -> bool:
+        text = self.due.text().strip()
+        return bool(text) and valid_date_text(text) and dt.date.fromisoformat(text) != self.task.due
+
+    def _update(self, *_a) -> None:
+        self.btn.setEnabled(self.ready())
+
+    def submit(self) -> None:
+        if self.ready():
+            self.submitted.emit(dt.date.fromisoformat(self.due.text().strip()))
+
+
 class _Row(QWidget):
-    """One promise: a tick, its text, when it is due, and a ⋯ menu."""
+    """One follow-up: a tick, its text, when it is due, and a ⋯ menu."""
 
     def __init__(self, task: Task, pill: tuple[str, str], parent=None):
         super().__init__(parent)
@@ -181,35 +257,62 @@ class _Row(QWidget):
         self.check = Tick()
         self.check.setObjectName("PromiseCheck")
         self.check.setChecked(task.done)
+        self.check.cancelled = task.cancelled
         self.check.setAccessibleName(task.title)
-        self.check.setToolTip(tr("标记为没做完") if task.done else tr("标记为做到了"))
+        self.check.setToolTip(tr("标记为没做完") if task.done
+                              else tr("恢复为待办") if task.cancelled else tr("标记为做到了"))
+        text = QVBoxLayout()
+        text.setContentsMargins(0, 0, 0, 0)
+        text.setSpacing(0)
         self.label = _label(task.title or task.text, "PromiseText")
-        self.label.setProperty("done", task.done)
+        self.label.setProperty("done", not task.is_open)
         self.label.setWordWrap(True)
         self.label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self.label.setCursor(Qt.CursorShape.PointingHandCursor)
         if task.due is not None:
             self.label.setToolTip(tr("截止 {date}", date=task.due.isoformat()))
+        # A postponed one says so, with the date it was first due.
+        self.note = _label("", "PromiseNote")
+        self.note.setWordWrap(True)
+        self.note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        if task.postponed and task.is_open:
+            self.note.setText(tr("原定 {date}，已延期", date=task.first_due.isoformat()))
+        self.note.setVisible(bool(self.note.text()))
+        text.addWidget(self.label)
+        text.addWidget(self.note)
+        if task.cancelled:
+            pill = (tr("已取消"), "neutral")
         self.pill = _label(pill[0], "Pill")
         self.pill.setProperty("tone", pill[1] or "plain")
         self.pill.setVisible(bool(pill[0]))
         self.menu_button = QToolButton()
         self.menu_button.setObjectName("RowMenu")
         self.menu_button.setText("⋯")
-        self.menu_button.setToolTip(tr("编辑或删除"))
-        self.menu_button.setAccessibleName(tr("编辑或删除"))
+        self.menu_button.setToolTip(tr("更多操作"))
+        self.menu_button.setAccessibleName(tr("更多操作"))
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu = QMenu(self.menu_button)
         self.act_edit = self.menu.addAction(tr("编辑"))
+        self.act_postpone = self.menu.addAction(tr("延期…"))
+        self.act_postpone.setVisible(task.is_open and task.due is not None)
+        self.act_cancel = self.menu.addAction(tr("标为已取消"))
+        self.act_cancel.setVisible(task.is_open)
+        self.act_reopen = self.menu.addAction(tr("恢复为待办"))
+        self.act_reopen.setVisible(task.cancelled)
+        self.menu.addSeparator()
         self.act_delete = self.menu.addAction(tr("删除"))
         self.menu_button.setMenu(self.menu)
         h.addWidget(self.check, 0, Qt.AlignmentFlag.AlignTop)
-        h.addWidget(self.label, 1)
+        h.addLayout(text, 1)
         h.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignVCenter)
         h.addWidget(self.menu_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.on_double_click: Callable[[], None] = lambda: None
+
+    def next_state(self) -> str:
+        """What a click on the tick does: open ones get done, the rest reopen."""
+        return DONE if self.task.is_open else OPEN
 
     def mouseDoubleClickEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -217,15 +320,49 @@ class _Row(QWidget):
         super().mouseDoubleClickEvent(event)
 
 
+class _DirectionPicker(QFrame):
+    """「我答应对方的 | 对方答应我的」: which list a new item goes to."""
+
+    changed = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Segmented")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(3, 3, 3, 3)
+        lay.setSpacing(2)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.buttons: dict[str, QPushButton] = {}
+        for i, direction in enumerate(DIRECTIONS):
+            b = QPushButton(tr(GROUP_TITLES[direction]))
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.group.addButton(b, i)
+            lay.addWidget(b)
+            self.buttons[direction] = b
+        self.buttons[MINE].setChecked(True)
+        self.group.idClicked.connect(lambda i: self.changed.emit(DIRECTIONS[i]))
+
+    def direction(self) -> str:
+        return DIRECTIONS[max(self.group.checkedId(), 0)]
+
+    def set_direction(self, direction: str) -> None:
+        self.buttons[direction].setChecked(True)
+        self.changed.emit(direction)
+
+
 class PromisePanel(QWidget):
-    """Promises with a tick each, plus a row to add one.
+    """Both lists of follow-ups with a tick each, plus a row to add one.
 
-    Signals carry the promise's position in the list; the editor checks that
-    the notes still hold the same promise there before it changes anything."""
+    Signals carry the item's position in the notes (both lists together);
+    the editor checks that the notes still hold the same item there before
+    it changes anything."""
 
-    toggled = Signal(int, bool)
-    added = Signal(str, object)            # text, due date or None
+    state_changed = Signal(int, str)       # index, OPEN / DONE / CANCELLED
+    added = Signal(str, object, str)       # text, due date or None, direction
     edited = Signal(int, str, object)      # index, text, due date or None
+    postponed = Signal(int, object)        # index, new due date
     deleted = Signal(int)
 
     def __init__(self, parent=None):
@@ -235,51 +372,85 @@ class PromisePanel(QWidget):
         self.rows: list[_Row] = []
         self.editing: int | None = None
         self._read_only = False
+        self._today = dt.date.today()
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(0, 2, 0, 2)
         self.lay.setSpacing(0)
-        self.list = QWidget()
-        self.list_lay = QVBoxLayout(self.list)
-        self.list_lay.setContentsMargins(0, 0, 0, 0)
-        self.list_lay.setSpacing(0)
+        self.groups: dict[str, QWidget] = {}
+        self.group_titles: dict[str, QLabel] = {}
+        self.group_lays: dict[str, QVBoxLayout] = {}
+        for direction in DIRECTIONS:
+            box = QWidget()
+            v = QVBoxLayout(box)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(0)
+            title = _label(tr(GROUP_TITLES[direction]), "PromiseGroup")
+            title.setContentsMargins(0, 8 if direction == DIRECTIONS[0] else 14, 0, 2)
+            v.addWidget(title)
+            rows = QVBoxLayout()
+            rows.setContentsMargins(0, 0, 0, 0)
+            rows.setSpacing(0)
+            v.addLayout(rows)
+            self.groups[direction] = box
+            self.group_titles[direction] = title
+            self.group_lays[direction] = rows
+            self.lay.addWidget(box)
         self.empty = _label(tr(EMPTY_HINT), "Hint")
         self.empty.setWordWrap(True)
         self.empty.setContentsMargins(0, 6, 0, 6)
         self.add_line = _hairline()
-        self.entry = _Entry(tr(ADD_PLACEHOLDER), tr("添加"), cancel=False)
-        self.entry.setContentsMargins(0, 8, 0, 2)
+        self.picker = _DirectionPicker()
+        self.picker.changed.connect(self._on_direction)
+        picker_row = QWidget()
+        pr = QHBoxLayout(picker_row)
+        pr.setContentsMargins(0, 10, 0, 0)
+        pr.addWidget(self.picker)
+        pr.addStretch(1)
+        self.picker_row = picker_row
+        self.entry = _Entry(tr(ADD_PLACEHOLDERS[MINE]), tr("添加"), cancel=False)
+        self.entry.setContentsMargins(0, 6, 0, 2)
         self.entry.submitted.connect(self._on_add)
-        self.edit_entry: _Entry | None = None
-        self.lay.addWidget(self.list)
+        self.edit_entry: _Entry | _PostponeEntry | None = None
         self.lay.addWidget(self.empty)
         self.lay.addWidget(self.add_line)
+        self.lay.addWidget(self.picker_row)
         self.lay.addWidget(self.entry)
 
     # ------------------------------------------------------------- content
     def set_tasks(self, tasks: list[Task], today: dt.date, due_days: int = rem.DEFAULT_DUE_DAYS) -> None:
         """Show ``tasks``; any row being edited goes back to plain text."""
         self.tasks = list(tasks)
+        self._today = today
         self.editing = None
         self.edit_entry = None
-        while self.list_lay.count():
-            w = self.list_lay.takeAt(0).widget()
-            if w is not None:
-                w.hide()
-                w.deleteLater()
+        for rows in self.group_lays.values():
+            while rows.count():
+                w = rows.takeAt(0).widget()
+                if w is not None:
+                    w.hide()
+                    w.deleteLater()
         self.rows = []
         for i, t in enumerate(self.tasks):
-            if i:
-                self.list_lay.addWidget(_hairline())
+            rows = self.group_lays[t.direction if t.direction in self.group_lays else MINE]
+            if rows.count():
+                rows.addWidget(_hairline())
             row = _Row(t, rem.promise_due(t, today, due_days))
-            row.check.toggled.connect(lambda on, i=i: self.toggled.emit(i, on))
+            row.check.clicked.connect(lambda _c=False, i=i, r=row: self.state_changed.emit(i, r.next_state()))
             row.act_edit.triggered.connect(lambda _c=False, i=i: self.start_edit(i))
+            row.act_postpone.triggered.connect(lambda _c=False, i=i: self.start_postpone(i))
+            row.act_cancel.triggered.connect(lambda _c=False, i=i: self.state_changed.emit(i, CANCELLED))
+            row.act_reopen.triggered.connect(lambda _c=False, i=i: self.state_changed.emit(i, OPEN))
             row.act_delete.triggered.connect(lambda _c=False, i=i: self.deleted.emit(i))
             row.on_double_click = lambda i=i: self.start_edit(i)
-            self.list_lay.addWidget(row)
+            rows.addWidget(row)
             self.rows.append(row)
-        self.list.setVisible(bool(self.tasks))
+        for direction, box in self.groups.items():
+            box.setVisible(self.group_lays[direction].count() > 0)
         self.empty.setVisible(not self.tasks)
         self._apply_read_only()
+
+    def rows_in(self, direction: str) -> list[_Row]:
+        return [r for r in self.rows if r.task.direction == direction]
 
     def set_read_only(self, ro: bool) -> None:
         self._read_only = ro
@@ -291,42 +462,75 @@ class PromisePanel(QWidget):
             row.check.setEnabled(not ro)
             row.menu_button.setVisible(not ro)
         self.add_line.setVisible(not ro)
+        self.picker_row.setVisible(not ro)
         self.entry.setVisible(not ro)
         self.empty.setText(tr("还没有。") if ro else tr(EMPTY_HINT))
 
     def reset_input(self) -> None:
         self.entry.clear()
 
+    def direction(self) -> str:
+        return self.picker.direction()
+
+    def set_direction(self, direction: str) -> None:
+        self.picker.set_direction(direction)
+
+    def _on_direction(self, direction: str) -> None:
+        self.entry.text.setPlaceholderText(tr(ADD_PLACEHOLDERS[direction]))
+
     # ------------------------------------------------------------- editing
     def _on_add(self, text: str, due) -> None:
-        self.added.emit(text, due)
+        self.added.emit(text, due, self.picker.direction())
+
+    def _swap_in(self, index: int, entry: QWidget) -> None:
+        """Hide the row at ``index`` and show ``entry`` in its place."""
+        if self.editing is not None:
+            self.cancel_edit()
+        row = self.rows[index]
+        rows = self.group_lays[row.task.direction if row.task.direction in self.group_lays else MINE]
+        at = rows.indexOf(row)
+        row.hide()
+        rows.insertWidget(at + 1, entry)
+        self.editing = index
+        self.edit_entry = entry
 
     def start_edit(self, index: int) -> None:
         """Swap the row at ``index`` for a text box and a due date."""
         if self._read_only or not (0 <= index < len(self.rows)):
             return
-        if self.editing is not None:
-            self.cancel_edit()
         row = self.rows[index]
-        entry = _Entry(tr("答应了什么？"), tr("保存"), cancel=True)
+        entry = _Entry(tr("要跟进什么？"), tr("保存"), cancel=True)
         entry.setContentsMargins(0, 4, 0, 4)
         entry.set_values(row.task.title or row.task.text, row.task.due)
         entry.submitted.connect(lambda text, due, i=index: self.edited.emit(i, text, due))
         entry.cancelled.connect(self.cancel_edit)
-        at = self.list_lay.indexOf(row)
-        row.hide()
-        self.list_lay.insertWidget(at + 1, entry)
-        self.editing = index
-        self.edit_entry = entry
+        self._swap_in(index, entry)
         entry.text.setFocus()
         entry.text.selectAll()
+
+    def start_postpone(self, index: int) -> None:
+        """Swap the row at ``index`` for 「延期到」 and a date a week on."""
+        if self._read_only or not (0 <= index < len(self.rows)):
+            return
+        task = self.rows[index].task
+        if not task.is_open or task.due is None:
+            return
+        entry = _PostponeEntry(task, self._today)
+        entry.setContentsMargins(0, 4, 0, 4)
+        entry.submitted.connect(lambda due, i=index: self.postponed.emit(i, due))
+        entry.cancelled.connect(self.cancel_edit)
+        self._swap_in(index, entry)
+        entry.due.line.setFocus()
+        entry.due.line.selectAll()
 
     def cancel_edit(self) -> None:
         if self.editing is None or self.edit_entry is None:
             return
         entry = self.edit_entry
-        self.rows[self.editing].show()
-        self.list_lay.removeWidget(entry)
+        row = self.rows[self.editing]
+        row.show()
+        for rows in self.group_lays.values():
+            rows.removeWidget(entry)
         entry.hide()
         entry.deleteLater()
         self.editing = None

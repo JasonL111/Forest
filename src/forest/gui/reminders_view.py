@@ -1,4 +1,4 @@
-"""The 提醒 page: who is due, who has gone quiet, and open promises.
+"""The 提醒 page: who is due, who has gone quiet, and open follow-ups.
 
 Everything here is computed from the files by ``forest.reminders``; no model
 is involved.  The page only reads.  Clicking a row opens that person.
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from .. import reminders as rem
 from ..i18n import tr, trn
+from ..vault.body import THEIRS, Task
 from ..vault.person import CONTACT_EVERY, MAX_CONTACT_EVERY, Person
 from . import theme
 from .editor import _Card, _centered, _label, field_label
@@ -35,6 +36,13 @@ def due_text(days: int) -> tuple[str, str]:
     if days == 1:
         return tr("明天"), "soon"
     return trn("{n} 天后", days), "soon"
+
+
+def follow_up_detail(person: Person, task: Task) -> str:
+    """Who owes whom: 「我答应 Lena」 or 「Lena 答应我」."""
+    if task.direction == THEIRS:
+        return tr("{name} 答应我", name=person.name)
+    return tr("我答应 {name}", name=person.name)
 
 
 class _Row(QFrame):
@@ -189,9 +197,9 @@ class RemindersPage(QWidget):
                          *due_text(d.days)) for d in data.important]
             self._section(tr("重要日期"), len(data.important), rows)
         if data.open_tasks:
-            rows = [_Row(p, t.title or t.text, p.name, *rem.promise_due(t, today, due_days))
+            rows = [_Row(p, t.title or t.text, follow_up_detail(p, t), *rem.promise_due(t, today, due_days))
                     for p, t in data.open_tasks]
-            self._section(tr("承诺与跟进"), len(data.open_tasks), rows)
+            self._section(tr("待跟进事项"), len(data.open_tasks), rows)
         if data.stale:
             rows = [_Row(s.person, s.person.name,
                          tr("上次联系 {date} · {every}", date=s.last.isoformat(),

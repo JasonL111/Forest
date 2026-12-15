@@ -145,7 +145,7 @@ def test_no_network_code_outside_llm():
 
 def _task(text, done=False):
     from forest.vault.body import Task
-    return Task(0, done, text, "- [ ] " + text)
+    return Task(0, "done" if done else "open", text, "- [ ] " + text)
 
 
 @pytest.mark.parametrize("text,expected", [
@@ -176,3 +176,23 @@ def test_promises_with_a_due_date_come_first(lib_dir):
     titles = [t.title for _p, t in r.open_tasks]
     assert titles[:2] == ["把简历按她说的改成一页", "下周发一份影像拼接脚本"]
     assert len(titles) == 5
+
+
+def test_follow_ups_in_both_directions_only_while_open(tmp_path):
+    people = tmp_path / "people"
+    people.mkdir()
+    (people / "lena.md").write_text(
+        "---\nname: Lena\n---\n\n## 待跟进事项\n### 我答应对方的\n- [ ] 发资料（截止 2027-03-10）\n"
+        "- [-] 下周约饭（截止 2027-03-01）\n- [x] 推荐书\n"
+        "### 对方答应我的\n- [ ] 介绍朋友（截止 2027-03-01）\n- [ ] 给反馈\n- [-] 确认时间\n",
+        encoding="utf-8")
+    r = reminders.build(Library(tmp_path).scan().people, TODAY)
+    got = [(t.direction, t.title) for _p, t in r.open_tasks]
+    assert got == [("theirs", "介绍朋友"), ("mine", "发资料"), ("theirs", "给反馈")]
+    assert reminders.promise_due(r.open_tasks[0][1], TODAY) == ("过期 4 天", "overdue")
+
+
+def test_cancelled_follow_up_has_no_due_wording():
+    from forest.vault.body import Task
+    t = Task(0, "cancelled", "约饭（截止 2027-03-01）", "- [-] 约饭（截止 2027-03-01）")
+    assert reminders.promise_due(t, TODAY) == ("", "")
