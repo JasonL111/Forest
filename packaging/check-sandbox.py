@@ -2,6 +2,7 @@
 import datetime as dt
 import hashlib
 import os
+import runpy
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -61,6 +62,9 @@ with TemporaryDirectory() as directory:
     from forest.vault.frontmatter import Document
     from forest.vault.person import Person
 
+    # -I excludes the script directory. Load only the checks, keeping bundled imports.
+    check_window = runpy.run_path(str(Path(__file__).with_name("check_window.py")))["check_window"]
+
     class AnswerLater(Prompter):
         """Says 稍后 to the restart question, so this check never restarts."""
         def __init__(self):
@@ -78,12 +82,8 @@ with TemporaryDirectory() as directory:
             i18n.set_language(language)
             prompter = AnswerLater()
             window = MainWindow(settings.load(settings_path), settings_path=settings_path, prompter=prompter)
-            assert [action.text() for action in window.menuBar().actions()] == [
-                i18n.tr("库"), i18n.tr("设置")]
             assert window.windowTitle() == "Forest"
-            assert not hasattr(window.editor, "summary")
-            assert window.editor.btn_contact.text() == i18n.tr("记一次互动")
-            assert window.editor.btn_gift.text() == i18n.tr("记一次往来")
+            check_window(window)
             page = window.assistant_page
             assert page.current_task() == prompts.CHAT
             assert page.task.buttons[0].text() == i18n.tr("自由对话")

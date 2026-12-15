@@ -10,6 +10,7 @@ import datetime as dt
 import difflib
 import json
 import os
+import runpy
 import shutil
 import stat
 from pathlib import Path
@@ -1810,6 +1811,11 @@ def test_window_preview_uses_capitalized_app_name(win, lib):
     assert win.windowTitle() == f"Forest — {lib.name}"
     assert win.select("lena-fischer")
     assert f" — Forest — {lib.name}" in win.windowTitle()
+
+
+def test_packaged_window_contract(win):
+    checks = Path(__file__).resolve().parents[1] / "packaging" / "check_window.py"
+    runpy.run_path(str(checks))["check_window"](win)
 
 
 def test_library_menu_owns_contact_actions(win):
