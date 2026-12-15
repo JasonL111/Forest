@@ -801,3 +801,14 @@ def add_task(body: str, title: str, due: dt.date | None = None, direction: str =
         before = theirs[0].heading if theirs else sec.end
     _add_subsection(lines, sec, before, name, text, newline)
     return "".join(lines)
+
+
+def append_observation(body: str, title: str, value: str, newline: str) -> str:
+    lines = split_lines(body)
+    sec = find_section(lines, title)
+    entry = "- " + _one_line(value)
+    if sec is None:
+        _append_section(lines, title, [entry], newline)
+    else:
+        _insert(lines, sec.end, entry, newline)
+    return "".join(lines)

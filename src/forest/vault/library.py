@@ -298,6 +298,11 @@ class Library(PlainTrash):
     def create_person(self, stem: str, name: str, fields=()) -> Person:
         """Create ``people/<stem>.md`` from ``_template.md`` with ``name`` filled in,
         then each ``(key, value)`` of ``fields``, in one write."""
+        person = self.prepare_person(stem, name, fields)
+        self.create_note(person.path, person.doc.to_bytes())
+        return person
+
+    def prepare_person(self, stem, name, fields=()):
         if not is_valid_stem(stem):
             raise ValueError("file name must be lowercase letters, digits and hyphens")
         if not self.is_library():
@@ -319,5 +324,4 @@ class Library(PlainTrash):
         data = doc.to_bytes()
         if len(data) > MAX_NOTE_BYTES:
             raise LibraryError("note too large")
-        self.create_note(path, data)
         return Person(path=path, doc=doc, disk_hash=sha256(data))

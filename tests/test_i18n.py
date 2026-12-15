@@ -31,6 +31,7 @@ GUARD = SRC / "llm" / "subsandbox_guard.py"
 
 # Chinese literals that are not forest's wording, by file.
 DATA: dict[str, str] = {
+    "capture.py": "Markdown section names and natural-language input patterns",
     "llm/prompts.py": "the model's instructions; the draft language is a separate setting",
     "vault/body.py": "section headings and table columns stored in person files",
     "search/retrieve.py": "section headings stored in person files",
