@@ -909,12 +909,10 @@ class MainWindow(StorageActions, QMainWindow):
             return
         today = self.today()
         self._reminders_day = today
-        self.reminders = reminders_mod.build(list(self.people.values()), today,
-                                             self.settings.due_days, self.settings.stale_days)
+        self.reminders = reminders_mod.build(list(self.people.values()), today, self.settings.due_days)
         self.nav_reminders.set_count(len(self.reminders.due) + len(self.reminders.important))
         self.editor.refresh_date_display()
-        self.reminders_page.show_reminders(self.reminders, today,
-                                           self.settings.due_days, self.settings.stale_days)
+        self.reminders_page.show_reminders(self.reminders, today, self.settings.due_days)
         self._update_content()
 
     def show_reminders(self) -> bool:
@@ -940,10 +938,10 @@ class MainWindow(StorageActions, QMainWindow):
         return self.select(stem)
 
     def action_reminder_settings(self) -> None:
-        r = self.prompter.reminder_settings(self, self.settings.due_days, self.settings.stale_days)
-        if not r:
+        r = self.prompter.reminder_settings(self, self.settings.due_days)
+        if r is None:
             return
-        self.settings.due_days, self.settings.stale_days = r
+        self.settings.due_days = r
         self._save_settings()
         self.refresh_reminders()
         self.editor.refresh_promises()

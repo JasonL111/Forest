@@ -160,24 +160,19 @@ class MailDialog(_FormDialog):
 
 
 class ReminderSettingsDialog(_FormDialog):
-    def __init__(self, parent, due_days: int, stale_days: int):
+    def __init__(self, parent, due_days: int):
         super().__init__(parent, tr("提醒设置"), tr("只影响「提醒」里怎么列，不改任何文件。"), tr("完成"))
         self.due = QSpinBox(self)
         self.due.setRange(0, 365)
         self.due.setValue(due_days)
         self.due.setSuffix(tr(" 天"))
-        self.stale = QSpinBox(self)
-        self.stale.setRange(1, 3650)
-        self.stale.setValue(stale_days)
-        self.stale.setSuffix(tr(" 天"))
         self.add_row(tr("提前提醒"), self.due)
-        self.add_row(tr("久未联系"), self.stale)
-        tip = _label(tr("下次联系在几天之内就列出来；上次联系超过几天算久未联系。"), "Hint")
+        tip = _label(tr("下次联系在几天之内就列出来。多久没联系要提醒，在每个人资料里的「联系频率」设置。"), "Hint")
         tip.setContentsMargins(18, 0, 0, 0)
         self.body.insertWidget(1, tip)
 
-    def values(self):
-        return self.due.value(), self.stale.value()
+    def values(self) -> int:
+        return self.due.value()
 
 
 class GiftDialog(_FormDialog):
@@ -413,8 +408,8 @@ class Prompter:
         dlg = MailDialog(parent, addresses, subject, name)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
-    def reminder_settings(self, parent, due_days: int, stale_days: int):
-        dlg = ReminderSettingsDialog(parent, due_days, stale_days)
+    def reminder_settings(self, parent, due_days: int):
+        dlg = ReminderSettingsDialog(parent, due_days)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def gift(self, parent, today: dt.date):

@@ -27,16 +27,16 @@ from ..i18n import language, tr, tr_noop
 from ..vault import body as bodyops
 from ..vault.frontmatter import FrontmatterError, _yaml_printable
 from ..vault.library import sha256
-from ..vault.person import CONTACT_FIELDS, VALIDATORS, Person
+from ..vault.person import CONTACT_FIELDS, MAX_CONTACT_EVERY, VALIDATORS, Person, parse_days, valid_days
 from . import labels as L
 from . import theme
 from .important_dates import DateDialog, REPEAT_LABELS, lead_label
 from .people import detail_line
 from .preview import SafeBrowser
 from .promises import PromisePanel
-from .widgets import DateEdit, TagEdit, valid_date_text
+from .widgets import DateEdit, DaysEdit, TagEdit, valid_date_text
 
-TEXT, LIST, DATE = "text", "list", "date"
+TEXT, LIST, DATE, DAYS = "text", "list", "date", "days"
 
 KINDS: list[tuple[str, str]] = [
     ("name", TEXT),
@@ -44,6 +44,7 @@ KINDS: list[tuple[str, str]] = [
     ("tags", LIST),
     ("email", LIST),
     ("phone", LIST),
+    ("contact_every", DAYS),  # 联系频率: empty = no reminder
     ("role", TEXT),
     ("org", TEXT),
     ("field", TEXT),
@@ -64,7 +65,7 @@ _KNOWN = {k for k, _, _ in KNOWN_FIELDS}
 GROUPS: list[tuple[str, list[str]]] = [
     (L.GROUP_IDENTITY, ["name", "aliases", "tags"]),
     (L.GROUP_INFO, ["hometown", "birthday", "age", "location", "language"]),
-    (L.GROUP_CONTACT, ["email", "phone"]),
+    (L.GROUP_CONTACT, ["email", "phone", "contact_every"]),
     (L.GROUP_WORK, ["role", "org", "field"]),
     (L.GROUP_OTHER, ["met", "met_via", "introduced_by"]),  # other keys follow
 ]
@@ -461,7 +462,7 @@ class PersonEditor(QWidget):
                     editable = doc.is_editable(key) and not read_only_person
                     if kind is None:
                         kind = LIST if isinstance(original, list) else TEXT
-                    if kind in (DATE, TEXT) and isinstance(original, list):
+                    if kind in (DATE, TEXT, DAYS) and isinstance(original, list):
                         kind = LIST
                     if isinstance(original, str) and not _single_line_ok(original):
                         editable = False
@@ -714,6 +715,10 @@ class PersonEditor(QWidget):
             w = DateEdit()
             w.setText(original or "")
             w.changed.connect(self._on_edited)
+        elif kind == DAYS:
+            w = DaysEdit()
+            w.setText(original or "")
+            w.changed.connect(self._on_edited)
         else:
             w = QLineEdit()
             w.setText(original or "")
@@ -811,6 +816,8 @@ class PersonEditor(QWidget):
                 continue
             if b.kind == DATE and not valid_date_text(b.current()):
                 bad.append(b.key)
+            elif b.kind == DAYS and not valid_days(b.current()):
+                bad.append(b.key)
             elif b.key in VALIDATORS and not all(VALIDATORS[b.key](v) for v in _as_list(b.current())):
                 bad.append(b.key)
         return bad
@@ -825,6 +832,9 @@ class PersonEditor(QWidget):
                 wrong = [v for v in _as_list(b.current()) if not VALIDATORS[key](v)]
                 parts.append(tr("{label}「{values}」{hint}", label=label,
                                 values=tr("、").join(wrong), hint=tr(L.BAD_HINTS[key])))
+            elif b is not None and b.kind == DAYS:
+                parts.append(tr("{label}要写成 1 到 {max} 之间的天数，或者留空", label=label,
+                                max=MAX_CONTACT_EVERY))
             else:
                 parts.append(tr("{label}要写成 YYYY-MM-DD 或留空", label=label))
         return tr("；").join(parts) + tr("。")
@@ -841,6 +851,9 @@ class PersonEditor(QWidget):
             value = b.current()
             if b.kind == DATE:
                 value = value.strip()
+            elif b.kind == DAYS:
+                days = parse_days(value)       # valid: validate() passed
+                value = "" if days is None else str(days)
             if b.original is None and value in ("", []):
                 continue
             if b.key in CONTACT_FIELDS and len(value) <= 1 and not isinstance(b.original, list):

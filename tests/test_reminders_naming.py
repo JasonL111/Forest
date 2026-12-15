@@ -6,6 +6,7 @@ import pytest
 from forest import reminders
 from forest.vault import Library
 from forest.vault.naming import is_valid_stem, suggest_stem
+from forest.vault.person import parse_days, valid_days
 
 TODAY = dt.date(2027, 3, 5)
 
@@ -28,10 +29,53 @@ def test_due_soon_includes_overdue_and_window(people):
     assert [d.person.stem for d in r3.due] == ["chen-yu", "lena-fischer"]
 
 
-def test_stale_and_never(people):
-    r = reminders.build(people, TODAY, stale_days=60)
-    assert [(s.person.stem, s.days) for s in r.stale] == [("wang-xiao", 105), ("chen-yu", 67)]
+def test_no_contact_reminder_by_default(people):
+    r = reminders.build(people, TODAY)
+    assert r.stale == [] and r.never == [] and r.bad_dates == []
+
+
+def test_stale_and_never_follow_each_persons_interval(people):
+    every = {"wang-xiao": "120", "chen-yu": "30", "alex-morgan": "14天", "lena-fischer": "30 days"}
+    for p in people:
+        p.set("contact_every", every[p.stem])
+    r = reminders.build(people, TODAY)
+    # wang-xiao: 105 days, within 120.  Furthest past their own interval first.
+    assert [(s.person.stem, s.days, s.every, s.over) for s in r.stale] == [
+        ("chen-yu", 67, 30, 37), ("alex-morgan", 27, 14, 13)]
     assert [p.stem for p in r.never] == ["lena-fischer"]
+
+
+def test_contact_on_the_interval_day_is_not_stale(people):
+    alex = next(p for p in people if p.stem == "alex-morgan")      # last contact 27 days ago
+    alex.set("contact_every", "27")
+    assert reminders.build([alex], TODAY).stale == []
+    alex.set("contact_every", "26")
+    assert [s.over for s in reminders.build([alex], TODAY).stale] == [1]
+
+
+@pytest.mark.parametrize("value", ["两个月", "0", "3651", "-5", "1.5", "３０", "[30]"])
+def test_bad_interval_is_listed_not_ignored(lib_dir, value):
+    path = lib_dir / "people" / "wang-xiao.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("name: 王晓", f"name: 王晓\ncontact_every: {value}", 1), encoding="utf-8")
+    people = Library(lib_dir).scan().people
+    r = reminders.build(people, TODAY)
+    assert [(p.stem, k) for p, k in r.bad_dates] == [("wang-xiao", "contact_every")]
+    assert r.stale == [] and r.never == []
+
+
+@pytest.mark.parametrize("text, days", [
+    ("", None), ("  ", None), ("30", 30), (" 7 ", 7), ("30天", 30), ("30 天", 30),
+    ("30 days", 30), ("1 day", 1), ("90d", 90), ("3650", 3650)])
+def test_parse_days(text, days):
+    assert parse_days(text) == days and valid_days(text)
+
+
+@pytest.mark.parametrize("text", ["0", "3651", "abc", "1e3", "-1", "30 weeks", "三十"])
+def test_parse_days_refuses(text):
+    with pytest.raises(ValueError):
+        parse_days(text)
+    assert not valid_days(text)
 
 
 def test_open_tasks_named_by_person(people):
@@ -52,6 +96,8 @@ def test_bad_dates_are_listed_not_ignored(lib_dir):
                                                              "last_contact: 11/20/2026"),
                     encoding="utf-8")
     people = Library(lib_dir).scan().people
+    for p in people:
+        p.set("contact_every", "30")
     r = reminders.build(people, TODAY)
     assert [(p.stem, k) for p, k in r.bad_dates] == [("wang-xiao", "last_contact")]
     assert "wang-xiao" not in [p.stem for p in r.never]

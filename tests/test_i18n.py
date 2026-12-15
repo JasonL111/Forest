@@ -45,6 +45,7 @@ DATA_LITERALS = {
     ("llm/flatpak_sandbox.py", "（"), ("llm/flatpak_sandbox.py", "）"),   # around the guard's detail
     ("gui/main_window.py", "中文"),   # a language's own name, the same in every UI
     ("important_dates.py", r"([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日"),  # input format
+    ("vault/person.py", r"^(\d+)\s*(?:天|d|days?)?$"),   # contact_every as people write it
 }
 # English text that keeps some Chinese on purpose.
 EN_KEEPS_CHINESE = re.compile(r"中文|日本語|往来记录|送礼记录|答应过的事")

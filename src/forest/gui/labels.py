@@ -21,6 +21,7 @@ FIELD_LABELS: dict[str, str] = {
     "tags": tr_noop("标签"),
     "email": tr_noop("邮箱"),
     "phone": tr_noop("手机"),
+    "contact_every": tr_noop("联系频率"),
     "role": tr_noop("职位"),
     "org": tr_noop("单位"),
     "field": tr_noop("领域"),
