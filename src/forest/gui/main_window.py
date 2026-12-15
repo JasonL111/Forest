@@ -195,7 +195,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.btn_add.clicked.connect(self.action_new_person)
         self.sidebar_title = _label(tr("联系人"), "SidebarTitle")
         self.nav_reminders = NavRow(tr("提醒"))
-        self.nav_reminders.setToolTip(tr("该联系的人和承诺与跟进"))
+        self.nav_reminders.setToolTip(tr("该联系的人和待跟进事项"))
         self.nav_reminders.clicked.connect(lambda _=False: self.show_reminders())
         self.models = ModelController(self.settings, self.prompter, lambda: self,
                                       save_settings=self._save_settings)
