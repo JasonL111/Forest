@@ -19,7 +19,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
-from PySide6.QtCore import QUrl  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QUrl  # noqa: E402
 
 from forest import settings as settings_mod  # noqa: E402
 from forest.gui.main_window import MainWindow  # noqa: E402
@@ -164,6 +164,11 @@ def win(app, lib, tmp_path, monkeypatch):
     w.current = None
     w.close()
     w.deleteLater()
+    # processEvents() alone does not deliver DeferredDelete events when there
+    # is no running Qt event loop. Destroy this window (and its child dialogs)
+    # before the next test creates a window and checks keyboard focus.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
 
 
 def snapshot(root: Path) -> dict[str, bytes]:
@@ -1890,7 +1895,7 @@ def test_sidebar_puts_reminders_and_assistant_above_contacts(win, app):
 
     win.show()
     win.activateWindow()
-    app.processEvents()
+    assert wait_for(app, win.isActiveWindow, timeout=5.0), "sidebar window never activated"
     sidebar = win.nav_reminders.parentWidget()
     order = [win.nav_reminders, win.nav_assistant, win.sidebar_title,
              win.search, win.tag_filter, win.list]
@@ -1900,14 +1905,19 @@ def test_sidebar_puts_reminders_and_assistant_above_contacts(win, app):
     assert abs(win.btn_add.mapTo(sidebar, win.btn_add.rect().center()).y()
                - win.sidebar_title.mapTo(sidebar, win.sidebar_title.rect().center()).y()) <= 2
 
-    win.nav_reminders.setFocus()
-    seen = [win.nav_reminders]
-    for _ in range(5):
-        QTest.keyClick(app.focusWidget(), Qt.Key.Key_Tab)
+    # Test the window's actual Tab traversal, not QApplication's transient
+    # global focus (which can be None on the offscreen platform). QWidget's
+    # focusWidget() remembers the focused child of this particular window.
+    chain = [win.nav_reminders, win.nav_assistant, win.btn_add,
+             win.search, win.tag_filter, win.list]
+    chain[0].setFocus()
+    assert win.focusWidget() is chain[0]
+    for current, expected in zip(chain, chain[1:]):
+        assert win.focusWidget() is current
+        QTest.keyClick(current, Qt.Key.Key_Tab)
         app.processEvents()
-        seen.append(app.focusWidget())
-    assert seen == [win.nav_reminders, win.nav_assistant, win.btn_add,
-                    win.search, win.tag_filter, win.list]
+        assert win.focusWidget() is expected, (current.objectName(), expected.objectName(),
+                                              win.focusWidget())
 
 
 def ready_model(win, app, model_env, content=b"normal model"):
