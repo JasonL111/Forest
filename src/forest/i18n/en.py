@@ -639,6 +639,8 @@ EN: dict[str, str | tuple[str, str]] = {
     "哪天再提醒你联系 {name}？": "When should forest remind you to get in touch with {name}?",
     "已加到 {name} 的待办事项": "Added to {name}’s to-dos",
     "已记在 {name} 的往来记录里": "Logged in {name}’s contact log",
+    "已记在 {name} 的人情往来里": "Logged in {name}’s exchanges",
+    "{kind} · {item}": "{kind} · {item}",
     "已记下和 {name} 的联系（{date}）": "Logged a contact with {name} ({date})",
     "「{task}」推迟到 {date}": "“{task}” postponed to {date}",
     "{date} 再提醒你联系 {name}": "You’ll be reminded about {name} on {date}",

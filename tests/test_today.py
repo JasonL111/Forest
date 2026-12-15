@@ -158,3 +158,17 @@ def test_bad_fields_are_listed_and_skipped():
     t = td.build([p], TODAY)
     assert sorted(k for _, k in t.bad_fields) == ["contact_every", "last_contact"]
     assert t.quiet == [] and t.contacts == [] and t.recent == []
+
+
+def test_recent_counts_exchanges():
+    table = ("## 人情往来\n| 日期 | 类型 | 内容 | 场合 | 备注 |\n|---|---|---|---|---|\n"
+             "| 2027-03-02 | 受助 | 帮我改了摘要 | | |\n| 2027-03-09 | 送礼 | 还没送的书 | | |\n")
+    p = person("wang-xiao", "last_contact: 2026-11-20", table)
+    [r] = td.build([p], TODAY).recent
+    # The row ahead of today does not count; 上次联系 is not changed.
+    assert (r.last, r.days, r.exchange.kind, r.exchange.item) == (dt.date(2027, 3, 2), 3, "受助", "帮我改了摘要")
+    assert td.build([p], TODAY).quiet == []
+    # A contact logged after the exchange is shown instead.
+    p = person("wang-xiao", "last_contact: 2027-03-04", "## 往来记录\n- 2027-03-04 电话 聊答辩\n\n" + table)
+    [r] = td.build([p], TODAY).recent
+    assert (r.days, r.exchange, r.entry) == (1, None, "电话 聊答辩")
