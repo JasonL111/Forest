@@ -76,32 +76,143 @@ def test_add_contact_crlf_and_multiline_input():
     assert out == "## 往来记录\r\n- 2027-02-02 场合 第一行 第二行\r\n- 2027-01-01 a\r\n"
 
 
-def test_add_gift_appends_row():
-    out = b.add_gift(BODY, "2027-03-01", "书 | 两本", "生日", "")
-    assert "| 2027-02-06 | 枫糖 | office hour | 喜欢 |\n| 2027-03-01 | 书 \\| 两本 | 生日 |  |\n\n## 答应过的事" in out
-    assert out.replace("| 2027-03-01 | 书 \\| 两本 | 生日 |  |\n", "") == BODY
+def test_legacy_gift_table_reads_as_exchanges():
+    [e] = b.list_exchanges(BODY)
+    assert (e.date, e.kind, e.item, e.occasion, e.note, e.amount) == (
+        "2027-02-06", "送礼", "枫糖", "office hour", "喜欢", "")
+    assert e.given and not e.received and e.raw == "| 2027-02-06 | 枫糖 | office hour | 喜欢 |"
 
 
-def test_add_gift_creates_table():
-    body = "## 送礼记录\n\n## 答应过的事\n"
-    out = b.add_gift(body, "2027-03-01", "茶叶", "春节", "很开心")
-    assert out == (
-        "## 送礼记录\n\n"
-        "| 日期 | 送了什么 | 场合 | 反应 |\n|---|---|---|---|\n"
-        "| 2027-03-01 | 茶叶 | 春节 | 很开心 |\n\n"
-        "## 答应过的事\n"
-    )
+def test_add_exchange_to_legacy_table_adds_type_column():
+    out = b.add_exchange(BODY, "2027-03-01", "收礼", "书 | 两本", "生日")
+    assert ("## 送礼记录\n"
+            "| 日期 | 类型 | 送了什么 | 场合 | 反应 |\n"
+            "|---|---|---|---|---|\n"
+            "| 2027-02-06 | 送礼 | 枫糖 | office hour | 喜欢 |\n"
+            "| 2027-03-01 | 收礼 | 书 \\| 两本 | 生日 |  |\n"
+            "\n## 答应过的事") in out
+    assert [(e.kind, e.item) for e in b.list_exchanges(out)] == [("送礼", "枫糖"), ("收礼", "书 | 两本")]
 
 
-def test_add_gift_header_only_table():
-    body = "## 送礼记录\n| 日期 | 送了什么 | 场合 | 反应 |\n|---|---|---|---|\n"
-    out = b.add_gift(body, "2027-03-01", "茶叶")
-    assert out == body + "| 2027-03-01 | 茶叶 |  |  |\n"
+EXAMPLE = [
+    ("2026-12-01", "送礼", "茶叶", "拜访", "喜欢清香型"),
+    ("2026-12-03", "收礼", "书籍", "生日", "已致谢"),
+    ("2026-12-06", "请客", "晚餐", "聚会", "四人"),
+    ("2026-12-08", "受邀", "午餐", "交流", ""),
+    ("2026-12-10", "帮忙", "修改简历", "求职", ""),
+    ("2026-12-12", "受助", "引荐朋友", "工作", "已致谢"),
+]
 
 
-def test_add_gift_missing_section():
-    out = b.add_gift("## 一句话\n", "2027-03-01", "茶叶")
-    assert out.endswith("## 礼尚往来\n\n| 日期 | 送了什么 | 场合 | 反应 |\n|---|---|---|---|\n| 2027-03-01 | 茶叶 |  |  |\n")
+def test_add_exchange_creates_table_without_amount_column():
+    body = "## 人情往来\n\n## 待跟进事项\n"
+    for date, kind, item, occasion, note in reversed(EXAMPLE):     # out of order on purpose
+        body = b.add_exchange(body, date, kind, item, occasion, note)
+    assert body == (
+        "## 人情往来\n\n"
+        "| 日期 | 类型 | 内容 | 场合 | 备注 |\n|---|---|---|---|---|\n"
+        "| 2026-12-01 | 送礼 | 茶叶 | 拜访 | 喜欢清香型 |\n"
+        "| 2026-12-03 | 收礼 | 书籍 | 生日 | 已致谢 |\n"
+        "| 2026-12-06 | 请客 | 晚餐 | 聚会 | 四人 |\n"
+        "| 2026-12-08 | 受邀 | 午餐 | 交流 |  |\n"
+        "| 2026-12-10 | 帮忙 | 修改简历 | 求职 |  |\n"
+        "| 2026-12-12 | 受助 | 引荐朋友 | 工作 | 已致谢 |\n\n"
+        "## 待跟进事项\n")
+    rows = b.list_exchanges(body)
+    assert [(e.date, e.kind, e.item, e.occasion, e.note) for e in rows] == EXAMPLE
+    assert [e.given for e in rows] == [True, False, True, False, True, False]
+    assert [e.received for e in rows] == [False, True, False, True, False, True]
+    assert all(e.amount == "" for e in rows)
+
+
+def test_first_amount_adds_the_column_and_keeps_rows():
+    body = "## 人情往来\n| 日期 | 类型 | 内容 | 场合 | 备注 |\n|---|---|---|---|---|\n" \
+           "| 2026-12-01 | 送礼 | 茶叶 | 拜访 | 喜欢清香型 |\n"
+    out = b.add_exchange(body, "2026-12-06", "请客", "晚餐", "聚会", "四人", amount="380 元")
+    assert out == ("## 人情往来\n| 日期 | 类型 | 内容 | 场合 | 金额 | 备注 |\n|---|---|---|---|---|---|\n"
+                   "| 2026-12-01 | 送礼 | 茶叶 | 拜访 |  | 喜欢清香型 |\n"
+                   "| 2026-12-06 | 请客 | 晚餐 | 聚会 | 380 元 | 四人 |\n")
+    assert [e.amount for e in b.list_exchanges(out)] == ["", "380 元"]
+    # Once there, the column stays put for rows without an amount.
+    again = b.add_exchange(out, "2026-12-08", "受邀", "午餐")
+    assert again.endswith("| 2026-12-08 | 受邀 | 午餐 |  |  |  |\n")
+
+
+def test_amount_in_a_new_table():
+    out = b.add_exchange("## 一句话\n", "2027-03-01", "收礼", "红包", "春节", amount="200")
+    assert out.endswith("## 人情往来\n\n| 日期 | 类型 | 内容 | 场合 | 金额 | 备注 |\n"
+                        "|---|---|---|---|---|---|\n| 2027-03-01 | 收礼 | 红包 | 春节 | 200 |  |\n")
+
+
+def test_add_exchange_missing_section_and_text_in_section():
+    out = b.add_exchange("## 一句话\n", "2027-03-01", "送礼", "茶叶")
+    assert out.endswith("## 人情往来\n\n| 日期 | 类型 | 内容 | 场合 | 备注 |\n"
+                        "|---|---|---|---|---|\n| 2027-03-01 | 送礼 | 茶叶 |  |  |\n")
+    body = "## 人情往来\n先写了一句话\n## 引荐\n"
+    assert b.add_exchange(body, "2027-03-01", "帮忙", "搬家") == (
+        "## 人情往来\n先写了一句话\n\n| 日期 | 类型 | 内容 | 场合 | 备注 |\n"
+        "|---|---|---|---|---|\n| 2027-03-01 | 帮忙 | 搬家 |  |  |\n\n## 引荐\n")
+
+
+def test_add_exchange_keeps_date_order_and_crlf():
+    body = ("## 人情往来\r\n| 日期 | 类型 | 内容 | 场合 | 备注 |\r\n|---|---|---|---|---|\r\n"
+            "| 2027-01-01 | 送礼 | 茶 |  |  |\r\n| 2027-03-01 | 收礼 | 书 |  |  |")
+    out = b.add_exchange(body, "2027-02-01", "请客", "饭", newline="\r\n")
+    assert out == ("## 人情往来\r\n| 日期 | 类型 | 内容 | 场合 | 备注 |\r\n|---|---|---|---|---|\r\n"
+                   "| 2027-01-01 | 送礼 | 茶 |  |  |\r\n| 2027-02-01 | 请客 | 饭 |  |  |\r\n"
+                   "| 2027-03-01 | 收礼 | 书 |  |  |")
+    first = b.add_exchange(body, "2026-12-31", "帮忙", "搬家", newline="\r\n")
+    assert "|---|---|---|---|---|\r\n| 2026-12-31 | 帮忙 | 搬家 |  |  |\r\n| 2027-01-01" in first
+    last = b.add_exchange(body, "2027-04-01", "受助", "引荐", newline="\r\n")
+    assert last.endswith("| 2027-03-01 | 收礼 | 书 |  |  |\r\n| 2027-04-01 | 受助 | 引荐 |  |  |")
+
+
+def test_columns_found_by_header():
+    body = ("## 人情往来\n| 类型 | 日期 | 内容 | 谁付的 |\n|:--|--:|---|---|\n"
+            "| 收礼 | 2027-01-01 | 茶 | 他 |\n")
+    [e] = b.list_exchanges(body)
+    assert (e.kind, e.date, e.item) == ("收礼", "2027-01-01", "茶")
+    out = b.edit_exchange(body, e.line, e.raw, "2027-01-01", "送礼", "好茶", "拜访")
+    # 场合 is added where it belongs; the unknown column keeps its text.
+    assert out == ("## 人情往来\n| 类型 | 日期 | 内容 | 场合 | 谁付的 |\n|:--|--:|---|---|---|\n"
+                   "| 送礼 | 2027-01-01 | 好茶 | 拜访 | 他 |\n")
+
+
+def test_edit_and_delete_exchange():
+    body = "## 人情往来\n\n## 待跟进事项\n"
+    for date, kind, item, occasion, note in EXAMPLE[:3]:
+        body = b.add_exchange(body, date, kind, item, occasion, note)
+    rows = b.list_exchanges(body)
+    same = b.edit_exchange(body, rows[1].line, rows[1].raw, "2026-12-03", "收礼", "书籍", "生日", "已致谢")
+    assert same == body
+    edited = b.edit_exchange(body, rows[1].line, rows[1].raw, "2026-12-03", "收礼", "两本书", "生日", "")
+    assert edited == body.replace("| 书籍 | 生日 | 已致谢 |", "| 两本书 | 生日 |  |")
+    moved = b.edit_exchange(body, rows[0].line, rows[0].raw, "2026-12-07", "送礼", "茶叶", "拜访", "")
+    assert [e.item for e in b.list_exchanges(moved)] == ["书籍", "晚餐", "茶叶"]
+    assert moved.count("\n") == body.count("\n")
+    gone = b.delete_exchange(body, rows[1].line, rows[1].raw)
+    assert gone == body.replace("| 2026-12-03 | 收礼 | 书籍 | 生日 | 已致谢 |\n", "")
+    with pytest.raises(b.LineMismatch):
+        b.delete_exchange(body, rows[1].line, rows[0].raw)
+    with pytest.raises(b.LineMismatch):
+        b.edit_exchange(body, 0, "## 人情往来", "2026-12-03", "收礼", "书")
+    with pytest.raises(b.BodyError):
+        b.add_exchange(body, "2026-02-30", "收礼", "书")
+    with pytest.raises(b.BodyError):
+        b.add_exchange(body, "2026-12-03", "收礼", "  ")
+
+
+def test_exchange_rows_outside_the_table_are_left_alone():
+    body = ("## 人情往来\n| 日期 | 类型 | 内容 | 场合 | 备注 |\n|---|---|---|---|---|\n"
+            "| 2027-01-01 | 送礼 | 茶 |  |  |\n|  |  |  |  |  |\n\n另一张表\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+    assert len(b.list_exchanges(body)) == 1
+    out = b.add_exchange(body, "2027-02-01", "收礼", "书", amount="50")
+    assert out.endswith("| a | b |\n|---|---|\n| 1 | 2 |\n")
+    assert out.startswith("## 人情往来\n| 日期 | 类型 | 内容 | 场合 | 金额 | 备注 |\n|---|---|---|---|---|---|\n"
+                          "| 2027-01-01 | 送礼 | 茶 |  |  |  |\n| 2027-02-01 | 收礼 | 书 |  | 50 |  |\n"
+                          "|  |  |  |  |  |  |\n\n另一张表\n")
+    [_, e] = b.list_exchanges(out)
+    assert (e.item, e.amount) == ("书", "50")
 
 
 def test_tasks_list_and_toggle():
@@ -219,12 +330,14 @@ def test_new_labels_keep_legacy_notes_and_structure_compatible():
     assert updated == ("## 人物印象\r\n保留正文\r\n## 近期关注  （近况）\r\n"
                        "```md\r\n## 答应过的事\r\n```\r\n"
                        "## 我能提供的帮助\r\n## 专长与资源\r\n"
-                       "## 礼尚往来\r\n## 待跟进事项\r\n- [ ] 回信")
+                       "## 人情往来\r\n## 待跟进事项\r\n- [ ] 回信")
     assert b.section_text(before, "人物印象") == "## 一句话\r\n保留正文\r\n"
     assert b.section_text(updated, "一句话") == "## 人物印象\r\n保留正文\r\n"
     assert b.list_tasks(before)[0].text == b.list_tasks(updated)[0].text == "回信"
-    assert "## 送礼记录" in b.add_gift(before, "2027-03-01", "书", newline="\r\n")
-    assert b.add_gift(updated, "2027-03-01", "书", newline="\r\n").count("## 礼尚往来") == 1
+    assert "## 送礼记录" in b.add_exchange(before, "2027-03-01", "送礼", "书", newline="\r\n")
+    assert b.add_exchange(updated, "2027-03-01", "送礼", "书", newline="\r\n").count("## 人情往来") == 1
+    # The name between the two earlier ones still finds the same section.
+    assert b.section_text("## 礼尚往来\n| x |\n", "人情往来") == "## 礼尚往来\n| x |\n"
 
 
 # ------------------------------------------------- two-way follow-ups
