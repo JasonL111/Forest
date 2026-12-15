@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem, QMainWindow, QMenu, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from .. import reminders as reminders_mod
+from .. import today as today_mod
 from .. import settings as settings_mod
 from .. import bundle, relaunch, uninstall
 from .. import vaultcrypt
@@ -24,16 +24,18 @@ from .. import i18n
 from ..i18n import tr, tr_noop, trn
 from ..search.filter import all_tags, filter_people
 from ..vault import ConflictError, Library, ReadOnlyError
-from ..vault.frontmatter import FrontmatterError
+from ..vault.frontmatter import Document, FrontmatterError
 from .storage import StorageActions, IdleLock
 from ..vault import trash
-from ..vault.person import Person
+from ..vault.body import CANCELLED, BodyError
+from ..vault.person import BadField, Person
 from .dialogs import Prompter
 from .avatars import AvatarError, AvatarStore, encode, load_source
 from . import theme
 from .editor import PersonEditor
 from .people import DETAIL_ROLE, STEM_ROLE, PersonDelegate, detail_line
-from .reminders_view import RemindersPage
+from . import today_view as tv
+from .today_view import TodayPage
 from .llm_control import ModelController
 from .model_page import ModelPage
 from .vault_dialogs import VaultPrompter
@@ -148,8 +150,11 @@ class MainWindow(StorageActions, QMainWindow):
         self.scan_errors: list[tuple[Path, str]] = []
         self.current: Person | None = None
         self._switching = False
-        self.view = "reminders"           # what to show when nobody is selected
-        self.reminders: reminders_mod.Reminders | None = None
+        self.view = "reminders"           # what to show when nobody is selected (今天)
+        self.reminders: today_mod.Today | None = None
+        # The last change made from 今天, so it can be taken back:
+        # (path, the bytes before, the hash of what was written).
+        self._today_undo: tuple[Path, bytes, str] | None = None
         self._reminders_day: dt.date | None = None
         self.appimage: Path | None = bundle.appimage()   # the AppImage file, when run from one
 
@@ -182,8 +187,8 @@ class MainWindow(StorageActions, QMainWindow):
         self.btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_add.clicked.connect(self.action_new_person)
         self.sidebar_title = _label(tr("联系人"), "SidebarTitle")
-        self.nav_reminders = NavRow(tr("提醒"))
-        self.nav_reminders.setToolTip(tr("该联系的人和待跟进事项"))
+        self.nav_reminders = NavRow(tr("今天"))
+        self.nav_reminders.setToolTip(tr("今天要联系的人、即将到来的日子和待办事项"))
         self.nav_reminders.clicked.connect(lambda _=False: self.show_reminders())
         self.models = ModelController(self.settings, self.prompter, lambda: self,
                                       save_settings=self._save_settings)
@@ -201,7 +206,7 @@ class MainWindow(StorageActions, QMainWindow):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(12, 16, 12, 10)
         ll.setSpacing(8)
-        # 提醒 and 助手 are pages of their own, so they sit above the 联系人
+        # 今天 and 助手 are pages of their own, so they sit above the 联系人
         # group; everything under the 联系人 heading is about contacts.
         ll.addWidget(self.nav_reminders)
         ll.addWidget(self.nav_assistant)
@@ -269,10 +274,12 @@ class MainWindow(StorageActions, QMainWindow):
         ev.addWidget(self.empty_button, 0, Qt.AlignmentFlag.AlignHCenter)
         ev.addStretch(2)
 
-        self.reminders_page = RemindersPage()
+        self.reminders_page = TodayPage()
         self.reminders_page.avatar = self.avatars.image
         self.reminders_page.open_person.connect(self.open_person)
         self.reminders_page.settings_requested.connect(self.action_reminder_settings)
+        self.reminders_page.act.connect(self.today_action)
+        self.reminders_page.undo_requested.connect(self.undo_today)
 
         self.content = QStackedWidget()
         self.content.addWidget(self.empty)
@@ -361,7 +368,7 @@ class MainWindow(StorageActions, QMainWindow):
         m.addAction(quit_)
 
         # Keep Ctrl+R on the window without adding a redundant View menu.
-        self.act_reminders = QAction(tr("提醒"), self)
+        self.act_reminders = QAction(tr("今天"), self)
         self.act_reminders.setShortcut(QKeySequence("Ctrl+R"))
         self.act_reminders.triggered.connect(lambda _=False: self.show_reminders())
         self.addAction(self.act_reminders)
@@ -531,6 +538,8 @@ class MainWindow(StorageActions, QMainWindow):
         return self.activate_library(lib)
 
     def activate_library(self, lib):
+        self._today_undo = None
+        self.reminders_page.hide_undo()
         if self.library and self.library.encrypted and self.library is not lib:
             self.library.lock()
             self.models.stop(wait=True)
@@ -659,6 +668,9 @@ class MainWindow(StorageActions, QMainWindow):
             except (OSError, FrontmatterError):
                 self.people.pop(self.current.stem, None)
         self.current = self.people.get(stem) if stem else None
+        if self.current is not None:
+            self._today_undo = None
+            self.reminders_page.hide_undo()
         self._show_ext(False)
         self.editor.set_person(self.current)
         self._watch_current()
@@ -915,14 +927,208 @@ class MainWindow(StorageActions, QMainWindow):
             return
         today = self.today()
         self._reminders_day = today
-        self.reminders = reminders_mod.build(list(self.people.values()), today, self.settings.due_days)
-        self.nav_reminders.set_count(len(self.reminders.due) + len(self.reminders.important))
+        people = list(self.people.values())
+        self.reminders = today_mod.build(people, today, self.settings.due_days)
+        self.nav_reminders.set_count(self.reminders.badge())
         self.editor.refresh_date_display()
-        self.reminders_page.show_reminders(self.reminders, today, self.settings.due_days)
+        self.reminders_page.show_today(self.reminders, self.settings.due_days, people)
         self._update_content()
 
+    # ------------------------------------------------------- 今天: actions
+    def today_action(self, action: str, item, extra=None) -> bool:
+        """Handle a row's action on 今天 (or 随手记录) by changing the
+        person's file at once.  Returns True if the file was written."""
+        if self.library is None:
+            return False
+        today = self.today()
+        if action == tv.QUICK:
+            stem = item
+        elif isinstance(item, tuple):
+            stem = item[0].stem
+        else:
+            stem = item.person.stem
+        person = self.people.get(stem)
+        if person is None or person.read_only_reason:
+            return False
+        if self.current is not None and self.current.stem == stem:
+            return False          # the profile is open: its own buttons apply
+        name = person.name
+        when = lambda d: d.isoformat()   # noqa: E731
+
+        if action == tv.QUICK:
+            kind, text = extra
+            if kind == tv.QUICK_TODO:
+                def change(p):
+                    p.add_task(text)
+                    return tr("已加到 {name} 的待办事项", name=name)
+            else:
+                def change(p):
+                    if not today_mod.record_contact(p, today, "", text):
+                        self.notify(tr("下次联系的写法特殊，没有自动清掉，请在文本编辑器里改。"), 8000)
+                    return tr("已记在 {name} 的往来记录里", name=name)
+            if self._change_person(stem, change):
+                self.reminders_page.quick.clear()
+                return True
+            return False
+
+        if action == tv.CONTACT:
+            occasion = ""
+            if isinstance(item, today_mod.Upcoming) and item.kind != today_mod.PLANNED:
+                occasion = item.title or tr("生日")
+            r = self.prompter.contact(self, today, occasion, name=name)
+            if not r:
+                return False
+
+            def change(p):
+                if not today_mod.record_contact(p, *r):
+                    self.notify(tr("下次联系的写法特殊，没有自动清掉，请在文本编辑器里改。"), 8000)
+                # Wishing someone a happy birthday also takes care of the birthday.
+                if isinstance(item, today_mod.Upcoming) and item.kind != today_mod.PLANNED:
+                    today_mod.mark_date(p, item, today_mod.DATES_DONE, today)
+                return tr("已记下和 {name} 的联系（{date}）", name=name, date=when(r[0]))
+            return self._change_person(stem, change)
+
+        if action == tv.SNOOZE:
+            if isinstance(item, tuple):
+                task = item[1]
+                earliest = max(today, task.due or today) + dt.timedelta(days=1)
+                title = task.title or task.text
+                day = extra or self.prompter.postpone(
+                    self, tr("推迟这件事"), tr("「{task}」（{name}）推迟到哪天？", task=title, name=name),
+                    earliest, earliest)
+                if day is None:
+                    return False
+
+                def change(p):
+                    p.postpone_task(task, day)
+                    return tr("「{task}」推迟到 {date}", task=title, date=when(day))
+                return self._change_person(stem, change)
+            current = item.date if isinstance(item, today_mod.Upcoming) else None
+            earliest = max(today, current or today) + dt.timedelta(days=1)
+            day = extra or self.prompter.postpone(
+                self, tr("推迟提醒"), tr("哪天再提醒你联系 {name}？", name=name), earliest, earliest)
+            if day is None:
+                return False
+
+            def change(p):
+                today_mod.postpone_contact(p, day)
+                return tr("{date} 再提醒你联系 {name}", date=when(day), name=name)
+            return self._change_person(stem, change)
+
+        if action == tv.SKIP:
+            if isinstance(item, today_mod.Upcoming) and item.kind == today_mod.PLANNED:
+                def change(p):
+                    today_mod.drop_plan(p)
+                    return tr("已取消和 {name} 约好的联系", name=name)
+            elif isinstance(item, today_mod.Upcoming):
+                def change(p):
+                    today_mod.mark_date(p, item, today_mod.DATES_SKIPPED, today)
+                    return tr("这次的{what}不再提醒", what=self._date_name(item))
+            else:
+                def change(p):
+                    nxt = today_mod.skip_contact(p, today)
+                    if nxt is None:
+                        return tr("这次不再提醒你联系 {name}", name=name)
+                    return tr("这次不再提醒你联系 {name}，下次提醒在 {date}", name=name, date=when(nxt))
+            return self._change_person(stem, change)
+
+        if action == tv.CANCEL and isinstance(item, tuple):
+            task = item[1]
+
+            def change(p):
+                p.set_task_state(task, CANCELLED)
+                return tr("「{task}」已取消", task=task.title or task.text)
+            return self._change_person(stem, change)
+
+        if action == tv.DONE:
+            if isinstance(item, tuple):
+                task = item[1]
+
+                def change(p):
+                    p.set_task(task, True)
+                    return tr("「{task}」已完成", task=task.title or task.text)
+            else:
+                def change(p):
+                    today_mod.mark_date(p, item, today_mod.DATES_DONE, today)
+                    return tr("{what}已标记完成", what=self._date_name(item))
+            return self._change_person(stem, change)
+        return False
+
+    @staticmethod
+    def _date_name(item) -> str:
+        if item.kind == "birthday":
+            return tr("{name} 的生日", name=item.person.name)
+        return tr("{name}的「{title}」", name=item.person.name, title=item.title)
+
+    def _change_person(self, stem: str, change) -> bool:
+        """Read the person fresh from disk, apply ``change`` (which returns
+        the line to show), write it and show 今天 again with an undo."""
+        old = self.people.get(stem)
+        if old is None or self.library is None:
+            return False
+        try:
+            fresh = self.library.load(old.path)
+        except (OSError, FrontmatterError):
+            self.prompter.info(self, tr("无法打开"), tr("这个文件现在读不了。"))
+            self.rescan()
+            return False
+        if fresh.read_only_reason:
+            self.prompter.info(self, tr("只读文件"), tr("这个文件只能看，不能在这里修改。"))
+            return False
+        before = fresh.doc.to_bytes()
+        try:
+            message = change(fresh)
+        except (BadField, BodyError, today_mod.NotEditable, ValueError):
+            self.prompter.info(self, tr("没能修改"),
+                               tr("这一项在文件里的写法特殊，或者文件刚刚被改过。请打开资料或在文本编辑器里修改。"))
+            self.people[stem] = fresh
+            self.refresh_reminders()
+            return False
+        try:
+            wrote = self.library.save(fresh)
+        except ConflictError:
+            self.prompter.info(self, tr("没能修改"), tr("这个文件刚刚在别处被改过，请再试一次。"))
+            self.rescan()
+            return False
+        except (OSError, ReadOnlyError):
+            self.prompter.info(self, tr("保存失败"), tr("请检查空间和权限。"))
+            return False
+        self.people[stem] = fresh
+        self._today_undo = (fresh.path, before, fresh.disk_hash) if wrote else None
+        self._refill_list()
+        self.refresh_reminders()
+        self.reminders_page.show_undo(message, can_undo=wrote)
+        return True
+
+    def undo_today(self) -> bool:
+        """Put back the file as it was before the last change from 今天,
+        if nothing else has changed it since."""
+        undo, self._today_undo = self._today_undo, None
+        self.reminders_page.hide_undo()
+        if undo is None or self.library is None:
+            return False
+        path, before, written = undo
+        try:
+            fresh = self.library.load(path)
+        except (OSError, FrontmatterError):
+            fresh = None
+        if fresh is None or fresh.disk_hash != written:
+            self.prompter.info(self, tr("没能撤销"), tr("这个文件之后又被改过了，请打开资料检查。"))
+            return False
+        fresh.doc = Document.from_bytes(before)
+        try:
+            self.library.save(fresh)
+        except (OSError, ConflictError, ReadOnlyError):
+            self.prompter.info(self, tr("没能撤销"), tr("请检查空间和权限。"))
+            return False
+        self.people[fresh.stem] = fresh
+        self._refill_list()
+        self.refresh_reminders()
+        self.notify(tr("已撤销"), 4000)
+        return True
+
     def show_reminders(self) -> bool:
-        """Leave the open person (asking about unsaved edits) and show 提醒."""
+        """Leave the open person (asking about unsaved edits) and show 今天."""
         if self.library is None:
             return False
         if self.current is not None:

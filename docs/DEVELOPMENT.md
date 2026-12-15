@@ -18,7 +18,7 @@ cp -r tests/fixtures/library /tmp/forest-demo
 bin/forest /tmp/forest-demo
 ```
 
-测试库里的四个人物都是虚构的。测试库的日期在 2027 年，想看提醒页的效果可以用环境变量固定「今天」（只对这次启动有效，不写入设置）：
+测试库里的四个人物都是虚构的。测试库的日期在 2027 年，想看「今天」页的效果可以用环境变量固定「今天」（只对这次启动有效，不写入设置）：
 
 ```sh
 FOREST_TODAY=2027-03-05 bin/forest /tmp/forest-demo
@@ -144,14 +144,15 @@ packaging/          AppImage 构建：build.sh  Dockerfile  assemble.py  launche
 flatpak/            Flatpak 清单、菜单项、metainfo 和启动脚本
 src/forest/
 ├── __main__.py     入口（先关闭核心转储，再启动界面）
-├── gui/            主窗口、人物编辑、提醒、本地模型页、助手、对话框
+├── gui/            主窗口、人物编辑、今天、本地模型页、助手、对话框
 ├── llm/            模型预设、参数白名单、沙箱、llama-server 进程、客户端、下载、提示词
 ├── vault/          frontmatter 和正文读写、标准库、加密库、回收站、只读检查工具
 ├── search/         分词、检索、列表筛选
 ├── vaultcrypt.py   加密导出和导入（也可以在命令行使用）
 ├── bundle.py       识别 AppImage 运行环境、选择 llama-server 和 bwrap、菜单项
 ├── flatpak.py      Flatpak 运行环境
-├── reminders.py    提醒
+├── reminders.py    提醒用到的日期规则
+├── today.py        「今天」页的分组和就地修改
 └── settings.py  paths.py  harden.py  safelog.py  uninstall.py
 tests/              pytest 测试和虚构的测试库
 docs/               设计说明、使用说明、安全设计和本文

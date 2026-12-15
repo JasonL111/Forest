@@ -64,9 +64,15 @@ class FakePrompter:
         self.asked.append(("link", url))
         return self._next("link", False)
 
-    def contact(self, parent, today, occasion=""):
+    def contact(self, parent, today, occasion="", name=""):
         self.asked.append(("contact", today) if not occasion else ("contact", today, occasion))
+        if name:
+            self.contact_name = name
         return self._next("contact")
+
+    def postpone(self, parent, title, text, start, earliest):
+        self.asked.append(("postpone", start, earliest))
+        return self._next("postpone")
 
     def uninstall(self, parent, items, keep):
         self.asked.append(("uninstall", [it.label for it in items], keep))
@@ -905,9 +911,11 @@ def test_reminders_is_the_home_page(win):
     assert win.current is None
     assert win.content.currentWidget() is win.reminders_page
     assert win.nav_reminders.isChecked()
-    assert win.nav_reminders.badge.text() == "3"
+    assert win.nav_reminders.text_label.text() == "今天"
+    # Only what is for today counts: 陈雨's 下次联系 was four days ago.
+    assert win.nav_reminders.badge.text() == "1"
     assert win.reminders_page.section_titles() == [
-        "该联系了  3", "待跟进事项  5"]
+        "今天  1", "即将到来  2", "待办事项  5", "好久不见  0", "最近互动  0", "随手记录"]
     first = win.reminders_page.rows[0]
     assert first.stem == "chen-yu" and first.pill.text() == "过期 4 天"
     assert first.detail.text() == "春节后问候"
@@ -940,9 +948,11 @@ def test_reminder_settings_are_saved(win, tmp_path):
     win.prompter.queue("reminder_settings", 3)
     win.action_reminder_settings()
     assert win.prompter.asked[-1] == ("reminder_settings", 7)
-    assert [d.person.stem for d in win.reminders.due] == ["chen-yu", "lena-fischer"]
-    assert win.reminders_page.section_titles()[0] == "该联系了  2"
-    assert "联系提前 3 天提醒" in win.reminders_page.subtitle.text()
+    assert [c.person.stem for c in win.reminders.contacts] == ["chen-yu"]
+    # Within 3 days: Lena (in 3 days), not Alex (in 5).
+    assert [u.person.stem for u in win.reminders.upcoming] == ["lena-fischer"]
+    assert win.reminders_page.section_titles()[1] == "即将到来  1"
+    assert "下次联系提前 3 天列出" in win.reminders_page.subtitle.text()
     saved = json.loads((tmp_path / "cfg" / "settings.json").read_text())
     assert saved["due_days"] == 3 and "stale_days" not in saved
 
@@ -965,23 +975,25 @@ def test_contact_every_in_profile(win, lib):
     win.editor.binding("role").widget.setText("博士生")
     assert win.save_current()
     assert diff_lines(before, path.read_bytes()) == ["-role: 研究生", "+role: 博士生"]
-    assert win.reminders.stale == [] and win.reminders.never == []
+    assert win.reminders.quiet == []
 
     before = path.read_bytes()
     _type_days(win, "30天")
     assert win.editor.binding("contact_every").widget.suffix.text() == "天没联系就提醒"
     assert win.save_current()
     assert diff_lines(before, path.read_bytes()) == ["+contact_every: 30"]
-    assert [(s.person.stem, s.days, s.every) for s in win.reminders.stale] == [("wang-xiao", 105, 30)]
-    assert "很久没联系  1" in win.reminders_page.section_titles()
-    row = next(r for r in win.reminders_page.rows if r.stem == "wang-xiao" and r.pill.text() == "105 天")
+    # Last contact 2026-11-20 + 30 days = 2026-12-20, 75 days ago.
+    assert [(c.person.stem, c.kind, c.days, c.every) for c in win.reminders.quiet] == [
+        ("wang-xiao", "cycle", -75, 30)]
+    assert "好久不见  1" in win.reminders_page.section_titles()
+    row = next(r for r in win.reminders_page.rows if r.stem == "wang-xiao" and r.pill.text() == "超出 75 天")
     assert row.detail.text() == "上次联系 2026-11-20 · 每 30 天联系一次"
 
     # Emptying it turns the reminder off again.
     _type_days(win, "")
     assert win.save_current()
     assert diff_lines(before, path.read_bytes()) == ["+contact_every:"]
-    assert win.reminders.stale == []
+    assert win.reminders.quiet == []
 
 
 @pytest.mark.parametrize("value", ["0", "两个月", "5000"])
@@ -1012,8 +1024,14 @@ def test_contact_every_written_by_hand(win, lib):
     path.write_text(path.read_text(encoding="utf-8").replace("2 weeks", "14 days"), encoding="utf-8")
     win.rescan()
     win.refresh_reminders()
-    assert [p.stem for p in win.reminders.never] == ["lena-fischer"]
-    assert "还没有联系记录  1" in win.reminders_page.section_titles()
+    # Lena has a contact planned for 2027-03-08, so she isn't 好久不见 yet.
+    assert win.reminders.quiet == []
+    path.write_text(path.read_text(encoding="utf-8").replace("next_contact: 2027-03-08", "next_contact:"),
+                    encoding="utf-8")
+    win.rescan()
+    assert [(c.person.stem, c.kind) for c in win.reminders.quiet] == [("lena-fischer", "never")]
+    row = next(r for r in win.reminders_page.rows_in("好久不见"))
+    assert row.detail.text() == "还没有联系记录 · 每 14 天联系一次" and row.pill.text() == ""
     # Shown as written, and left alone when another field is saved.
     before = path.read_bytes()
     win.select("lena-fischer")
@@ -1035,8 +1053,8 @@ def test_contact_clears_due_next_contact(win, lib):
         "-last_contact: 2026-12-28", "-next_contact: 2027-03-01", "-next_reason: 春节后问候",
         "+last_contact: 2027-03-05", "+next_contact:", "+next_reason:",
         "+- 2027-03-05 微信 拜了晚年"]
-    assert "chen-yu" not in [d.person.stem for d in win.reminders.due]
-    assert win.nav_reminders.badge.text() == "2"
+    assert "chen-yu" not in [c.person.stem for c in win.reminders.contacts]
+    assert win.nav_reminders.badge.text() == ""
 
 
 def test_contact_keeps_future_next_contact(win, lib):
@@ -1048,7 +1066,7 @@ def test_contact_keeps_future_next_contact(win, lib):
     assert win.save_current()
     diff = diff_lines(before, path.read_bytes())
     assert not any("next_" in d for d in diff)
-    assert "lena-fischer" in [d.person.stem for d in win.reminders.due]
+    assert "lena-fischer" in [u.person.stem for u in win.reminders.upcoming]
 
 
 def test_contact_dialog_values(app):
@@ -2499,10 +2517,11 @@ def test_profile_dates_layout_and_live_age(win, lib):
     assert "提前 7 天提醒" in ed.birthday_status.text()
     assert win.save_current()
     assert win.show_reminders()
-    assert "重要日期  1" in win.reminders_page.section_titles()
-    row = next(r for r in win.reminders_page.rows if r.title.text() == "生日")
+    assert "即将到来  3" in win.reminders_page.section_titles()
+    row = next(r for r in win.reminders_page.rows if r.title.text() == "Lena Fischer 的生日")
     assert row.stem == "lena-fischer" and row.pill.text() == "3 天后"
-    assert win.nav_reminders.badge.text() == "4"
+    assert row.detail.text() == "3/8 · 满 20 岁"
+    assert win.nav_reminders.badge.text() == "1"
     assert b"important_dates" not in (lib / "people" / "lena-fischer.md").read_bytes()
     assert b"\nage:" not in (lib / "people" / "lena-fischer.md").read_bytes()
 
@@ -2581,7 +2600,7 @@ def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
     assert win.save_current()
     assert "周年纪念" in path.read_text()
     assert win.show_reminders()
-    assert [r.title for r in win.reminders.important] == ["周年纪念"]
+    assert [u.title for u in win.reminders.upcoming if u.kind == "date"] == ["周年纪念"]
     assert win.select("lena-fischer")
     QTimer.singleShot(0, lambda: fill("年度聚会", "2027-03-05", "once", 0))
     button("编辑: 周年纪念").click()
@@ -2590,11 +2609,11 @@ def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
     button("删除: 年度聚会").click()
     win.prompter.queue("unsaved", "discard")
     assert win.show_reminders()
-    assert [r.title for r in win.reminders.important] == ["年度聚会"]
+    assert [u.title for u in win.reminders.upcoming if u.kind == "date"] == ["年度聚会"]
     assert win.select("lena-fischer")
     button("删除: 年度聚会").click()
     assert win.save_current()
-    assert not win.reminders.important
+    assert not [u for u in win.reminders.upcoming if u.kind == "date"]
 
 
 def test_free_chat_requires_explicit_references_and_forgets_removed_history(win, app, monkeypatch):
