@@ -221,9 +221,22 @@ class Person:
             self.set(k, "")
         return True
 
-    def record_gift(self, day: dt.date, item: str, occasion: str = "", reaction: str = "") -> None:
-        self.set_body(bodyops.add_gift(self.doc.body, day.isoformat(), item, occasion,
-                                       reaction, self.doc.newline))
+    def exchanges(self) -> list[bodyops.Exchange]:
+        return bodyops.list_exchanges(self.doc.body)
+
+    def record_exchange(self, day: dt.date, kind: str, item: str, occasion: str = "",
+                        note: str = "", amount: str = "") -> None:
+        """Add a row to 人情往来, in date order."""
+        self.set_body(bodyops.add_exchange(self.doc.body, day.isoformat(), kind, item, occasion,
+                                           note, amount, self.doc.newline))
+
+    def edit_exchange(self, entry: bodyops.Exchange, day: dt.date, kind: str, item: str,
+                      occasion: str = "", note: str = "", amount: str = "") -> None:
+        self.set_body(bodyops.edit_exchange(self.doc.body, entry.line, entry.raw, day.isoformat(),
+                                            kind, item, occasion, note, amount, self.doc.newline))
+
+    def delete_exchange(self, entry: bodyops.Exchange) -> None:
+        self.set_body(bodyops.delete_exchange(self.doc.body, entry.line, entry.raw))
 
     def tasks(self) -> list[bodyops.Task]:
         return bodyops.list_tasks(self.doc.body)

@@ -433,6 +433,10 @@ QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
                        selection-color: {t.accent_text}; }}
 #PromiseText {{ color: {t.text}; font-size: 14px; padding: 1px 0; }}
 #PromiseText[done="true"] {{ color: {t.tertiary}; text-decoration: line-through; }}
+#ColumnHead {{ color: {t.tertiary}; font-size: 12px; }}
+#ExchangeDate {{ color: {t.secondary}; font-size: 13px; }}
+#ExchangeText {{ color: {t.text}; font-size: 14px; }}
+#ExchangeMeta {{ color: {t.secondary}; font-size: 14px; }}
 QToolButton#RowMenu {{ background: transparent; border: none; border-radius: 6px; color: {t.secondary};
                        padding: 0 6px; font-size: 16px; }}
 QToolButton#RowMenu:hover {{ background: {t.field}; color: {t.text}; }}
