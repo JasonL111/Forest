@@ -368,6 +368,19 @@ EN: dict[str, str | tuple[str, str]] = {
     "跟随系统": "System default",
     "界面语言已经是这个了。": "forest is already in this language.",
     "下次启动 forest 时换成新的界面语言。": "The new language takes effect the next time forest starts.",
+    "现在重启 forest 吗？": "Restart forest now?",
+    "新的界面语言要在 forest 重新打开后生效。重启和平常退出一样：没保存的修改会先问你，正在运行的模型会停下，加密的库会锁上。":
+        "The new language takes effect when forest opens again. Restarting works like quitting: "
+        "you'll be asked about unsaved changes first, a running model stops, and an encrypted library is locked.",
+    "现在重启": "Restart now",
+    "稍后": "Later",
+    "重新打开 forest 后换语言": "The new language starts when you reopen forest",
+    "这次没法自动重启。保存好修改，退出 forest 再打开，就是新的界面语言了。":
+        "forest can't restart itself this time. Save your changes, quit forest and open it again "
+        "to see the new language.",
+    "没能重新打开 forest": "Couldn't reopen forest",
+    "forest 已经退出，新的界面语言也保存好了。请再手动打开一次。":
+        "forest has quit and the new language is saved. Please open forest again yourself.",
     "中文字体": "Chinese font",
     "添加到应用菜单": "Add to application menu",
     "卸载 forest…": "Uninstall forest…",

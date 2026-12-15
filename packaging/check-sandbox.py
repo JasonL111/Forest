@@ -55,17 +55,29 @@ with TemporaryDirectory() as directory:
     # A source-only i18n change is not sufficient: exercise the menu in
     # the actual packaged modules, then reload the setting with no real vault.
     from forest import i18n, settings
+    from forest.gui.dialogs import Prompter
     from forest.gui.main_window import MainWindow
     from forest.llm import prompts
     from forest.vault.frontmatter import Document
     from forest.vault.person import Person
+
+    class AnswerLater(Prompter):
+        """Says 稍后 to the restart question, so this check never restarts."""
+        def __init__(self):
+            self.asked = []
+
+        def language_restart(self, parent, lang, can_restart):
+            self.asked.append((lang, can_restart))
+            return "later"
+
     settings_path = tmp / "settings.json"
     with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(tmp / "config"),
                                  "XDG_STATE_HOME": str(tmp / "state"),
                                  "XDG_DATA_HOME": str(tmp / "data")}):
         for language, target in (("zh", "en"), ("en", "zh")):
             i18n.set_language(language)
-            window = MainWindow(settings.load(settings_path), settings_path=settings_path)
+            prompter = AnswerLater()
+            window = MainWindow(settings.load(settings_path), settings_path=settings_path, prompter=prompter)
             assert [action.text() for action in window.menuBar().actions()] == [
                 i18n.tr("库"), i18n.tr("设置")]
             assert window.windowTitle() == "Forest"
@@ -101,9 +113,12 @@ with TemporaryDirectory() as directory:
             assert set(window.language_actions) == {"", "zh", "en"}
             window.language_actions[target].trigger()
             assert settings.load(settings_path).ui_language == target
+            # The restart offer, with a command to start the packaged forest again.
+            assert prompter.asked == [(target, True)], prompter.asked
+            assert window.restart_command is None
             window.close()
         i18n.set_language("en")
-    print("Interface language menu and persistence verified with bundled Qt", flush=True)
+    print("Interface language menu, persistence and restart offer verified with bundled Qt", flush=True)
     probe = tmp / "probe.gguf"
     probe.write_bytes(b"probe")
     run = tmp / "run"

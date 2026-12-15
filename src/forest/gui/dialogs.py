@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
+from .. import i18n
 from ..i18n import tr, trn
 from .. import mail
 from ..vault.naming import is_valid_stem, suggest_stem
@@ -430,6 +431,29 @@ class Prompter:
 
     def info(self, parent, title: str, text: str) -> None:
         ChoiceDialog(parent, title, text, [("ok", tr("好"), "primary")]).exec_choice()
+
+    def language_restart(self, parent, lang: str, can_restart: bool) -> str:
+        """Right after 设置 › 界面语言: "restart" or "later".  Worded in the
+        language just chosen, which the user can read.  稍后 is the default,
+        for Enter and Escape alike."""
+        with i18n.language_as(lang):
+            if can_restart:
+                dlg = ChoiceDialog(parent, tr("现在重启 forest 吗？"),
+                                   tr("新的界面语言要在 forest 重新打开后生效。重启和平常退出一样："
+                                      "没保存的修改会先问你，正在运行的模型会停下，加密的库会锁上。"),
+                                   [("restart", tr("现在重启"), ""), ("later", tr("稍后"), "primary")])
+            else:
+                dlg = ChoiceDialog(parent, tr("重新打开 forest 后换语言"),
+                                   tr("这次没法自动重启。保存好修改，退出 forest 再打开，就是新的界面语言了。"),
+                                   [("later", tr("好"), "primary")])
+        return "restart" if dlg.exec_choice() == "restart" and can_restart else "later"
+
+    def language_restart_failed(self, parent, lang: str) -> None:
+        with i18n.language_as(lang):
+            dlg = ChoiceDialog(parent, tr("没能重新打开 forest"),
+                               tr("forest 已经退出，新的界面语言也保存好了。请再手动打开一次。"),
+                               [("ok", tr("好"), "primary")])
+        dlg.exec_choice()
 
     def confirm_download(self, parent, preset) -> bool:
         text = (tr("约 {size}，从 Hugging Face 的 {repo} 下载到本机的模型文件夹。下载完会核对 SHA-256，不对就删掉。",

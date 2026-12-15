@@ -120,6 +120,10 @@ class FakePrompter:
         self.asked.append(("info", title))
         self.info_text = text
 
+    def language_restart(self, parent, lang, can_restart):
+        self.asked.append(("language_restart", lang, can_restart))
+        return self._next("language_restart", "later")
+
     def kinds(self):
         return [a[0] for a in self.asked]
 
@@ -1004,19 +1008,116 @@ def test_chinese_font_setting(win, tmp_path):
     assert set(theme.CHINESE_FONTS) == set(settings_mod.CHINESE_FONTS)
 
 
-def test_ui_language_setting(win, tmp_path):
+def test_ui_language_setting(win, tmp_path, monkeypatch):
     from forest import i18n
     from forest import settings as settings_mod
+    monkeypatch.setenv("LANG", "zh_CN.UTF-8")
+    monkeypatch.delenv("LC_ALL", raising=False)
+    monkeypatch.delenv("LC_MESSAGES", raising=False)
+    win.relaunch_command = lambda: ["/usr/bin/python3", "-I", "-m", "forest"]
+    win.show()
     assert win.settings.ui_language == ""
     assert win.language_actions[""].isChecked()
     win.language_actions["en"].trigger()
     assert win.settings.ui_language == "en"
     assert win.language_actions["en"].isChecked() and not win.language_actions[""].isChecked()
     assert settings_mod.load(tmp_path / "cfg" / "settings.json").ui_language == "en"
-    # Takes effect on the next start: this window stays as it was built.
+    # Asked in the new language whether to restart; 稍后 keeps this window as it was built.
+    assert win.prompter.asked[-1] == ("language_restart", "en", True)
+    assert win.restart_command is None and win.isVisible()
     assert i18n.language() == "zh"
+    # Back to the system language (Chinese here): nothing to restart for.
     win.language_actions[""].trigger()
     assert settings_mod.load(tmp_path / "cfg" / "settings.json").ui_language == ""
+    assert win.prompter.kinds().count("language_restart") == 1
+
+
+def test_ui_language_restart_now_closes_like_quit(win, tmp_path):
+    from forest import i18n
+    cmd = ["/usr/bin/python3", "-I", "-m", "forest"]
+    win.relaunch_command = lambda: cmd
+    win.show()
+    stopped = []
+    win.models.stop = lambda wait=False: stopped.append(wait)
+    win.prompter.queue("language_restart", "restart")
+    win.language_actions["en"].trigger()
+    # The same close as quitting: the model was stopped (and waited for), then __main__ execs.
+    assert win.restart_command == cmd
+    assert stopped == [True]
+    assert not win.isVisible()
+    assert i18n.language() == "zh"
+
+
+def test_ui_language_restart_waits_for_unsaved_changes(win):
+    cmd = ["/usr/bin/python3", "-I", "-m", "forest"]
+    win.relaunch_command = lambda: cmd
+    win.show()
+    stopped = []
+    win.models.stop = lambda wait=False: stopped.append(wait)
+    assert win.select("lena-fischer")
+    win.editor.binding("org").widget.setText("Cascade Timber")
+    assert win.editor.has_changes()
+    # 取消 on "save changes?" cancels the restart too.
+    win.prompter.queue("language_restart", "restart")
+    win.prompter.queue("unsaved", "cancel")
+    win.language_actions["en"].trigger()
+    assert win.prompter.kinds()[-2:] == ["language_restart", "unsaved"]
+    assert win.restart_command is None and stopped == []
+    assert win.editor.has_changes()
+    # 保存 saves first, then the window closes for the restart.
+    win.language_actions["zh"].trigger()
+    win.prompter.queue("language_restart", "restart")
+    win.prompter.queue("unsaved", "save")
+    win.language_actions["en"].trigger()
+    assert win.restart_command == cmd and stopped == [True]
+    assert "Cascade Timber" in (win.library.root / "people" / "lena-fischer.md").read_text(encoding="utf-8")
+
+
+def test_ui_language_without_a_restart_command(win):
+    win.relaunch_command = lambda: None
+    win.show()
+    win.prompter.queue("language_restart", "restart")     # cannot be chosen without a command
+    win.language_actions["en"].trigger()
+    assert win.prompter.asked[-1] == ("language_restart", "en", False)
+    assert win.restart_command is None and win.isVisible()
+
+
+def test_ui_language_not_saved_means_no_restart(win, monkeypatch):
+    from forest import settings as settings_mod
+    win.relaunch_command = lambda: ["/usr/bin/python3"]
+
+    def fail(*a, **k):
+        raise OSError("read-only")
+    monkeypatch.setattr(settings_mod, "save", fail)
+    win.language_actions["en"].trigger()
+    assert "language_restart" not in win.prompter.kinds()
+    assert win.restart_command is None
+
+
+def test_language_restart_dialog_speaks_the_new_language(app, monkeypatch):
+    from forest import i18n
+    from forest.gui import dialogs
+    seen = []
+
+    def exec_choice(self):
+        seen.append((self.windowTitle(), [b.text() for b in self.button_for.values()],
+                     [b for b in self.button_for if self.button_for[b].isDefault()]))
+        return "cancel"                                   # Escape
+    monkeypatch.setattr(dialogs.ChoiceDialog, "exec_choice", exec_choice)
+    i18n.set_language("zh")
+    p = dialogs.Prompter()
+    assert p.language_restart(None, "en", True) == "later"
+    assert seen[-1] == ("Restart forest now?", ["Restart now", "Later"], ["later"])
+    assert i18n.language() == "zh"                        # only the dialog was in English
+    assert p.language_restart(None, "en", False) == "later"
+    assert seen[-1][1] == ["OK"]
+    i18n.set_language("en")
+    p.language_restart(None, "zh", True)
+    assert seen[-1] == ("现在重启 forest 吗？", ["现在重启", "稍后"], ["later"])
+    p.language_restart_failed(None, "zh")
+    assert seen[-1][0] == "没能重新打开 forest"
+    assert i18n.language() == "en"
+    i18n.set_language("zh")
 
 
 def test_ui_language_setting_is_checked_on_load(tmp_path):

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from .. import reminders as reminders_mod
 from .. import settings as settings_mod
-from .. import bundle, uninstall
+from .. import bundle, relaunch, uninstall
 from .. import vaultcrypt
 from .. import i18n
 from ..i18n import tr, tr_noop, trn
@@ -139,6 +139,10 @@ class MainWindow(StorageActions, QMainWindow):
         self.prompter = prompter or Prompter()
         self.vault_prompts = VaultPrompter()      # encrypted export / import dialogs
         self.today = today
+        # 设置 › 界面语言 › 现在重启: the command to run after this window has
+        # closed (read by __main__), and where it comes from (tests replace it).
+        self.restart_command: list[str] | None = None
+        self.relaunch_command: Callable[[], list[str] | None] = relaunch.command
         self.library: Library | None = None
         self.people: dict[str, Person] = {}
         self.scan_errors: list[tuple[Path, str]] = []
@@ -496,13 +500,15 @@ class MainWindow(StorageActions, QMainWindow):
         self.ext_bar.setVisible(on)
         self.ext_wrap.setVisible(on)
 
-    def _save_settings(self) -> None:
+    def _save_settings(self) -> bool:
         if self._uninstalled:
-            return
+            return False
         try:
             settings_mod.save(self.settings, self.settings_path)
         except OSError:
             self.notify(tr("设置没能保存"), 8000)
+            return False
+        return True
 
     # ------------------------------------------------------------- library
     def action_open_library(self) -> None:
@@ -948,18 +954,35 @@ class MainWindow(StorageActions, QMainWindow):
 
     def action_ui_language(self, key: str) -> None:
         """设置 › 界面语言: remembered now, used from the next start (every
-        window and dialog is built in one language)."""
+        window and dialog is built in one language), so offer to restart."""
         if key not in settings_mod.UI_LANGUAGES:
             return
         self.language_actions[key].setChecked(True)
         if key == self.settings.ui_language:
             return
         self.settings.ui_language = key
-        self._save_settings()
-        if i18n.resolve(key) == i18n.language():
+        if not self._save_settings():
+            return                      # a restart would come back in the old language
+        lang = i18n.resolve(key)
+        if lang == i18n.language():
             self.notify(tr("界面语言已经是这个了。"), 6000)
-        else:
+            return
+        if not self.restart_for_language(lang):
             self.notify(tr("下次启动 forest 时换成新的界面语言。"), 10000)
+
+    def restart_for_language(self, lang: str) -> bool:
+        """Ask to restart now.  True when this window has closed the way a
+        quit closes it and __main__ will start forest again; False when the
+        user said 稍后, cancelled the unsaved-changes question, or forest
+        cannot start itself again (then the user is told to reopen it)."""
+        cmd = self.relaunch_command()
+        if self.prompter.language_restart(self, lang, cmd is not None) != "restart" or cmd is None:
+            return False
+        self.restart_command = cmd
+        if self.close():                # closeEvent: unsaved changes, lock, stop the model
+            return True
+        self.restart_command = None
+        return False
 
     def action_chinese_font(self, key: str) -> None:
         """设置 › 中文字体: switch at once and remember it."""
