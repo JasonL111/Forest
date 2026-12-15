@@ -10,10 +10,11 @@ from PySide6.QtCore import QDate, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton, QComboBox,
-    QCalendarWidget, QDialog, QHBoxLayout, QLineEdit, QToolButton, QVBoxLayout,
+    QCalendarWidget, QDialog, QHBoxLayout, QLabel, QLineEdit, QToolButton, QVBoxLayout,
     QWidget, QDialogButtonBox, QSizePolicy, QLayout,
 )
 from ..i18n import tr
+from ..vault.person import MAX_CONTACT_EVERY, valid_days
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -191,6 +192,64 @@ class DateEdit(QWidget):
         self.line.style().unpolish(self.line)
         self.line.style().polish(self.line)
         self.line.setToolTip("" if self.is_valid() else tr("日期要写成 YYYY-MM-DD，或者留空"))
+
+
+class DaysEdit(QWidget):
+    """联系频率: a number of days, or empty for no reminder.  The words after
+    the box say what the number does, or how to turn the reminder on."""
+
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.line = QLineEdit(self)
+        self.line.setObjectName("DaysEdit")
+        self.line.setPlaceholderText(tr("不提醒"))
+        fm = self.line.fontMetrics()
+        self.line.setFixedWidth(max(fm.horizontalAdvance("0" * 5), fm.horizontalAdvance(tr("不提醒"))) + 24)
+        self.line.textEdited.connect(self._on_edited)
+        self.suffix = QLabel(self)
+        self.suffix.setObjectName("FieldLabel")
+        self.suffix.setTextFormat(Qt.TextFormat.PlainText)
+        self.suffix.setWordWrap(True)
+        lay.addWidget(self.line)
+        lay.addWidget(self.suffix, 1)
+        self._style()
+
+    def text(self) -> str:
+        return self.line.text()
+
+    def setText(self, text: str) -> None:
+        self.line.setText(text)
+        self._style()
+
+    def is_valid(self) -> bool:
+        return valid_days(self.line.text())
+
+    def setReadOnly(self, ro: bool) -> None:
+        self.line.setReadOnly(ro)
+        self._style()
+
+    def setFocus(self) -> None:
+        self.line.setFocus()
+
+    def _on_edited(self, _text: str) -> None:
+        self._style()
+        self.changed.emit()
+
+    def _style(self) -> None:
+        ok = self.is_valid()
+        self.line.setProperty("invalid", not ok)
+        self.line.style().unpolish(self.line)
+        self.line.style().polish(self.line)
+        self.line.setToolTip("" if ok else tr("要写成 1 到 {max} 之间的天数，或者留空", max=MAX_CONTACT_EVERY))
+        if self.line.text().strip():
+            self.suffix.setText(tr("天没联系就提醒"))
+        else:
+            self.suffix.setText("" if self.line.isReadOnly() else tr("填天数就开启提醒，比如 30"))
 
 
 class Switch(QAbstractButton):

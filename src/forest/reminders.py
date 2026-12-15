@@ -8,10 +8,9 @@ from dataclasses import dataclass, field
 from . import important_dates as dates
 from .i18n import tr, tr_noop, trn
 from .vault.body import Task
-from .vault.person import DATE_FIELDS, BadDate, Person
+from .vault.person import CONTACT_EVERY, DATE_FIELDS, BadField, Person
 
 DEFAULT_DUE_DAYS = 7
-DEFAULT_STALE_DAYS = 60
 
 
 @dataclass(frozen=True)
@@ -30,7 +29,13 @@ class Due:
 class Stale:
     person: Person
     last: dt.date
-    days: int
+    days: int          # since the last contact
+    every: int         # the person's 联系频率
+
+    @property
+    def over(self) -> int:
+        """Days past the person's own interval."""
+        return self.days - self.every
 
 
 @dataclass(frozen=True)
@@ -47,7 +52,7 @@ class Reminders:
     stale: list[Stale]
     never: list[Person]
     open_tasks: list[tuple[Person, Task]]
-    bad_dates: list[tuple[Person, str]]
+    bad_dates: list[tuple[Person, str]]     # (person, key): dates and 联系频率
     important: list[DateReminder] = field(default_factory=list)
 
 
@@ -79,13 +84,23 @@ def promise_due(task: Task, today: dt.date, due_days: int = DEFAULT_DUE_DAYS) ->
 def _safe_date(p: Person, key: str, bad: list[tuple[Person, str]]) -> dt.date | None:
     try:
         return p.date(key)
-    except BadDate:
+    except BadField:
         bad.append((p, key))
         return None
 
 
-def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS,
-          stale_days: int = DEFAULT_STALE_DAYS) -> Reminders:
+def _safe_every(p: Person, bad: list[tuple[Person, str]]) -> int | None:
+    try:
+        return p.contact_every()
+    except BadField:
+        bad.append((p, CONTACT_EVERY))
+        return None
+
+
+def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS) -> Reminders:
+    """What the 提醒 page lists.  Only people whose profile sets a 联系频率
+    (``contact_every``) are checked for 很久没联系 and 还没有联系记录;
+    everyone else is never reminded to get in touch."""
     due: list[Due] = []
     stale: list[Stale] = []
     never: list[Person] = []
@@ -99,16 +114,19 @@ def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS
         if nxt is not None and (nxt - today).days <= due_days:
             due.append(Due(p, nxt, p.field("next_reason"), (nxt - today).days))
         last = contact_dates["last_contact"]
-        if last is None:
-            if ("last_contact", p) not in [(k, q) for q, k in bad]:
-                never.append(p)
-        elif (today - last).days > stale_days:
-            stale.append(Stale(p, last, (today - last).days))
+        every = _safe_every(p, bad)
+        if every is not None:
+            if last is None:
+                if ("last_contact", p) not in [(k, q) for q, k in bad]:
+                    never.append(p)
+            elif (today - last).days > every:
+                stale.append(Stale(p, last, (today - last).days, every))
         for t in p.tasks():
             if not t.done:
                 tasks.append((p, t))
     due.sort(key=lambda d: (d.date, d.person.name.casefold()))
-    stale.sort(key=lambda s: (-s.days, s.person.name.casefold()))
+    # Furthest past their own interval first.
+    stale.sort(key=lambda s: (-s.over, -s.days, s.person.name.casefold()))
     never.sort(key=lambda p: p.name.casefold())
     # Promises with a due date first, soonest first; the rest keep their order.
     tasks.sort(key=lambda pt: (pt[1].due is None, pt[1].due or today))

@@ -26,7 +26,6 @@ UI_LANGUAGES = ("", "zh", "en")             # "" = follow the system (forest.i18
 class Settings:
     library: str = ""
     recent_libraries: list[str] = field(default_factory=list)
-    stale_days: int = 60
     due_days: int = 7
     # local model (stage 4): file name in the models folder and how to run it
     model: str = ""
@@ -71,10 +70,9 @@ def load(path: Path | None = None) -> Settings:
     rec = raw.get("recent_libraries")
     if isinstance(rec, list):
         s.recent_libraries = [r for r in rec if isinstance(r, str)][:MAX_RECENT]
-    for key in ("stale_days", "due_days"):
-        v = raw.get(key)
-        if isinstance(v, int) and 0 < v < 10000:
-            setattr(s, key, v)
+    v = raw.get("due_days")
+    if isinstance(v, int) and 0 < v < 10000:
+        s.due_days = v
     from .llm.presets import BACKENDS
     m = raw.get("model")
     if isinstance(m, str) and m.endswith(".gguf") and "/" not in m and not m.startswith("."):

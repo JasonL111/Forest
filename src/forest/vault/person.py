@@ -43,11 +43,48 @@ def valid_phone(text: str) -> bool:
 
 VALIDATORS = {EMAIL: valid_email, PHONE: valid_phone}
 
+# 联系频率: remind me when there has been no contact for this many days.
+# Empty or absent means no reminder.  The app writes a bare number
+# (``contact_every: 30``); by hand people also write ``30天`` or ``30 days``.
+CONTACT_EVERY = "contact_every"
+MAX_CONTACT_EVERY = 3650
+_DAYS_RE = re.compile(r"^(\d+)\s*(?:天|d|days?)?$", re.IGNORECASE | re.ASCII)
 
-class BadDate(ValueError):
-    def __init__(self, key: str):
-        super().__init__(f"field {key!r} is not a YYYY-MM-DD date")
+
+def parse_days(text: str) -> int | None:
+    """``""`` → None; ``30`` / ``30天`` / ``30 days`` → 30; anything else,
+    0 or more than ``MAX_CONTACT_EVERY`` raises ValueError."""
+    text = text.strip()
+    if not text:
+        return None
+    m = _DAYS_RE.match(text)
+    if not m:
+        raise ValueError("not a number of days")
+    days = int(m.group(1))
+    if not 1 <= days <= MAX_CONTACT_EVERY:
+        raise ValueError("out of range")
+    return days
+
+
+def valid_days(text: str) -> bool:
+    try:
+        parse_days(text)
+    except ValueError:
+        return False
+    return True
+
+
+class BadField(ValueError):
+    """A frontmatter value the reminders can't read."""
+
+    def __init__(self, key: str, message: str):
+        super().__init__(message)
         self.key = key
+
+
+class BadDate(BadField):
+    def __init__(self, key: str):
+        super().__init__(key, f"field {key!r} is not a YYYY-MM-DD date")
 
 
 def parse_date(text: str) -> dt.date | None:
@@ -127,6 +164,17 @@ class Person:
             return parse_date(v)
         except ValueError:
             raise BadDate(key) from None
+
+    def contact_every(self) -> int | None:
+        """联系频率 in days; None when empty or absent (no reminder); BadField
+        when it isn't a whole number of days from 1 to MAX_CONTACT_EVERY."""
+        v = self.doc.get(CONTACT_EVERY, "")
+        if not isinstance(v, str):
+            raise BadField(CONTACT_EVERY, "contact_every is a list")
+        try:
+            return parse_days(v)
+        except ValueError:
+            raise BadField(CONTACT_EVERY, "contact_every is not a number of days") from None
 
     @property
     def body(self) -> str:

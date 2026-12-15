@@ -141,9 +141,9 @@ EN: dict[str, str | tuple[str, str]] = {
     "只影响「提醒」里怎么列，不改任何文件。": "Only changes what “Reminders” lists; no file is changed.",
     " 天": " days",
     "提前提醒": "Remind ahead",
-    "久未联系": "Out of touch after",
-    "下次联系在几天之内就列出来；上次联系超过几天算久未联系。":
-        "A next contact this many days away is listed; a last contact longer ago than this counts as out of touch.",
+    "下次联系在几天之内就列出来。多久没联系要提醒，在每个人资料里的「联系频率」设置。":
+        "A next contact this many days away is listed. How long without contact before a reminder "
+        "is set per person, with “Keep in touch” in their profile.",
     "记一次往来": "Log an exchange",
     "会加到「礼尚往来」表格的最后一行。": "Goes in a new last row of the “Gift exchanges” table.",
     "送了什么": "Gift",
@@ -231,6 +231,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "别名": "Aliases",
     "邮箱": "Email",
     "手机": "Phone",
+    "联系频率": "Keep in touch",
     "职位": "Role",
     "单位": "Organization",
     "领域": "Field",
@@ -297,6 +298,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "已保存": "Saved",
     "{label}「{values}」{hint}": "{label} “{values}” {hint}",
     "{label}要写成 YYYY-MM-DD 或留空": "{label} must be YYYY-MM-DD or empty",
+    "{label}要写成 1 到 {max} 之间的天数，或者留空": "{label} must be a number of days from 1 to {max}, or empty",
     "；": "; ",
     "添加…": "Add…",
 
@@ -538,8 +540,11 @@ EN: dict[str, str | tuple[str, str]] = {
     "过期 {n} 天": ("{n} day overdue", "{n} days overdue"),
     "今天": "today",
     "明天": "tomorrow",
-    "今天 {today} · 联系提前 {due_days} 天提醒 · 超过 {stale_days} 天算久未联系":
-        "Today {today} · reminders {due_days} days ahead · out of touch after {stale_days} days",
+    "今天 {today} · 联系提前 {due_days} 天提醒": "Today {today} · reminders {due_days} days ahead",
+    "上次联系 {date} · {every}": "Last contact {date} · {every}",
+    "每 {n} 天联系一次": ("in touch every {n} day", "in touch every {n} days"),
+    "资料写法不对": "Profile fields in the wrong format",
+    "{field}要写成 1 到 {max} 之间的天数": "{field} must be a number of days from 1 to {max}",
     "都处理好了": "All caught up",
     "没有到期的联系，也没有没做完的事。": "No contacts due and no open promises.",
     "该联系了": "Time to get in touch",
@@ -711,6 +716,10 @@ EN: dict[str, str | tuple[str, str]] = {
     "清空": "Clear",
     "点击删除": "Click to remove",
     "日期要写成 YYYY-MM-DD，或者留空": "Write the date as YYYY-MM-DD, or leave it empty",
+    "不提醒": "No reminder",
+    "天没联系就提醒": "days without contact, then remind me",
+    "填天数就开启提醒，比如 30": "Enter days to turn it on, e.g. 30",
+    "要写成 1 到 {max} 之间的天数，或者留空": "Must be a number of days from 1 to {max}, or empty",
 
     # ---- running the model (llm/)
     "参数不在白名单里：{flag}": "Argument not on the allow list: {flag}",

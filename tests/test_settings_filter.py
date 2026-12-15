@@ -39,9 +39,12 @@ def test_settings_bad_content_falls_back(tmp_path):
     for content in ["not json", "[1, 2]", '{"library": 5, "stale_days": "x", "due_days": -1}']:
         path.write_text(content)
         assert settings.load(path) == settings.Settings()
-    path.write_text(json.dumps({"stale_days": 30, "recent_libraries": ["/a", 3]}))
+    path.write_text(json.dumps({"due_days": 30, "recent_libraries": ["/a", 3]}))
     s = settings.load(path)
-    assert s.stale_days == 30 and s.recent_libraries == ["/a"]
+    assert s.due_days == 30 and s.recent_libraries == ["/a"]
+    # The global 久未联系 setting is gone; an older file that has it still loads.
+    path.write_text(json.dumps({"stale_days": 90, "due_days": 3}))
+    assert settings.load(path) == settings.Settings(due_days=3)
 
 
 def test_harden_disables_core_dumps():

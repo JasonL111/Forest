@@ -84,8 +84,8 @@ class FakePrompter:
         self.asked.append(("trust_model", name, size))
         return self._next("trust_model")
 
-    def reminder_settings(self, parent, due_days, stale_days):
-        self.asked.append(("reminder_settings", due_days, stale_days))
+    def reminder_settings(self, parent, due_days):
+        self.asked.append(("reminder_settings", due_days))
         return self._next("reminder_settings")
 
     def gift(self, parent, today):
@@ -780,7 +780,7 @@ def test_settings_store_only_paths(win, lib, tmp_path):
     win.save_current()
     path = tmp_path / "cfg" / "settings.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert set(data) == {"library", "recent_libraries", "stale_days", "due_days",
+    assert set(data) == {"library", "recent_libraries", "due_days",
                          "model", "backend", "ctx", "kv_q8", "server_path", "draft_language",
                          "chinese_font", "ui_language"}
     assert data["library"] == str(lib.resolve())
@@ -797,7 +797,7 @@ def test_reminders_is_the_home_page(win):
     assert win.nav_reminders.isChecked()
     assert win.nav_reminders.badge.text() == "3"
     assert win.reminders_page.section_titles() == [
-        "该联系了  3", "承诺与跟进  5", "很久没联系  2", "还没有联系记录  1"]
+        "该联系了  3", "承诺与跟进  5"]
     first = win.reminders_page.rows[0]
     assert first.stem == "chen-yu" and first.pill.text() == "过期 4 天"
     assert first.detail.text() == "春节后问候"
@@ -827,12 +827,90 @@ def test_show_reminders_asks_about_unsaved_edits(win, lib):
 
 
 def test_reminder_settings_are_saved(win, tmp_path):
-    win.prompter.queue("reminder_settings", (30, 100))
+    win.prompter.queue("reminder_settings", 3)
     win.action_reminder_settings()
-    assert [s.person.stem for s in win.reminders.stale] == ["wang-xiao"]
-    assert win.reminders_page.section_titles()[0] == "该联系了  3"
+    assert win.prompter.asked[-1] == ("reminder_settings", 7)
+    assert [d.person.stem for d in win.reminders.due] == ["chen-yu", "lena-fischer"]
+    assert win.reminders_page.section_titles()[0] == "该联系了  2"
+    assert "联系提前 3 天提醒" in win.reminders_page.subtitle.text()
     saved = json.loads((tmp_path / "cfg" / "settings.json").read_text())
-    assert saved["due_days"] == 30 and saved["stale_days"] == 100
+    assert saved["due_days"] == 3 and "stale_days" not in saved
+
+
+def _type_days(win, text):
+    line = win.editor.binding("contact_every").widget.line
+    line.setText(text)
+    line.textEdited.emit(text)
+
+
+def test_contact_every_in_profile(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    before = path.read_bytes()
+    win.select("wang-xiao")
+    b = win.editor.binding("contact_every")
+    assert b is not None and b.kind == "days"
+    assert b.widget.text() == "" and b.widget.line.placeholderText() == "不提醒"
+    assert b.widget.suffix.text() == "填天数就开启提醒，比如 30"
+    # An untouched, unset 联系频率 writes nothing.
+    win.editor.binding("role").widget.setText("博士生")
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["-role: 研究生", "+role: 博士生"]
+    assert win.reminders.stale == [] and win.reminders.never == []
+
+    before = path.read_bytes()
+    _type_days(win, "30天")
+    assert win.editor.binding("contact_every").widget.suffix.text() == "天没联系就提醒"
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["+contact_every: 30"]
+    assert [(s.person.stem, s.days, s.every) for s in win.reminders.stale] == [("wang-xiao", 105, 30)]
+    assert "很久没联系  1" in win.reminders_page.section_titles()
+    row = next(r for r in win.reminders_page.rows if r.stem == "wang-xiao" and r.pill.text() == "105 天")
+    assert row.detail.text() == "上次联系 2026-11-20 · 每 30 天联系一次"
+
+    # Emptying it turns the reminder off again.
+    _type_days(win, "")
+    assert win.save_current()
+    assert diff_lines(before, path.read_bytes()) == ["+contact_every:"]
+    assert win.reminders.stale == []
+
+
+@pytest.mark.parametrize("value", ["0", "两个月", "5000"])
+def test_bad_contact_every_is_not_saved(win, lib, value):
+    path = lib / "people" / "wang-xiao.md"
+    before = path.read_bytes()
+    win.select("wang-xiao")
+    _type_days(win, value)
+    assert win.editor.binding("contact_every").widget.line.property("invalid") is True
+    assert win.editor.validate() == ["contact_every"]
+    assert win.editor.problem_text(["contact_every"]) == "联系频率要写成 1 到 3650 之间的天数，或者留空。"
+    assert not win.save_current()
+    assert path.read_bytes() == before
+
+
+def test_contact_every_written_by_hand(win, lib):
+    path = lib / "people" / "lena-fischer.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("name: Lena Fischer",
+                                 "name: Lena Fischer\ncontact_every: 2 weeks  # 实习期间", 1), encoding="utf-8")
+    win.rescan()
+    win.refresh_reminders()
+    assert "资料写法不对  1" in win.reminders_page.section_titles()
+    row = next(r for r in win.reminders_page.rows
+               if r.stem == "lena-fischer" and r.detail.text().startswith("联系频率"))
+    assert row.detail.text() == "联系频率要写成 1 到 3650 之间的天数"
+
+    path.write_text(path.read_text(encoding="utf-8").replace("2 weeks", "14 days"), encoding="utf-8")
+    win.rescan()
+    win.refresh_reminders()
+    assert [p.stem for p in win.reminders.never] == ["lena-fischer"]
+    assert "还没有联系记录  1" in win.reminders_page.section_titles()
+    # Shown as written, and left alone when another field is saved.
+    before = path.read_bytes()
+    win.select("lena-fischer")
+    assert win.editor.binding("contact_every").widget.text() == "14 days"
+    win.editor.binding("role").widget.setText("Analyst")
+    assert win.save_current()
+    assert [l for l in diff_lines(before, path.read_bytes()) if "contact_every" in l] == []
 
 
 def test_contact_clears_due_next_contact(win, lib):

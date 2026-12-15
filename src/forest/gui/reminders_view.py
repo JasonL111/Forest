@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from .. import reminders as rem
 from ..i18n import tr, trn
-from ..vault.person import Person
+from ..vault.person import CONTACT_EVERY, MAX_CONTACT_EVERY, Person
 from . import theme
 from .editor import _Card, _centered, _label, field_label
 from .people import detail_line
@@ -162,10 +162,10 @@ class RemindersPage(QWidget):
             n.setWordWrap(True)
             self.column_lay.addWidget(n)
 
-    def show_reminders(self, data: rem.Reminders, today: dt.date, due_days: int, stale_days: int) -> None:
+    def show_reminders(self, data: rem.Reminders, today: dt.date, due_days: int) -> None:
         self.data = data
         self._clear()
-        self.subtitle.setText(tr("今天 {today} · 联系提前 {due_days} 天提醒 · 超过 {stale_days} 天算久未联系", today=today.isoformat(), due_days=due_days, stale_days=stale_days))
+        self.subtitle.setText(tr("今天 {today} · 联系提前 {due_days} 天提醒", today=today.isoformat(), due_days=due_days))
         if not (data.due or data.stale or data.never or data.open_tasks or data.bad_dates or data.important):
             box = QWidget()
             bv = QVBoxLayout(box)
@@ -193,7 +193,9 @@ class RemindersPage(QWidget):
                     for p, t in data.open_tasks]
             self._section(tr("承诺与跟进"), len(data.open_tasks), rows)
         if data.stale:
-            rows = [_Row(s.person, s.person.name, tr("上次联系 {date}", date=s.last.isoformat()),
+            rows = [_Row(s.person, s.person.name,
+                         tr("上次联系 {date} · {every}", date=s.last.isoformat(),
+                            every=trn("每 {n} 天联系一次", s.every)),
                          trn("{n} 天", s.days))
                     for s in data.stale]
             self._section(tr("很久没联系"), len(data.stale), rows)
@@ -202,7 +204,10 @@ class RemindersPage(QWidget):
             self._section(tr("还没有联系记录"), len(data.never), rows,
                           tr("点开一个人，用「记一次互动」记下第一次联系。"))
         if data.bad_dates:
-            rows = [_Row(p, p.name, tr("{field}的日期要写成 YYYY-MM-DD", field=field_label(k)), "", "")
+            rows = [_Row(p, p.name, (tr("{field}要写成 1 到 {max} 之间的天数", field=field_label(k),
+                                         max=MAX_CONTACT_EVERY) if k == CONTACT_EVERY else
+                                      tr("{field}的日期要写成 YYYY-MM-DD", field=field_label(k))), "", "")
                     for p, k in data.bad_dates]
-            self._section(tr("日期写法不对"), len(data.bad_dates), rows,
+            dates_only = all(k != CONTACT_EVERY for _, k in data.bad_dates)
+            self._section(tr("日期写法不对") if dates_only else tr("资料写法不对"), len(data.bad_dates), rows,
                           tr("这些字段在提醒里被跳过了，请在文本编辑器里改正。"))
