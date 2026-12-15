@@ -338,6 +338,7 @@ QPushButton#NavRow:checked {{ background: {t.accent}; }}
 #CardTitle {{ color: {t.secondary}; font-size: 12px; font-weight: 600; }}
 #Hairline {{ background: {t.hairline}; border: none; max-height: 1px; min-height: 1px; }}
 #FieldLabel {{ color: {t.secondary}; }}
+#FieldHint {{ color: {t.secondary}; }}
 #Display {{ color: {t.text}; font-size: 26px; font-weight: 600; }}
 #Subtitle {{ color: {t.secondary}; font-size: 14px; }}
 #QuestionEdit {{ background: {t.field}; border: 1px solid transparent; border-radius: 10px;

@@ -2429,6 +2429,7 @@ def test_profile_values_share_one_column(win, lib, lang):
     column = left(fields[0])
     assert ed.age_label.isReadOnly() and ed.age_label.height() == ed.binding("birthday").widget.height()
     assert left(ed.binding("met").widget.line) == column
+    assert left(ed.binding("contact_every").widget.line) == column
     chip = ed.binding("tags").widget.chips()[0]
     assert left(chip) == column + theme.VALUE_INSET
     assert left(ed.btn_add_field) == column
