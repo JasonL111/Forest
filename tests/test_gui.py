@@ -2512,6 +2512,7 @@ def test_profile_values_share_one_column(win, lib, lang):
     """Every value on the profile starts at the same x, whatever kind of
     widget draws it: text fields, the computed age, the first tag chip and
     the 「添加资料」 button."""
+    from PySide6.QtCore import Qt
     from forest import i18n
     from forest.gui import theme
     i18n.set_language(lang)
@@ -2539,7 +2540,8 @@ def test_profile_values_share_one_column(win, lib, lang):
     assert left(chip) == column + theme.VALUE_INSET
     assert left(ed.btn_add_field) == column
     labels = [w for w in ed.column.findChildren(QtWidgets.QLabel)
-              if w.objectName() == "FieldLabel" and w.isVisible()]
+              if w.objectName() == "FieldLabel" and w.isVisible()
+              and w.alignment() & Qt.AlignmentFlag.AlignRight]   # not the contact interval's hint
     assert len({left(w) + w.width() for w in labels}) == 1      # one right-aligned label column
 
 
