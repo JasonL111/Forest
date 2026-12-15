@@ -91,7 +91,7 @@ def test_log_contact_in_place(win, lib):
     assert win.reminders_page.section_titles()[0] == "今天  0"
     recent = row(win, "最近互动", "chen-yu")
     assert recent.detail.text() == "微信 拜了晚年" and recent.pill.text() == "今天"
-    assert recent.button is None and menu_texts(recent) == ["记录联系", "查看资料"]
+    assert recent.button is None and menu_texts(recent) == ["记录联系", "记一次往来", "查看资料"]
 
 
 def test_skip_plans_the_next_round(win, lib):
@@ -158,7 +158,7 @@ def test_birthday_done_and_contact(win, lib):
     add_front(path2, "birthday: 1988-03-07")
     win.rescan()
     r = row(win, "即将到来", "lena-fischer", "Lena Fischer 的生日")
-    assert r.button.text() == "标记完成" and menu_texts(r) == ["记录联系", "忽略本次", "查看资料"]
+    assert r.button.text() == "标记完成" and menu_texts(r) == ["记录联系", "记一次往来", "忽略本次", "查看资料"]
     before = path.read_bytes()
     r.button.click()
     assert diff_lines(before, path.read_bytes()) == ["+dates_done: [2027-03-08 生日]"]
@@ -172,6 +172,39 @@ def test_birthday_done_and_contact(win, lib):
     assert "+dates_done: [2027-03-07 生日]" in diff and "+- 2027-03-05 生日 发了祝福" in diff
     titles = [r.title.text() for r in win.reminders_page.rows_in("即将到来")]
     assert "Alex Morgan 的生日" not in titles and "Lena Fischer 的生日" not in titles
+
+
+def test_exchanges_count_as_recent(win, lib):
+    path = lib / "people" / "wang-xiao.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("|---|---|---|---|---|\n",
+                                 "|---|---|---|---|---|\n| 2027-03-02 | 请客 | 火锅 | 答辩后 | |\n"
+                                 "| 2027-03-09 | 送礼 | 还没送的书 | | |\n", 1), encoding="utf-8")
+    win.rescan()
+    r = row(win, "最近互动", "wang-xiao")
+    # The future row is not counted; 上次联系 stays as written.
+    assert r.detail.text() == "请客 · 火锅" and r.pill.text() == "3 天前"
+    assert row(win, "待办事项", "wang-xiao").detail.text() == "我答应 王晓"
+    assert "last_contact: 2026-11-20" in path.read_text(encoding="utf-8")
+
+
+def test_gift_for_a_birthday(win, lib):
+    path = lib / "people" / "lena-fischer.md"
+    add_front(path, "birthday: 2007-03-08")
+    win.rescan()
+    win.prompter.queue("exchange", (TODAY, "送礼", "一本书", "生日", "", ""))
+    before = path.read_bytes()
+    row(win, "即将到来", "lena-fischer", "Lena Fischer 的生日").trigger(tv.EXCHANGE)
+    assert win.prompter.asked[-1] == ("exchange", TODAY)
+    diff = diff_lines(before, path.read_bytes())
+    assert "+dates_done: [2027-03-08 生日]" in diff
+    assert "+| 2027-03-05 | 送礼 | 一本书 | 生日 |  |" in diff
+    assert win.reminders_page.undo_label.text() == "已记在 Lena Fischer 的人情往来里"
+    assert row(win, "最近互动", "lena-fischer").detail.text() == "送礼 · 一本书"
+    # Cancelling the dialog writes nothing.
+    before = path.read_bytes()
+    row(win, "最近互动", "lena-fischer").trigger(tv.EXCHANGE)
+    assert path.read_bytes() == before
 
 
 def test_quick_note(win, lib):

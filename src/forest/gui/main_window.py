@@ -1016,6 +1016,20 @@ class MainWindow(StorageActions, QMainWindow):
                 return tr("已记下和 {name} 的联系（{date}）", name=name, date=when(r[0]))
             return self._change_person(stem, change)
 
+        if action == tv.EXCHANGE:
+            r = self.prompter.exchange(self, today)
+            if not r:
+                return False
+            day, kind, what, occasion, note, amount = r
+
+            def change(p):
+                p.record_exchange(day, kind, what, occasion, note, amount)
+                # A gift for a birthday or a date also takes care of the day.
+                if isinstance(item, today_mod.Upcoming) and item.kind != today_mod.PLANNED:
+                    today_mod.mark_date(p, item, today_mod.DATES_DONE, today)
+                return tr("已记在 {name} 的人情往来里", name=name)
+            return self._change_person(stem, change)
+
         if action == tv.SNOOZE:
             if isinstance(item, tuple):
                 task = item[1]

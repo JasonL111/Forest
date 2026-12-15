@@ -24,6 +24,7 @@ from .. import today as td
 from ..i18n import tr, tr_noop, trn
 from ..vault.body import THEIRS, Task
 from ..vault.person import CONTACT_EVERY, MAX_CONTACT_EVERY, Person
+from . import exchanges as X
 from . import theme
 from .editor import _Card, _Segmented, _centered, _label, field_label
 
@@ -32,7 +33,7 @@ AVATAR = 32
 # What a row can do.  ``act`` carries one of these, the row's item and,
 # for SNOOZE, the chosen day (None: ask for one).
 CONTACT, SNOOZE, SKIP, DONE, OPEN, QUICK = "contact", "snooze", "skip", "done", "open", "quick"
-CANCEL = "cancel"
+CANCEL, EXCHANGE = "cancel", "exchange"
 QUICK_CONTACT, QUICK_TODO = "contact", "todo"
 
 SECTION_TODAY = tr_noop("今天")
@@ -49,6 +50,7 @@ LABELS = {
     DONE: tr_noop("标记完成"),
     OPEN: tr_noop("查看资料"),
     CANCEL: tr_noop("标为已取消"),
+    EXCHANGE: tr_noop("记一次往来"),
 }
 
 
@@ -473,7 +475,7 @@ class TodayPage(QWidget):
         else:
             title = u.title
             detail = f"{u.person.name} · {when}"
-        return _Row(u.person, u, title, detail, pill, tone, DONE, (CONTACT, SKIP, OPEN), today=today)
+        return _Row(u.person, u, title, detail, pill, tone, DONE, (CONTACT, EXCHANGE, SKIP, OPEN), today=today)
 
     def _task_row(self, p: Person, t, today: dt.date, due_days: int) -> _Row:
         pill, tone = rem.promise_due(t, today, due_days)
@@ -482,8 +484,11 @@ class TodayPage(QWidget):
 
     def _recent_row(self, r: td.Recent) -> _Row:
         pill = tr("今天") if r.days == 0 else trn("{n} 天前", r.days)
-        detail = r.entry or tr("上次联系 {date}", date=r.last.isoformat())
-        return _Row(r.person, r, r.person.name, detail, pill, "neutral", None, (CONTACT, OPEN))
+        if r.exchange is not None:
+            detail = tr("{kind} · {item}", kind=X.type_label(r.exchange.kind), item=r.exchange.item)
+        else:
+            detail = r.entry or tr("上次联系 {date}", date=r.last.isoformat())
+        return _Row(r.person, r, r.person.name, detail, pill, "neutral", None, (CONTACT, EXCHANGE, OPEN))
 
     def _bad_section(self, bad: list[tuple[Person, str]]) -> None:
         rows = [_Row(p, None, p.name,

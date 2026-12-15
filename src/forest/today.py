@@ -11,7 +11,8 @@ Sections, all computed from the person files:
 * 好久不见 — people past their 联系频率: the last contact was more than N
   days ago, or there is none yet.  A 下次联系 date still ahead means a
   contact is already planned, so such a person is not listed here.
-* 最近互动 — people contacted in the last ``RECENT_DAYS`` days.
+* 最近互动 — people contacted in the last ``RECENT_DAYS`` days, by 上次联系
+  or a newer row of 人情往来 (which shows instead of the 往来记录 line).
 
 Handling an item writes plain, readable values into the person's file:
 
@@ -33,7 +34,7 @@ from dataclasses import dataclass, field
 from . import important_dates as dates
 from .reminders import DEFAULT_DUE_DAYS, _safe_date, _safe_every
 from .vault import body as bodyops
-from .vault.body import Task
+from .vault.body import Exchange, Task
 from .vault.person import DATE_FIELDS, Person
 
 RECENT_DAYS = 14
@@ -86,6 +87,7 @@ class Recent:
     last: dt.date
     days: int                 # days ago
     entry: str                # the newest line of 往来记录, without its date
+    exchange: Exchange | None = None   # a newer row of 人情往来, shown instead
 
 
 @dataclass(frozen=True)
@@ -155,6 +157,12 @@ def latest_entry(person: Person) -> str:
     return ""
 
 
+def latest_exchange(person: Person, today: dt.date) -> Exchange | None:
+    """The newest dated row of 人情往来 that is not in the future, or None."""
+    rows = [e for e in person.exchanges() if e.day is not None and e.day <= today]
+    return max(rows, key=lambda e: e.day, default=None)
+
+
 def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS) -> Today:
     contacts: list[ContactItem] = []
     upcoming: list[Upcoming] = []
@@ -188,8 +196,16 @@ def build(people: list[Person], today: dt.date, due_days: int = DEFAULT_DUE_DAYS
                     contacts.append(ContactItem(p, CYCLE, ends, 0, "", last, every))
                 elif days < 0:
                     quiet.append(ContactItem(p, CYCLE, ends, days, "", last, every))
-        if last is not None and 0 <= (today - last).days <= RECENT_DAYS:
-            recent.append(Recent(p, last, (today - last).days, latest_entry(p)))
+        # 最近互动 counts 人情往来 too (a dinner, a gift, a favour), though an
+        # exchange does not change 上次联系 and so not 今天 or 好久不见.
+        ex = latest_exchange(p, today)
+        if ex is not None and (last is None or ex.day > last):
+            seen, entry = ex.day, ""
+        else:
+            seen, entry, ex = last, "", None
+        if seen is not None and 0 <= (today - seen).days <= RECENT_DAYS:
+            recent.append(Recent(p, seen, (today - seen).days,
+                                 latest_entry(p) if ex is None else entry, ex))
         for t in p.tasks():
             if t.is_open:
                 tasks.append((p, t))
