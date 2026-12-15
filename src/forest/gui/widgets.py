@@ -37,9 +37,13 @@ class TagEdit(QWidget):
 
     changed = Signal()
 
-    def __init__(self, parent=None, placeholder: str = tr("输入后回车添加")):
+    def __init__(self, parent=None, placeholder: str = tr("输入后回车添加"), chip_inset: int = 0):
         super().__init__(parent)
         self._values: list[str] = []
+        # How far in the first chip starts, so that its edge lines up with the
+        # text of the fields above and below (see theme.VALUE_INSET).  With no
+        # chips the input box needs no inset: its text already sits there.
+        self._chip_inset = chip_inset
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(6)
@@ -111,6 +115,7 @@ class TagEdit(QWidget):
             b.setAutoRaise(False)
             b.clicked.connect(lambda _=False, v=v: self.remove(v))
             self._layout.insertWidget(i, b)
+        self._layout.setContentsMargins(self._chip_inset if self._values else 0, 0, 0, 0)
 
 
 class DateEdit(QWidget):
