@@ -57,6 +57,16 @@ class _Shell(QDialog):
         self.v.addSpacing(6)
         self.v.addLayout(self.buttons)
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # The first size comes from the size hint, before wrapped text knows its final width;
+        # grow to fit, so the last line isn't cut off.
+        lay = self.layout()
+        if lay is not None and lay.hasHeightForWidth():
+            need = lay.totalHeightForWidth(self.width())
+            if need > self.height():
+                self.resize(self.width(), need)
+
     def add_button(self, text: str, slot, primary: bool = False, danger: bool = False) -> QPushButton:
         b = QPushButton(text)
         b.setMinimumWidth(84)

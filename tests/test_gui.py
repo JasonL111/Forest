@@ -2670,3 +2670,19 @@ def test_import_into_private_library_stays_encrypted(app, tmp_path, lib, monkeyp
         if f.is_file():
             data = f.read_bytes()
             assert "赵一鸣".encode() not in data and b"yiming.zhao" not in data and b"PNG" not in data
+
+
+def test_message_dialog_fits_wrapped_text(app):
+    # Whether a line gets cut depends on where the text wraps, so try many lengths.
+    from forest.gui import theme
+    from forest.gui.dialogs import ChoiceDialog
+    words = "the library's value was kept and nothing else in this person changed at all".split()
+    for n in range(1, 60):
+        text = "Added 3, merged 1, skipped 2.\n" + " ".join((words * 5)[:n])
+        dlg = ChoiceDialog(None, "Import finished", text, [("ok", "OK", "primary")])
+        dlg.setStyleSheet(theme.stylesheet(theme.tokens(False)))    # the app's fonts, as in use
+        dlg.show()
+        app.processEvents()
+        label = next(w for w in dlg.findChildren(QtWidgets.QLabel) if w.objectName() == "DialogText")
+        assert label.height() >= label.heightForWidth(label.width()), n     # no line cut off
+        dlg.close()
