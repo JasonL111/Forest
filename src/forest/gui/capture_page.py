@@ -27,6 +27,7 @@ from ..llm.capture import Session, Capacity, InvalidResponse, identity
 from ..vault import batch
 from ..llm import client
 from .labels import field_label
+from .theme import VALUE_INSET
 from .exchanges import type_label
 from .storage import confirm
 
@@ -83,6 +84,27 @@ def title(c):
     )
 
 
+def review_row(layout, name, widget):
+    """Keep the same label gutter across sections, people and translations."""
+    row = line(layout)
+    row.setSpacing(14)
+    key = caption(name, "FieldLabel")
+    metrics = key.fontMetrics()
+    widest = max(metrics.horizontalAdvance(text) for text in (
+        tr("重复频率"), tr("原有内容"), tr("建议内容"), tr("联系人"),
+    ))
+    key.setFixedWidth(widest + 4)
+    key.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    if isinstance(widget, QLabel):
+        # QLineEdit adds a two-pixel text margin inside its styled border.
+        widget.setContentsMargins(VALUE_INSET + 2, 0, VALUE_INSET, 0)
+    else:
+        key.setBuddy(widget)
+    row.addWidget(key)
+    row.addWidget(widget, 1)
+    return key
+
+
 class Item:
     def __init__(self, layout, c, p, update):
         self.change = c
@@ -91,32 +113,34 @@ class Item:
         self.safe = not (old or c.uncertain or c.op == "remove")
         self.check = QCheckBox(title(c))
         self.check.setChecked(self.safe)
-        layout.addWidget(self.check)
+        divider = QFrame()
+        divider.setObjectName("Hairline")
+        divider.setFixedHeight(1)
+        layout.addWidget(divider)
+        heading = line(layout)
+        heading.addWidget(self.check)
         if not self.safe:
-            layout.addWidget(label(tr("存在冲突") if old else tr("待确认")))
-        row = line(layout)
+            heading.addWidget(label(tr("存在冲突") if old else tr("待确认")))
+        if c.kind:
+            self.kind_label = label(type_label(c.kind))
+            review_row(layout, tr("类型"), self.kind_label)
         if old:
-            row.addWidget(label(tr("原有内容") + " · " + old))
+            review_row(layout, tr("原有内容"), label(old))
         if c.op not in ("remove", "complete"):
             editor = QLineEdit(c.value)
             editor.setAccessibleName(tr("建议内容"))
-            row.addWidget(editor)
+            review_row(layout, tr("建议内容") if old else tr("内容"), editor)
             self.editors["value"] = editor
         elif not old:
-            row.addWidget(label(c.value))
-        if c.kind:
-            layout.addWidget(label(type_label(c.kind)))
+            review_row(layout, tr("内容"), label(c.value))
         if c.repeat:
-            layout.addWidget(
-                label(
-                    dict(
-                        once=tr("一次"),
-                        weekly=tr("每周"),
-                        monthly=tr("每月"),
-                        yearly=tr("每年"),
-                    )[c.repeat]
-                )
-            )
+            repeat = dict(
+                once=tr("一次"),
+                weekly=tr("每周"),
+                monthly=tr("每月"),
+                yearly=tr("每年"),
+            )[c.repeat]
+            review_row(layout, tr("重复频率"), label(repeat))
         for key, name in (
             ("day", tr("日期")),
             ("occasion", tr("场合")),
@@ -131,15 +155,13 @@ class Item:
                 or key != "day"
                 and c.op == "exchange"
             ):
-                row = line(layout)
-                row.addWidget(label(name))
                 editor = QLineEdit(str(value or ""))
                 editor.setAccessibleName(name)
-                row.addWidget(editor)
+                review_row(layout, name, editor)
                 self.editors[key] = editor
-        if c.defaulted:
-            layout.addWidget(label(tr("未指定日期，默认今天")))
-        layout.addWidget(caption("“" + c.source + "”"))
+                if key == "day" and c.defaulted:
+                    review_row(layout, "", caption(tr("未指定日期，默认今天")))
+        review_row(layout, tr("来源"), caption(c.source))
         self.check.toggled.connect(update)
         for editor in self.editors.values():
             editor.textChanged.connect(update)
@@ -161,6 +183,8 @@ class Card(QFrame):
         self.items = []
         self.page = page
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 14, 20, 20)
+        layout.setSpacing(12)
         self.inner = QWidget()
         header = line(layout)
         toggle = button(
@@ -176,6 +200,8 @@ class Card(QFrame):
         self.toggle.hide()
         layout.addWidget(self.inner)
         content = QVBoxLayout(self.inner)
+        content.setContentsMargins(0, 0, 0, 0)
+        content.setSpacing(10)
         self.combo = QComboBox()
         self.combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
@@ -187,14 +213,14 @@ class Card(QFrame):
             info = " · ".join(filter(None, identity(page.people[k])))
             self.combo.addItem(tr("更新资料") + " · " + info, k)
         self.combo.setCurrentIndex(max(0, self.combo.findData(m.target)))
-        content.addWidget(self.combo)
+        review_row(content, tr("联系人"), self.combo)
         self.create = QCheckBox(tr("新增人物"))
         self.create.toggled.connect(self.creation_changed)
         content.addWidget(self.create)
         self.name = QLineEdit(m.mention)
         self.name.setAccessibleName(tr("姓名"))
         self.name.textChanged.connect(page.summary)
-        content.addWidget(self.name)
+        self.name_label = review_row(content, tr("姓名"), self.name)
         self.container = content
         self.body = None
         self.render()
@@ -218,6 +244,7 @@ class Card(QFrame):
             self.page.run(self)
 
     def render(self, ready=True):
+        self.name_label.setVisible(self.m.target == "new")
         self.name.setVisible(self.m.target == "new")
         if self.body:
             self.body.hide()
@@ -225,6 +252,8 @@ class Card(QFrame):
         self.body = QWidget()
         self.container.addWidget(self.body)
         layout = QVBoxLayout(self.body)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
         self.items = []
         new = self.m.target == "new" and ready and not self.m.failed
         self.create.setVisible(new)

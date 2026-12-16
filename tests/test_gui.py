@@ -3189,3 +3189,36 @@ def test_capture_compact_composer_before_review(win, app, monkeypatch):
     assert not page.review.isHidden()
     page.input.insertPlainText("!")
     assert page.review.isHidden() and not page.cards
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_capture_review_fields_line_up(win, app, lang):
+    import threading
+    from forest import i18n
+    from forest.capture import Change
+    from forest.llm.capture import Match
+    from forest.gui.exchanges import type_label
+
+    i18n.set_language(lang)
+    try:
+        win.show_capture()
+        page = win.capture_page
+        win.resize(1100, 850)
+        win.show()
+        page.stop = threading.Event()
+        changes = [Change("exchange", "book", "book", False, TODAY, kind="收礼"),
+                   Change("exchange", "tea", "tea", False, TODAY, kind="送礼")]
+        page.finished(page.stop, None, ([Match("Alex", [], "new", changes)], ""))
+        app.processEvents()
+        card, = page.cards
+        assert card.items[0].kind_label.text() == type_label("收礼")
+        values = [card.combo, card.name]
+        for item in card.items:
+            values.extend([item.kind_label, *item.editors.values()])
+        labels = [w for w in card.findChildren(QtWidgets.QLabel, "FieldLabel") if w.isVisible()]
+        assert len(labels) >= 14
+        for column in (labels, values):
+            assert len({w.mapTo(card, w.rect().topLeft()).x() for w in column}) == 1
+            assert len({w.width() for w in column}) == 1
+    finally:
+        i18n.set_language("zh")

@@ -504,7 +504,7 @@ QPlainTextEdit#CaptureInput, QPlainTextEdit#CaptureRefs {{
 QPlainTextEdit#CaptureInput:focus {{ border-color: {_mix(t.hairline, t.secondary, 0.32)}; }}
 QPlainTextEdit#CaptureRefs {{ font-size: 12px; padding: 9px; border-radius: 10px; }}
 QPushButton#CaptureName {{ background: transparent; color: {t.text}; text-align: left;
-                          font-size: 16px; font-weight: 600; border: none; padding: 5px 8px; }}
+                          font-size: 16px; font-weight: 600; border: none; padding: 5px 0; }}
 QPushButton#CaptureName:hover {{ background: {t.field}; }}
 QPlainTextEdit#DiffView {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px;
                            color: {t.text}; font-family: monospace; }}
