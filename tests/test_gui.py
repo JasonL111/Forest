@@ -3198,11 +3198,13 @@ def test_capture_review_fields_line_up(win, app, lang):
     from forest.capture import Change
     from forest.llm.capture import Match
     from forest.gui.exchanges import type_label
+    from forest.gui import theme
 
     i18n.set_language(lang)
     try:
         win.show_capture()
         page = win.capture_page
+        page.setStyleSheet(theme.stylesheet(theme.tokens(dark=lang == "zh")))
         win.resize(1100, 850)
         win.show()
         page.stop = threading.Event()
@@ -3217,6 +3219,13 @@ def test_capture_review_fields_line_up(win, app, lang):
             values.extend([item.kind_label, *item.editors.values()])
         labels = [w for w in card.findChildren(QtWidgets.QLabel, "FieldLabel") if w.isVisible()]
         assert len(labels) >= 14
+        person = card.findChild(QtWidgets.QPushButton, "CaptureName")
+        section = card.items[0].check
+        value = card.items[0].editors["value"]
+        assert person.font().pixelSize() > section.font().pixelSize() > value.font().pixelSize()
+        assert section.font().weight() > labels[0].font().weight()
+        assert section.mapTo(card, section.rect().topLeft()).x() < labels[0].mapTo(
+            card, labels[0].rect().topLeft()).x()
         for column in (labels, values):
             assert len({w.mapTo(card, w.rect().topLeft()).x() for w in column}) == 1
             assert len({w.width() for w in column}) == 1

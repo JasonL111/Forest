@@ -489,7 +489,7 @@ QLabel#CaptureHeading {{ color: {t.text}; font-size: 23px; font-weight: 600; min
 #CapturePage QPushButton[flat="true"] {{ padding: 5px 7px; font-size: 13px; color: {t.secondary}; }}
 #CapturePage QPushButton[flat="true"]:hover, #CapturePage QPushButton[flat="true"]:focus,
 #CapturePage QPushButton[flat="true"]:checked {{ background: {t.field}; color: {t.text}; }}
-#CapturePage #Card QLineEdit {{ background: {t.field}; }}
+#CapturePage #Card QLineEdit {{ background: {t.field}; font-size: 14px; }}
 #CapturePage #Card QLineEdit:focus {{ border-color: {t.secondary}; }}
 #CapturePage QPushButton[primary="true"] {{ border-radius: 17px; padding: 7px 21px; border: 1px solid transparent;
     background: {t.text}; color: {t.window}; }}
@@ -503,8 +503,13 @@ QPlainTextEdit#CaptureInput, QPlainTextEdit#CaptureRefs {{
     selection-background-color: {t.border}; selection-color: {t.text}; }}
 QPlainTextEdit#CaptureInput:focus {{ border-color: {_mix(t.hairline, t.secondary, 0.32)}; }}
 QPlainTextEdit#CaptureRefs {{ font-size: 12px; padding: 9px; border-radius: 10px; }}
+#CapturePage #Card QCheckBox#CaptureSection {{ font-size: 17px; font-weight: 600; color: {t.text};
+                                               spacing: 9px; min-height: 26px; }}
+#CapturePage #Card QLabel#FieldLabel {{ font-size: 13px; color: {t.secondary}; }}
+#CapturePage #Card QLabel#CaptureWarning {{ font-weight: 600; color: {t.warn_text}; }}
+#CapturePage #Card QLabel#CaptureValue {{ font-size: 14px; color: {t.text}; }}
 QPushButton#CaptureName {{ background: transparent; color: {t.text}; text-align: left;
-                          font-size: 16px; font-weight: 600; border: none; padding: 5px 0; }}
+                          font-size: 20px; font-weight: 600; border: none; padding: 5px 0; }}
 QPushButton#CaptureName:hover {{ background: {t.field}; }}
 QPlainTextEdit#DiffView {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px;
                            color: {t.text}; font-family: monospace; }}

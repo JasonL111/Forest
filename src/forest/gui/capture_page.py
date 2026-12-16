@@ -84,6 +84,15 @@ def title(c):
     )
 
 
+def detail_rows(layout):
+    """Indent values below the heading text, clear of its checkbox."""
+    details = QVBoxLayout()
+    details.setContentsMargins(25, 0, 0, 0)
+    details.setSpacing(9)
+    layout.addLayout(details)
+    return details
+
+
 def review_row(layout, name, widget):
     """Keep the same label gutter across sections, people and translations."""
     row = line(layout)
@@ -96,6 +105,8 @@ def review_row(layout, name, widget):
     key.setFixedWidth(widest + 4)
     key.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     if isinstance(widget, QLabel):
+        if not widget.objectName():
+            widget.setObjectName("CaptureValue")
         # QLineEdit adds a two-pixel text margin inside its styled border.
         widget.setContentsMargins(VALUE_INSET + 2, 0, VALUE_INSET, 0)
     else:
@@ -111,28 +122,32 @@ class Item:
         self.editors = {}
         old = c.old(p)
         self.safe = not (old or c.uncertain or c.op == "remove")
-        self.check = QCheckBox(title(c))
+        self.check = QCheckBox(title(c).replace("&", "&&"))
+        self.check.setObjectName("CaptureSection")
         self.check.setChecked(self.safe)
         divider = QFrame()
         divider.setObjectName("Hairline")
         divider.setFixedHeight(1)
+        layout.addSpacing(6)
         layout.addWidget(divider)
         heading = line(layout)
+        heading.setContentsMargins(0, 5, 0, 4)
         heading.addWidget(self.check)
         if not self.safe:
-            heading.addWidget(label(tr("存在冲突") if old else tr("待确认")))
+            heading.addWidget(caption(tr("存在冲突") if old else tr("待确认"), "CaptureWarning"))
+        details = detail_rows(layout)
         if c.kind:
             self.kind_label = label(type_label(c.kind))
-            review_row(layout, tr("类型"), self.kind_label)
+            review_row(details, tr("类型"), self.kind_label)
         if old:
-            review_row(layout, tr("原有内容"), label(old))
+            review_row(details, tr("原有内容"), label(old))
         if c.op not in ("remove", "complete"):
             editor = QLineEdit(c.value)
             editor.setAccessibleName(tr("建议内容"))
-            review_row(layout, tr("建议内容") if old else tr("内容"), editor)
+            review_row(details, tr("建议内容") if old else tr("内容"), editor)
             self.editors["value"] = editor
         elif not old:
-            review_row(layout, tr("内容"), label(c.value))
+            review_row(details, tr("内容"), label(c.value))
         if c.repeat:
             repeat = dict(
                 once=tr("一次"),
@@ -140,7 +155,7 @@ class Item:
                 monthly=tr("每月"),
                 yearly=tr("每年"),
             )[c.repeat]
-            review_row(layout, tr("重复频率"), label(repeat))
+            review_row(details, tr("重复频率"), label(repeat))
         for key, name in (
             ("day", tr("日期")),
             ("occasion", tr("场合")),
@@ -157,11 +172,11 @@ class Item:
             ):
                 editor = QLineEdit(str(value or ""))
                 editor.setAccessibleName(name)
-                review_row(layout, name, editor)
+                review_row(details, name, editor)
                 self.editors[key] = editor
                 if key == "day" and c.defaulted:
-                    review_row(layout, "", caption(tr("未指定日期，默认今天")))
-        review_row(layout, tr("来源"), caption(c.source))
+                    review_row(details, "", caption(tr("未指定日期，默认今天")))
+        review_row(details, tr("来源"), caption(c.source))
         self.check.toggled.connect(update)
         for editor in self.editors.values():
             editor.textChanged.connect(update)
@@ -213,14 +228,15 @@ class Card(QFrame):
             info = " · ".join(filter(None, identity(page.people[k])))
             self.combo.addItem(tr("更新资料") + " · " + info, k)
         self.combo.setCurrentIndex(max(0, self.combo.findData(m.target)))
-        review_row(content, tr("联系人"), self.combo)
+        review_row(detail_rows(content), tr("联系人"), self.combo)
         self.create = QCheckBox(tr("新增人物"))
+        self.create.setObjectName("CaptureSection")
         self.create.toggled.connect(self.creation_changed)
         content.addWidget(self.create)
         self.name = QLineEdit(m.mention)
         self.name.setAccessibleName(tr("姓名"))
         self.name.textChanged.connect(page.summary)
-        self.name_label = review_row(content, tr("姓名"), self.name)
+        self.name_label = review_row(detail_rows(content), tr("姓名"), self.name)
         self.container = content
         self.body = None
         self.render()
