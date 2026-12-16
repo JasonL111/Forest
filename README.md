@@ -145,6 +145,8 @@ python3 -B -m pytest
 2. 提交前运行测试，新功能请附带测试。
 3. 向 `main` 提交 Pull Request，CI 通过后合并。请不要强制推送已经公开的分支。
 
+界面设计直接采用 [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/)，请参阅[界面设计与验收](docs/DEVELOPMENT.md#界面设计与验收)。
+
 界面文字和文档使用中文，代码、注释和提交信息使用英文。请不要在 Issue、测试或截图中使用真实的人物笔记。
 
 ## 许可证
