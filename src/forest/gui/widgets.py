@@ -6,10 +6,10 @@ from __future__ import annotations
 import datetime as dt
 import re
 
-from PySide6.QtCore import QDate, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QDate, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
-    QAbstractButton, QComboBox,
+    QCheckBox, QComboBox,
     QCalendarWidget, QDialog, QHBoxLayout, QLabel, QLineEdit, QToolButton, QVBoxLayout,
     QWidget, QDialogButtonBox, QSizePolicy, QLayout,
 )
@@ -32,6 +32,47 @@ def valid_date_text(text: str) -> bool:
     return True
 
 
+class ChipLayout(QHBoxLayout):
+    """Wrap chips, keeping space for the trailing text field."""
+
+    def minimumSize(self):
+        margins = self.contentsMargins()
+        size = QSize(0, 0)
+        for i in range(self.count()):
+            size = size.expandedTo(self.itemAt(i).minimumSize())
+        return size + QSize(margins.left() + margins.right(), 0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._arrange(QRect(0, 0, width, 0), False)
+
+    def setGeometry(self, rect):
+        QLayout.setGeometry(self, rect)
+        self._arrange(rect, True)
+
+    def _arrange(self, rect, apply):
+        area = rect.marginsRemoved(self.contentsMargins())
+        x, y, height = 0, 0, 0
+        for i in range(self.count()):
+            item = self.itemAt(i)
+            hint = item.sizeHint()
+            last = i == self.count() - 1
+            width = min(hint.width(), area.width())
+            if x and x + width > area.width():
+                x = 0
+                y += height + self.spacing()
+                height = 0
+            if last:
+                width = max(0, area.width() - x)
+            if apply:
+                item.setGeometry(QRect(area.x() + x, area.y() + y, width, hint.height()))
+            x += width + self.spacing()
+            height = max(height, hint.height())
+        return y + height
+
+
 class TagEdit(QWidget):
     """Removable chips plus an input box.  Enter or a comma adds a tag."""
 
@@ -44,7 +85,7 @@ class TagEdit(QWidget):
         # text of the fields above and below (see theme.VALUE_INSET).  With no
         # chips the input box needs no inset: its text already sits there.
         self._chip_inset = chip_inset
-        self._layout = QHBoxLayout(self)
+        self._layout = ChipLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(6)
         self._layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
@@ -257,17 +298,20 @@ class DaysEdit(QWidget):
             self.suffix.setText("" if self.line.isReadOnly() else tr("填天数就开启提醒，比如 30"))
 
 
-class Switch(QAbstractButton):
+class Switch(QCheckBox):
     """An on/off switch: a rounded track with a sliding knob."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(38, 22)
+        self.setFixedSize(self.sizeHint())
 
     def sizeHint(self):
-        return QSize(38, 22)
+        return QSize(46, 30)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
 
     def paintEvent(self, _event) -> None:
         from . import theme
@@ -276,12 +320,17 @@ class Switch(QAbstractButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
         on = self.isChecked()
-        track = QColor(t.accent if on else (t.border if not t.dark else t.hairline))
+        if self.hasFocus():
+            p.setPen(QPen(QColor(t.accent), 2))
+            p.drawRoundedRect(QRectF(1, 1, 44, 28), 14, 14)
+            p.setPen(Qt.PenStyle.NoPen)
+        p.translate(4, 4)
+        track = QColor(t.accent if on else t.tertiary)
         if not self.isEnabled():
             track.setAlphaF(0.45)
         p.setBrush(track)
         p.drawRoundedRect(QRectF(0, 0, 38, 22), 11, 11)
-        p.setBrush(QColor("#ffffff"))
+        p.setBrush(QColor(t.accent_text if on else "#ffffff"))
         x = 18 if on else 2
         p.drawEllipse(QRectF(x, 2, 18, 18))
         p.end()

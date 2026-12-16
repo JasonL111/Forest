@@ -55,7 +55,7 @@ class Tokens:
     @property
     def selection(self) -> str:
         """Shared highlight for the active page and the selected contact."""
-        return _mix(self.sidebar, self.text, 0.12 if self.dark else 0.09)
+        return _mix(self.sidebar, self.accent, 0.24 if self.dark else 0.15)
 
 
 def _mix(a: str, b: str, t: float) -> str:
@@ -67,12 +67,25 @@ def _mix(a: str, b: str, t: float) -> str:
 
 
 def tokens(dark: bool, accent: str = DEFAULT_ACCENT) -> Tokens:
+    # Keep accent labels readable on cards and primary buttons in both schemes.
+    def luminance(hex_color):
+        def linear(v):
+            return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+        r, g, b, _ = QColor(hex_color).getRgbF()
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+
+    target = "#ffffff" if dark else "#000000"
+    for step in range(21):
+        candidate = _mix(accent, target, step / 20)
+        if (luminance(candidate) >= 0.48 if dark else luminance(candidate) <= 0.105):
+            accent = candidate
+            break
     if dark:
         return Tokens(
             dark=True, window="#1c1c1d", sidebar="#232324", card="#282829",
             field="#323233", hairline="#363637", border="#46464a",
             text="#f2f2f4", secondary="#b4b4b8", tertiary="#929296",
-            accent=accent, accent_text="#ffffff", accent_soft=_mix("#282829", accent, 0.28),
+            accent=accent, accent_text="#101114", accent_soft=_mix("#282829", accent, 0.28),
             danger="#ff9189", warn_bg="#3a3020", warn_text="#f3cf8a", chip="#3a3a3e",
         )
     return Tokens(
@@ -231,7 +244,7 @@ class Theme:
 
     def apply(self) -> None:
         self.app.setPalette(palette(self.t))
-        self.app.setStyleSheet(stylesheet(self.t, self.chinese))
+        self.app.setStyleSheet(stylesheet(self.t, self.chinese, max(1.0, self.system_font.pointSizeF() / 10.5)))
         for w in self.app.topLevelWidgets():
             w.update()
 
@@ -287,7 +300,7 @@ def palette(t: Tokens) -> QPalette:
     return p
 
 
-def stylesheet(t: Tokens, chinese: str = DEFAULT_CHINESE_FONT) -> str:
+def stylesheet(t: Tokens, chinese: str = DEFAULT_CHINESE_FONT, scale: float = 1.0) -> str:
     css = f"""
 QMainWindow, QDialog {{ background: {t.window}; }}
 QToolTip {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
@@ -331,7 +344,7 @@ QPushButton#NavRow:hover {{ background: {_mix(t.sidebar, t.text, 0.06)}; }}
 QPushButton#NavRow:checked {{ background: {t.selection}; }}
 QPushButton#NavRow:focus, QPushButton#AddButton:focus, #TagFilter:focus {{ border: 1px solid {t.secondary}; }}
 #NavText {{ color: {t.text}; font-weight: 400; background: transparent; }}
-#NavText[on="true"] {{ font-weight: 600; }}
+#NavText[on="true"] {{ color: {t.accent}; font-weight: 600; }}
 #NavBadge {{ color: {t.secondary}; font-weight: 600; background: transparent; }}
 #NavBadge[on="true"] {{ color: {t.text}; }}
 #SectionLabel {{ color: {t.secondary}; font-size: 12px; font-weight: 600; letter-spacing: 0.5px; }}
@@ -415,9 +428,9 @@ QPushButton {{ background: {t.card}; color: {t.text}; border: 1px solid {t.borde
 QPushButton:hover {{ background: {t.field}; }}
 QPushButton:pressed {{ background: {t.hairline}; }}
 QPushButton:disabled {{ color: {t.tertiary}; border-color: {t.hairline}; }}
-QPushButton[primary="true"] {{ background: {t.text}; color: {t.window}; border: 1px solid transparent;
+QPushButton[primary="true"] {{ background: {t.accent}; color: {t.accent_text}; border: 1px solid transparent;
                                font-weight: 600; }}
-QPushButton[primary="true"]:hover {{ background: {_mix(t.text, t.window, 0.13)}; }}
+QPushButton[primary="true"]:hover {{ background: {_mix(t.accent, t.text, 0.10)}; }}
 QPushButton[primary="true"]:disabled {{ background: {t.field}; border-color: {t.hairline};
                                         color: {t.tertiary}; }}
 QPushButton[pill="true"] {{ border-radius: 15px; padding: 6px 16px; }}
@@ -426,11 +439,16 @@ QPushButton[flat="true"] {{ background: transparent; border: 1px solid transpare
 QPushButton[flat="true"]:hover {{ background: {t.field}; }}
 QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
 
+QPushButton[primary="true"]:pressed, #CapturePage QPushButton[primary="true"]:pressed {{
+    background: {_mix(t.accent, t.text, 0.24)}; }}
+QPushButton#PersonAvatar {{ background: transparent; padding: 0; border: 2px solid transparent; border-radius: 38px; }}
+QPushButton#PersonAvatar:hover {{ border-color: {t.secondary}; }}
+QPushButton#PersonAvatar:focus {{ border-color: {t.accent}; }}
 /* segmented control */
 #Segmented {{ background: {t.field if not t.dark else "#1f1f21"}; border-radius: 9px; }}
 #Segmented QPushButton {{ background: transparent; border: none; border-radius: 7px;
-                          padding: 5px 14px; color: {t.secondary}; font-weight: 600; }}
-#Segmented QPushButton:checked {{ background: {t.card if not t.dark else t.chip}; color: {t.text};
+                          padding: 5px 10px; color: {t.secondary}; font-weight: 400; }}
+#Segmented QPushButton:checked {{ font-weight: 600; background: {t.card if not t.dark else t.chip}; color: {t.text};
                                   border: 1px solid {t.hairline}; }}
 
 /* body */
@@ -449,10 +467,10 @@ QToolButton#RowMenu {{ background: transparent; border: none; border-radius: 6px
                        padding: 0 6px; font-size: 16px; }}
 QToolButton#RowMenu:hover {{ background: {t.field}; color: {t.text}; }}
 QToolButton#RowMenu::menu-indicator {{ image: none; width: 0; }}
-QPushButton#RowAction {{ background: {t.chip}; color: {t.text}; border: 1px solid transparent;
+QPushButton#RowAction {{ background: {t.accent_soft}; color: {t.accent}; border: 1px solid transparent;
                          border-radius: 12px; padding: 3px 12px; min-height: 18px; font-size: 13px;
                          font-weight: 600; }}
-QPushButton#RowAction:hover {{ background: {_mix(t.chip, t.text, 0.09)}; }}
+QPushButton#RowAction:hover {{ background: {_mix(t.accent_soft, t.accent, 0.08)}; }}
 QPushButton:focus, QToolButton:focus, QPushButton[primary="true"]:focus, QPushButton[flat="true"]:focus, QPushButton#RowAction:focus,
 #Segmented QPushButton:focus, QToolButton#RowMenu:focus, #Card QComboBox:focus,
 #BodyEdit:focus, #DialogCard QLineEdit:focus {{ border: 1px solid {t.secondary}; }}
@@ -499,8 +517,8 @@ QLabel#CaptureHeading {{ color: {t.text}; font-size: 23px; font-weight: 600; min
 #CapturePage #Card QLineEdit {{ background: {t.field}; font-size: 14px; }}
 #CapturePage #Card QLineEdit:focus {{ border-color: {t.secondary}; }}
 #CapturePage QPushButton[primary="true"] {{ border-radius: 17px; padding: 7px 21px; border: 1px solid transparent;
-    background: {t.text}; color: {t.window}; }}
-#CapturePage QPushButton[primary="true"]:hover {{ background: {_mix(t.text, t.window, 0.13)}; }}
+    background: {t.accent}; color: {t.accent_text}; }}
+#CapturePage QPushButton[primary="true"]:hover {{ background: {_mix(t.accent, t.text, 0.10)}; }}
 #CapturePage QPushButton[primary="true"]:focus {{ border-color: {t.secondary}; }}
 #CapturePage QPushButton[primary="true"]:disabled {{ background: {t.field}; color: {t.secondary}; }}
 QLabel#CaptureStatus {{ color: {t.secondary}; font-size: 13px; }}
@@ -508,7 +526,7 @@ QPlainTextEdit#CaptureInput, QPlainTextEdit#CaptureRefs {{
     background: {_mix(t.window, t.card, 0.7) if t.dark else t.card}; color: {t.text};
     border: 1px solid {t.hairline}; border-radius: 18px; padding: 20px; font-size: 16px;
     selection-background-color: {t.border}; selection-color: {t.text}; }}
-QPlainTextEdit#CaptureInput:focus {{ border-color: {_mix(t.hairline, t.secondary, 0.32)}; }}
+QPlainTextEdit#CaptureInput:focus {{ border-color: {t.accent}; }}
 QPlainTextEdit#CaptureRefs {{ font-size: 12px; padding: 9px; border-radius: 10px; }}
 #CapturePage #Card QCheckBox#CaptureSection {{ font-size: 17px; font-weight: 600; color: {t.text};
                                                spacing: 9px; min-height: 26px; }}
@@ -542,10 +560,10 @@ QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text}; border: 1p
                               border-radius: 8px; padding: 4px; outline: 0;
                               selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
 """
-    if chinese == "wenkai":
+    if chinese == "wenkai" or scale != 1.0:
         # Explicit pixel sizes override QApplication's font. Adjust those
         # text sizes too, without resizing padding, borders or icons.
-        return re.sub(r"(font-size: )(\d+)px", lambda m: f"{m[1]}{int(m[2]) + 1}px", css)
+        return re.sub(r"(font-size: )(\d+)px", lambda m: f"{m[1]}{round(int(m[2]) * scale) + (chinese == 'wenkai')}px", css)
     return css
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QPointF, QRectF, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QCursor, QKeySequence, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
@@ -908,7 +908,8 @@ class MainWindow(StorageActions, QMainWindow):
         menu.addAction(tr("选择图片…"), self.action_choose_avatar)
         if self.avatars.has(self.current.stem):
             menu.addAction(tr("移除头像…"), self.action_remove_avatar)
-        menu.exec(QCursor.pos())
+        avatar = self.editor.avatar
+        menu.exec(avatar.mapToGlobal(avatar.rect().bottomLeft()))
 
     def _avatar_changed(self, stem: str) -> None:
         self.avatars.forget(stem)

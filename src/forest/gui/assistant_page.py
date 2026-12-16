@@ -29,11 +29,11 @@ from ..search import retrieve as rt
 from ..vault.person import Person
 from .answer_view import KLIPPER_HINT, AnswerView
 from .assistant import AssistantController
-from .editor import _Card, _centered, _hairline, _label, _Segmented
+from .editor import COLUMN_WIDTH, _Card, _centered, _hairline, _label, _Segmented, label_width
 from .llm_control import ModelController, Status
 from .mailer import Mailer
 from .model_page import _button, _clear_layout, _indent, _left, _section
-from .widgets import ChevronCombo, Switch
+from .widgets import ChevronCombo, ChipLayout, Switch
 
 # Room for the note wrappers and the chat template around the notes.
 WRAP_OVERHEAD = 300
@@ -58,7 +58,7 @@ class PeopleEdit(QWidget):
         self._people: dict[str, Person] = {}
         self._choices: dict[str, str] = {}
         self._stems: list[str] = []
-        self._layout = QHBoxLayout(self)
+        self._layout = ChipLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(6)
         self._layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
@@ -159,6 +159,7 @@ class _NoteRow(QWidget):
         self.size = _label(tr("约 {tokens} token", tokens=c.tokens) if not skipped else tr("放不下"), "ReminderDetail")
         h.addWidget(self.size, 0, Qt.AlignmentFlag.AlignVCenter)
         self.switch = Switch()
+        self.switch.setAccessibleName(f"{self.title.text()} · {self.stem}.md")
         self.switch.setChecked(on and not skipped)
         self.switch.setEnabled(not skipped)
         self.switch.setToolTip(tr("关掉就不发给模型"))
@@ -241,19 +242,19 @@ class AssistantPage(QWidget):
         self.language.setObjectName("LanguageEdit")
         self.language.setPlaceholderText(prompts.DEFAULT_LANGUAGE)
         self.language.setMaxLength(prompts.MAX_LANGUAGE_LEN)
-        self.language.setFixedWidth(150)
+        self.language.setMaximumWidth(180)
         self.language.setToolTip(tr("想用什么语言写都可以，比如 English、中文、日本語、Deutsch"))
         self.language.setText(prompts.clean_language(models.settings.draft_language)
                               or prompts.DEFAULT_LANGUAGE)
         self.language.textChanged.connect(self._language_edited)
         self.language.editingFinished.connect(self._save_language)
         self.channel = _Segmented([tr(prompts.CHANNEL_LABELS[k]) for k in prompts.CHANNELS])
-        self.channel.setFixedWidth(240)
+        self.channel.setMinimumWidth(160)
         self.question = QPlainTextEdit()
         self.question.installEventFilter(self)
         self.question.setObjectName("QuestionEdit")
         self.question.setTabChangesFocus(True)
-        self.question.setFixedHeight(86)
+        self.question.setFixedHeight(max(86, self.question.fontMetrics().lineSpacing() * 3 + 24))
         self.question.textChanged.connect(self._schedule)
         self.send_hint = _label(tr("Ctrl+Enter 发送"), "Hint")
         self.btn_stop = _button(tr("停止"))
@@ -288,7 +289,14 @@ class AssistantPage(QWidget):
         tv = QVBoxLayout(tw)
         tv.setContentsMargins(0, 2, 0, 2)
         tv.setSpacing(8)
-        tv.addWidget(_left(self.task))
+        self.task_row = _left(self.task)
+        self.compact_task = ChevronCombo()
+        self.compact_task.setAccessibleName(tr("任务"))
+        self.compact_task.addItems([b.text() for b in self.task.buttons])
+        self.compact_task.activated.connect(lambda i: self.task.buttons[i].click())
+        self.compact_task.hide()
+        tv.addWidget(self.task_row)
+        tv.addWidget(self.compact_task)
         tv.addWidget(self.lang_row)
         self.ask_card = _Card()
         self.ask_card.add_row(tr("任务"), tw)
@@ -377,7 +385,7 @@ class AssistantPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.setWidget(holder)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -487,7 +495,19 @@ class AssistantPage(QWidget):
                 return True
         return super().eventFilter(watched, event)
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # Allow for the centered column, card insets, field label and scrollbar.
+        compact = min(self.width() - 56, COLUMN_WIDTH) < self.task.sizeHint().width() + label_width() + 76
+        if compact != self.task_row.isHidden():
+            focused = self.compact_task.hasFocus() or any(b.hasFocus() for b in self.task.buttons)
+            self.task_row.setVisible(not compact)
+            self.compact_task.setVisible(compact)
+            if focused:
+                (self.compact_task if compact else self.task.group.checkedButton()).setFocus()
+
     def _task_changed(self) -> None:
+        self.compact_task.setCurrentIndex(self.task.group.checkedId())
         task = self.current_task()
         if task != self._active_task:
             self._forget_turn()
