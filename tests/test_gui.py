@@ -3111,3 +3111,150 @@ def test_capture_cancel_failure_and_close(win, monkeypatch):
     pending = page.stop = threading.Event()
     assert win.close()
     assert pending.is_set() and not page.input.toPlainText()
+
+
+def test_capture_mixed_names_retry_and_selection(win, app, monkeypatch):
+    """A malformed first response must not starve the next contact."""
+    import json
+    from forest.gui.llm_control import Status
+    from forest.llm import client
+
+    for name in ("Momo", "George"):
+        win.library.create_person(name.lower(), name)
+    win.rescan()
+    win.show_capture()
+    page = win.capture_page
+    note = "今天Momo把George给打倒在地了，我寄给俩人各自送了两块汉白玉"
+    page.input.setPlainText(note)
+    assert page.toggle.isHidden()
+    calls = []
+
+    def fake(sock, key, messages, *args, **kwargs):
+        data = json.loads(messages[1]["content"])
+        if "catalog" in data:
+            yield json.dumps({"people": [{"mention": "Momo", "ids": []}]})
+            return
+        who = data["target"]
+        calls.append(who)
+        if who == "Momo" and calls.count(who) <= 2:
+            yield '{"changes":[{"op":"invalid"}]}'
+            return
+        yield json.dumps({"changes": [dict(op="exchange", source=note,
+                          value="两块汉白玉", kind="送礼", uncertain=False, date="今天")]})
+
+    monkeypatch.setattr(client, "prompt_tokens", lambda *a, **kw: 100)
+    monkeypatch.setattr(client, "stream_chat", fake)
+    monkeypatch.setattr(win.models, "running_ctx", 4096)
+    monkeypatch.setattr(win.models, "status", Status("ready", "OK"))
+    page.analyze.click()
+    assert wait_for(app, lambda: len(page.cards) == 2), page.status.text()
+    assert calls == ["Momo", "Momo", "George"]
+    assert all(n in page.refs.toPlainText() for n in ("Momo", "George"))
+    assert not page.save.isEnabled() and page.input.toPlainText() == note
+    first, second = page.cards
+    assert first.m.failed and second.items[0].check.isChecked()
+    page.run(first)
+    assert wait_for(app, page.save.isEnabled)
+    assert calls[-1] == "Momo" and page.refs.toPlainText().count("Momo") == 1
+    assert page.toggle.text() == "取消全选"
+    page.toggle.click()
+    assert not page.save.isEnabled() and page.toggle.text() == "全选"
+    first.items[0].check.setChecked(True)
+    assert page.toggle.text() == "全选"
+    page.toggle.click()
+    assert page.toggle.text() == "取消全选"
+    page.save.click()
+    assert not page.cards
+    for name in ("momo", "george"):
+        assert win.people[name].body.count("两块汉白玉") == 1
+
+
+def test_capture_compact_composer_before_review(win, app, monkeypatch):
+    import threading
+    from forest.llm.capture import Match
+
+    win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex")
+    assert page.review.isHidden()
+    assert page.input.maximumHeight() <= 300
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, ([], ""))
+    assert page.review.isHidden() and page.status.text()
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, ([Match("Alex", [], "new")], ""))
+    assert not page.review.isHidden()
+    page.input.insertPlainText("!")
+    assert page.review.isHidden() and not page.cards
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_capture_review_fields_line_up(win, app, lang):
+    import threading
+    from forest import i18n
+    from forest.capture import Change
+    from forest.llm.capture import Match
+    from forest.gui.exchanges import type_label
+    from forest.gui import theme
+
+    i18n.set_language(lang)
+    try:
+        win.show_capture()
+        page = win.capture_page
+        page.setStyleSheet(theme.stylesheet(theme.tokens(dark=lang == "zh")))
+        win.resize(1100, 850)
+        win.show()
+        page.stop = threading.Event()
+        changes = [Change("exchange", "book", "book", False, TODAY, kind="收礼"),
+                   Change("exchange", "tea", "tea", False, TODAY, kind="送礼")]
+        page.finished(page.stop, None, ([Match("Alex", [], "new", changes)], ""))
+        app.processEvents()
+        card, = page.cards
+        assert card.items[0].kind_label.text() == type_label("收礼")
+        values = [card.combo, card.name]
+        for item in card.items:
+            values.extend([item.kind_label, *item.editors.values()])
+        labels = [w for w in card.findChildren(QtWidgets.QLabel, "FieldLabel") if w.isVisible()]
+        assert len(labels) >= 14
+        person = card.findChild(QtWidgets.QPushButton, "CaptureName")
+        section = card.items[0].check
+        value = card.items[0].editors["value"]
+        assert person.font().pixelSize() > section.font().pixelSize() > value.font().pixelSize()
+        assert section.font().weight() > labels[0].font().weight()
+        assert section.mapTo(card, section.rect().topLeft()).x() < labels[0].mapTo(
+            card, labels[0].rect().topLeft()).x()
+        for column in (labels, values):
+            assert len({w.mapTo(card, w.rect().topLeft()).x() for w in column}) == 1
+            assert len({w.width() for w in column}) == 1
+    finally:
+        i18n.set_language("zh")
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_desktop_hierarchy_and_navigation(win, app, lib, dark):
+    from forest.gui import theme
+
+    before = snapshot(lib)
+    win.setStyleSheet(theme.stylesheet(theme.tokens(dark)))
+    win.resize(1040, 760)
+    win.show()
+    for nav in (win.nav_reminders, win.nav_capture, win.nav_assistant):
+        assert nav.accessibleName() == nav.text_label.text() != ""
+        nav.click()
+        app.processEvents()
+        assert nav.isChecked()
+    for open_page, page in ((win.show_reminders, win.reminders_page),
+                            (lambda: win.select("chen-yu"), win.editor),
+                            (win.show_assistant, win.assistant_page),
+                            (win.show_model, win.model_page)):
+        assert open_page()
+        app.processEvents()
+        sections = [w for w in page.findChildren(QtWidgets.QLabel, "CardTitle") if w.isVisible()]
+        assert sections
+        for heading in sections:
+            assert page.title.font().pixelSize() > heading.font().pixelSize() > 14
+            assert heading.contentsRect().height() >= heading.fontMetrics().height()
+    assert snapshot(lib) == before

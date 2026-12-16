@@ -166,7 +166,7 @@ class _Card(QFrame):
             sep.addWidget(_hairline())
             self.lay.addLayout(sep)
         row = QHBoxLayout()
-        row.setContentsMargins(18, 5, 14, 5)
+        row.setContentsMargins(18, 7, 18, 7)
         row.setSpacing(12)
         if label is not None:
             lab = _label(label, "FieldLabel")
@@ -311,7 +311,7 @@ class PersonEditor(QWidget):
 
         header = QWidget()
         hv = QVBoxLayout(header)
-        hv.setContentsMargins(0, 26, 0, 10)
+        hv.setContentsMargins(4, 32, 4, 12)
         hv.setSpacing(14)
         hv.addLayout(top)
         hv.addWidget(self.banner)
@@ -321,7 +321,7 @@ class PersonEditor(QWidget):
         self.column = QWidget()
         self.column_lay = QVBoxLayout(self.column)
         self.column_lay.setContentsMargins(0, 8, 0, 28)
-        self.column_lay.setSpacing(6)
+        self.column_lay.setSpacing(10)
         # 待跟进事项: tick, add, edit, postpone, cancel and delete follow-ups,
         # both ways.  They are stored as task lines in the notes, so every
         # change goes through the notes.
@@ -450,7 +450,7 @@ class PersonEditor(QWidget):
 
     def _add_section(self, title: str, card: QWidget) -> None:
         head = _label(title, "CardTitle")
-        head.setContentsMargins(18, 14, 0, 2)
+        head.setContentsMargins(4, 20, 0, 2)
         self.column_lay.addWidget(head)
         self.column_lay.addWidget(card)
 

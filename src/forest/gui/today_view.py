@@ -300,9 +300,9 @@ class TodayPage(QWidget):
         self.btn_settings.clicked.connect(self.settings_requested)
         head = QWidget()
         hl = QHBoxLayout(head)
-        hl.setContentsMargins(4, 28, 0, 4)
+        hl.setContentsMargins(4, 32, 4, 4)
         tv = QVBoxLayout()
-        tv.setSpacing(2)
+        tv.setSpacing(5)
         tv.addWidget(self.title)
         tv.addWidget(self.subtitle)
         hl.addLayout(tv, 1)
@@ -330,7 +330,7 @@ class TodayPage(QWidget):
         self.column = QWidget()
         self.column_lay = QVBoxLayout(self.column)
         self.column_lay.setContentsMargins(0, 0, 0, 28)
-        self.column_lay.setSpacing(8)
+        self.column_lay.setSpacing(10)
         holder = QWidget()
         hv = QVBoxLayout(holder)
         hv.setContentsMargins(0, 0, 0, 0)
@@ -387,7 +387,7 @@ class TodayPage(QWidget):
     def _title(self, title: str, count: int | None) -> None:
         text = tr(title) if count is None else f"{tr(title)}  {count}"
         head = _label(text, "CardTitle")
-        head.setContentsMargins(18, 14, 0, 2)
+        head.setContentsMargins(4, 20, 0, 2)
         self.column_lay.addWidget(head)
 
     def _section(self, title: str, rows: list[_Row], empty: str, note: str = "") -> None:

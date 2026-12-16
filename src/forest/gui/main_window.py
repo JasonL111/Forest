@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QPointF, QRectF, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QCursor, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QColor, QCursor, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
@@ -85,24 +85,66 @@ def _label(text: str, name: str) -> QLabel:
     return lab
 
 
+class _NavIcon(QWidget):
+    """Draw at the active scale and palette, including after appearance changes."""
+
+    def __init__(self, symbol: str):
+        super().__init__()
+        self.symbol = symbol
+        self.setFixedSize(22, 22)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(theme.current().text), 1.55)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        if self.symbol == "capture":
+            path = QPainterPath(QPointF(12, 4))
+            path.lineTo(6, 4)
+            path.quadTo(3, 4, 3, 7)
+            path.lineTo(3, 16)
+            path.quadTo(3, 19, 6, 19)
+            path.lineTo(15, 19)
+            path.quadTo(18, 19, 18, 16)
+            path.lineTo(18, 10)
+            p.drawPath(path)
+            p.drawPolygon([QPointF(8, 14), QPointF(9, 11), QPointF(17, 3),
+                           QPointF(19, 5), QPointF(11, 13)])
+        elif self.symbol == "chat":
+            path = QPainterPath(QPointF(7, 16))
+            path.cubicTo(0, 13, 1, 4, 11, 4)
+            path.cubicTo(23, 4, 23, 17, 11, 17)
+            path.lineTo(6, 19)
+            path.closeSubpath()
+            p.drawPath(path)
+            for x in (7, 11, 15):
+                p.drawPoint(QPointF(x, 10.5))
+        else:
+            p.drawRoundedRect(QRectF(3, 4, 16, 15), 3, 3)
+            p.drawLine(3, 9, 19, 9)
+            for x in (7, 15):
+                p.drawLine(x, 2, x, 6)
+            p.drawPolyline([QPointF(8, 13), QPointF(10, 15), QPointF(14, 11.5)])
+        p.end()
+
+
 class NavRow(QPushButton):
     """A sidebar entry with a count on the right, like a smart list."""
 
     def __init__(self, text: str, parent=None, icon: str = "check"):
         super().__init__(parent)
-        self.icon = icon
+        self.setAccessibleName(text)
         self.setObjectName("NavRow")
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         h = QHBoxLayout(self)
         h.setContentsMargins(10, 0, 12, 0)
         h.setSpacing(9)
-        self.dot = QLabel()
-        self.dot.setObjectName("NavDot")
-        self.dot.setFixedSize(22, 22)
         self.text_label = _label(text, "NavText")
         self.badge = _label("", "NavBadge")
-        h.addWidget(self.dot)
+        h.addWidget(_NavIcon(icon))
         h.addWidget(self.text_label)
         h.addStretch(1)
         h.addWidget(self.badge)
@@ -118,34 +160,6 @@ class NavRow(QPushButton):
             w.setProperty("on", on)
             w.style().unpolish(w)
             w.style().polish(w)
-        t = theme.current()
-        dpr = 2.0
-        pm = QPixmap(int(22 * dpr), int(22 * dpr))
-        pm.setDevicePixelRatio(dpr)
-        pm.fill(Qt.GlobalColor.transparent)
-        qp = QPainter(pm)
-        qp.setRenderHint(QPainter.RenderHint.Antialiasing)
-        qp.setPen(Qt.PenStyle.NoPen)
-        qp.setBrush(QColor("#ffffff") if on else QColor(t.accent))
-        qp.drawEllipse(1, 1, 20, 20)
-        pen = QPen(QColor(t.accent) if on else QColor("#ffffff"), 2.2)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        qp.setPen(pen)
-        qp.setBrush(Qt.BrushStyle.NoBrush)
-        if self.icon == "capture":
-            qp.drawLine(QPointF(7, 14), QPointF(14, 7))
-            qp.drawLine(QPointF(10, 15), QPointF(15, 15))
-        elif self.icon == "chat":
-            # a speech bubble: the assistant
-            qp.setPen(Qt.PenStyle.NoPen)
-            qp.setBrush(QColor(t.accent) if on else QColor("#ffffff"))
-            qp.drawRoundedRect(QRectF(5.5, 6.0, 11.0, 8.2), 3.0, 3.0)
-            qp.drawPolygon([QPointF(8.0, 13.6), QPointF(7.4, 16.8), QPointF(11.0, 13.6)])
-        else:
-            qp.drawPolyline([QPointF(6.5, 11.5), QPointF(9.8, 14.6), QPointF(15.5, 8.0)])
-        qp.end()
-        self.dot.setPixmap(pm)
 
 
 class MainWindow(StorageActions, QMainWindow):
@@ -201,6 +215,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.btn_add = QPushButton("+")
         self.btn_add.setObjectName("AddButton")
         self.btn_add.setToolTip(tr("新建联系人"))
+        self.btn_add.setAccessibleName(self.btn_add.toolTip())
         self.btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_add.clicked.connect(self.action_new_person)
         self.sidebar_title = _label(tr("联系人"), "SidebarTitle")

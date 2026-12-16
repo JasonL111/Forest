@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 from . import theme
@@ -27,21 +27,22 @@ class PersonDelegate(QStyledItemDelegate):
         t = theme.current()
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(option.rect).adjusted(8, 2, -8, -2)
+        r = QRectF(option.rect).adjusted(1, 2, -1, -2)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        if selected or hover:
+        focused = bool(option.state & QStyle.StateFlag.State_HasFocus)
+        if selected or hover or focused:
             path = QPainterPath()
             path.addRoundedRect(r, 9, 9)
-            bg = QColor(t.accent) if selected else QColor(t.field if not t.dark else t.chip)
-            if hover and not selected:
-                bg.setAlpha(180)
-            p.fillPath(path, bg)
+            if selected or hover:
+                p.fillPath(path, QColor(t.selection if selected else t.chip))
+            if focused:
+                p.strokePath(path, QPen(QColor(t.secondary), 1.5))
 
         name = index.data(Qt.ItemDataRole.DisplayRole) or ""
         stem = index.data(STEM_ROLE) or ""
         detail = index.data(DETAIL_ROLE) or ""
-        a = QRectF(r.left() + 8, r.center().y() - AVATAR / 2, AVATAR, AVATAR)
+        a = QRectF(r.left() + 10, r.center().y() - AVATAR / 2, AVATAR, AVATAR)
         theme.paint_avatar(p, a, name, stem, self.avatar(stem))
 
         x = a.right() + 11
@@ -51,10 +52,8 @@ class PersonDelegate(QStyledItemDelegate):
         name_font.setWeight(QFont.Weight.DemiBold)
         detail_font = QFont(base)
         detail_font.setPointSizeF(max(8.0, base.pointSizeF() - 1.5))
-        fg = QColor(t.accent_text) if selected else QColor(t.text)
-        sub = QColor(t.accent_text) if selected else QColor(t.secondary)
-        if selected:
-            sub.setAlpha(210)
+        fg = QColor(t.text)
+        sub = QColor(t.secondary)
 
         nm = QFontMetrics(name_font)
         dm = QFontMetrics(detail_font)

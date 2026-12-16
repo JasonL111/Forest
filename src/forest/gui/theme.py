@@ -52,6 +52,11 @@ class Tokens:
     warn_text: str
     chip: str
 
+    @property
+    def selection(self) -> str:
+        """Shared highlight for the active page and the selected contact."""
+        return _mix(self.sidebar, self.text, 0.12 if self.dark else 0.09)
+
 
 def _mix(a: str, b: str, t: float) -> str:
     ca, cb = QColor(a), QColor(b)
@@ -64,18 +69,18 @@ def _mix(a: str, b: str, t: float) -> str:
 def tokens(dark: bool, accent: str = DEFAULT_ACCENT) -> Tokens:
     if dark:
         return Tokens(
-            dark=True, window="#1c1c1e", sidebar="#232325", card="#2a2a2d",
-            field="#333337", hairline="#38383b", border="#46464a",
-            text="#f2f2f4", secondary="#a1a1a6", tertiary="#6c6c71",
-            accent=accent, accent_text="#ffffff", accent_soft=_mix("#2a2a2d", accent, 0.28),
-            danger="#ff6b61", warn_bg="#3a3020", warn_text="#f3cf8a", chip="#3a3a3e",
+            dark=True, window="#1c1c1d", sidebar="#232324", card="#282829",
+            field="#323233", hairline="#363637", border="#46464a",
+            text="#f2f2f4", secondary="#b4b4b8", tertiary="#929296",
+            accent=accent, accent_text="#ffffff", accent_soft=_mix("#282829", accent, 0.28),
+            danger="#ff9189", warn_bg="#3a3020", warn_text="#f3cf8a", chip="#3a3a3e",
         )
     return Tokens(
         dark=False, window="#f6f6f8", sidebar="#ececf0", card="#ffffff",
         field="#f2f2f5", hairline="#e7e7ec", border="#d6d6dc",
-        text="#1d1d1f", secondary="#6e6e73", tertiary="#a5a5aa",
+        text="#1d1d1f", secondary="#59595e", tertiary="#75757a",
         accent=accent, accent_text="#ffffff", accent_soft=_mix("#ffffff", accent, 0.14),
-        danger="#d93b30", warn_bg="#fff4dc", warn_text="#7a5310", chip="#eeeef2",
+        danger="#b62d25", warn_bg="#fff4dc", warn_text="#7a5310", chip="#eeeef2",
     )
 
 
@@ -284,7 +289,6 @@ def palette(t: Tokens) -> QPalette:
 
 def stylesheet(t: Tokens, chinese: str = DEFAULT_CHINESE_FONT) -> str:
     css = f"""
-* {{ outline: 0; }}
 QMainWindow, QDialog {{ background: {t.window}; }}
 QToolTip {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
             border-radius: 6px; padding: 4px 8px; }}
@@ -316,28 +320,28 @@ QSplitter::handle:horizontal {{ width: 1px; }}
                                border-radius: 8px; padding: 4px; outline: 0;
                                selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
 #PeopleList {{ background: transparent; border: none; }}
-#SidebarFooter {{ color: {t.tertiary}; font-size: 11px; }}
+#SidebarFooter {{ color: {t.secondary}; font-size: 12px; }}
 #SidebarTitle {{ color: {t.text}; font-size: 15px; font-weight: 700; }}
 QPushButton#AddButton {{ background: transparent; border: none; color: {t.secondary};
                          font-size: 18px; padding: 0 6px; min-height: 0; border-radius: 6px; }}
 QPushButton#AddButton:hover {{ background: {t.field if not t.dark else t.chip}; color: {t.text}; }}
-QPushButton#NavRow {{ background: transparent; border: none; border-radius: 9px; padding: 0;
-                      min-height: 34px; text-align: left; }}
+QPushButton#NavRow {{ background: transparent; border: 1px solid transparent; border-radius: 9px; padding: 0;
+                      min-height: 36px; text-align: left; }}
 QPushButton#NavRow:hover {{ background: {_mix(t.sidebar, t.text, 0.06)}; }}
-QPushButton#NavRow:checked {{ background: {t.accent}; }}
-#NavText {{ color: {t.text}; font-weight: 600; background: transparent; }}
-#NavText[on="true"] {{ color: {t.accent_text}; }}
-#NavDot {{ background: transparent; }}
+QPushButton#NavRow:checked {{ background: {t.selection}; }}
+QPushButton#NavRow:focus, QPushButton#AddButton:focus, #TagFilter:focus {{ border: 1px solid {t.secondary}; }}
+#NavText {{ color: {t.text}; font-weight: 400; background: transparent; }}
+#NavText[on="true"] {{ font-weight: 600; }}
 #NavBadge {{ color: {t.secondary}; font-weight: 600; background: transparent; }}
-#NavBadge[on="true"] {{ color: {t.accent_text}; }}
-#SectionLabel {{ color: {t.tertiary}; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; }}
+#NavBadge[on="true"] {{ color: {t.text}; }}
+#SectionLabel {{ color: {t.secondary}; font-size: 12px; font-weight: 600; letter-spacing: 0.5px; }}
 
 /* content */
 #Content {{ background: {t.window}; }}
 #Card {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 14px; }}
-#CardTitle {{ color: {t.secondary}; font-size: 12px; font-weight: 600; }}
+#CardTitle {{ color: {t.text}; font-size: 17px; font-weight: 600; }}
 #Hairline {{ background: {t.hairline}; border: none; max-height: 1px; min-height: 1px; }}
-#FieldLabel {{ color: {t.secondary}; }}
+#FieldLabel {{ color: {t.secondary}; font-size: 13px; }}
 #FieldHint {{ color: {t.secondary}; }}
 #Display {{ color: {t.text}; font-size: 26px; font-weight: 600; }}
 #Subtitle {{ color: {t.secondary}; font-size: 14px; }}
@@ -355,15 +359,15 @@ QPushButton#NavRow:checked {{ background: {t.accent}; }}
                                     selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
 #Hint {{ color: {t.secondary}; font-size: 12px; }}
 #EmptyTitle {{ color: {t.secondary}; font-size: 20px; font-weight: 600; }}
-#EmptyText {{ color: {t.tertiary}; font-size: 13px; }}
+#EmptyText {{ color: {t.secondary}; font-size: 13px; }}
 #ReminderTitle {{ color: {t.text}; font-size: 14px; }}
 #ReminderDetail {{ color: {t.secondary}; font-size: 12px; }}
 #UninstallPath {{ color: {t.text}; font-size: 12px; }}
 #Pill {{ border-radius: 10px; padding: 2px 9px; font-size: 12px; font-weight: 600;
          background: {t.chip}; color: {t.secondary}; }}
 #Pill[tone="overdue"] {{ background: {_mix(t.card, t.danger, 0.16)}; color: {t.danger}; }}
-#Pill[tone="today"] {{ background: {t.accent}; color: {t.accent_text}; }}
-#Pill[tone="soon"] {{ background: {t.accent_soft}; color: {t.accent if not t.dark else t.text}; }}
+#Pill[tone="today"] {{ background: {t.text}; color: {t.window}; }}
+#Pill[tone="soon"] {{ background: transparent; color: {t.secondary}; }}
 #Pill[tone="ready"] {{ background: {_mix(t.card, GREEN, 0.18)}; color: {GREEN_TEXT_DARK if t.dark else GREEN_TEXT}; }}
 #Pill[tone="neutral"] {{ background: {t.chip}; color: {t.secondary}; }}
 #StatusTitle {{ color: {t.text}; font-size: 17px; font-weight: 600; }}
@@ -372,9 +376,9 @@ QPushButton#NavRow:checked {{ background: {t.accent}; }}
 #Card QRadioButton, #Card QCheckBox {{ color: {t.text}; background: transparent; spacing: 9px; }}
 QRadioButton::indicator {{ width: 16px; height: 16px; border-radius: 9px;
                            border: 1px solid {t.border}; background: {t.card}; }}
-QRadioButton::indicator:checked {{ border: 5px solid {t.accent}; background: #ffffff; width: 8px; height: 8px; }}
+QRadioButton::indicator:checked {{ border: 5px solid {t.text}; background: {t.card}; width: 8px; height: 8px; }}
 QRadioButton::indicator:disabled {{ background: {t.hairline}; }}
-QRadioButton::indicator:checked:disabled {{ border-color: {_mix(t.card, t.accent, 0.55)}; background: #ffffff; }}
+QRadioButton::indicator:checked:disabled {{ border-color: {_mix(t.card, t.text, 0.55)}; background: #ffffff; }}
 #Card QSpinBox {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
                   padding: 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
 #Card QSpinBox:hover {{ background: {t.field}; }}
@@ -400,7 +404,7 @@ QToolButton[chip] {{ background: {t.chip}; color: {t.text}; border: none; border
                      padding: 3px 10px; }}
 QToolButton[chip]:hover {{ background: {t.accent_soft}; }}
 QToolButton[chip]:disabled {{ color: {t.secondary}; }}
-QToolButton#CalendarButton {{ background: transparent; border: none; color: {t.accent};
+QToolButton#CalendarButton {{ background: transparent; border: 1px solid transparent; color: {t.text};
                               padding: 4px 6px; border-radius: 6px; }}
 QToolButton#CalendarButton:hover {{ background: {t.field}; }}
 QToolButton#CalendarButton:disabled {{ color: {t.tertiary}; }}
@@ -411,21 +415,21 @@ QPushButton {{ background: {t.card}; color: {t.text}; border: 1px solid {t.borde
 QPushButton:hover {{ background: {t.field}; }}
 QPushButton:pressed {{ background: {t.hairline}; }}
 QPushButton:disabled {{ color: {t.tertiary}; border-color: {t.hairline}; }}
-QPushButton[primary="true"] {{ background: {t.accent}; color: {t.accent_text}; border: 1px solid {t.accent};
+QPushButton[primary="true"] {{ background: {t.text}; color: {t.window}; border: 1px solid transparent;
                                font-weight: 600; }}
-QPushButton[primary="true"]:hover {{ background: {_mix(t.accent, "#000000", 0.08)}; }}
-QPushButton[primary="true"]:disabled {{ background: {t.accent_soft}; border-color: {t.accent_soft};
-                                        color: {t.card if not t.dark else t.tertiary}; }}
+QPushButton[primary="true"]:hover {{ background: {_mix(t.text, t.window, 0.13)}; }}
+QPushButton[primary="true"]:disabled {{ background: {t.field}; border-color: {t.hairline};
+                                        color: {t.tertiary}; }}
 QPushButton[pill="true"] {{ border-radius: 15px; padding: 6px 16px; }}
 QPushButton[danger="true"] {{ color: {t.danger}; }}
-QPushButton[flat="true"] {{ background: transparent; border: none; color: {t.accent}; }}
+QPushButton[flat="true"] {{ background: transparent; border: 1px solid transparent; color: {t.text}; }}
 QPushButton[flat="true"]:hover {{ background: {t.field}; }}
 QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
 
 /* segmented control */
 #Segmented {{ background: {t.field if not t.dark else "#1f1f21"}; border-radius: 9px; }}
 #Segmented QPushButton {{ background: transparent; border: none; border-radius: 7px;
-                          padding: 5px 18px; color: {t.secondary}; font-weight: 600; }}
+                          padding: 5px 14px; color: {t.secondary}; font-weight: 600; }}
 #Segmented QPushButton:checked {{ background: {t.card if not t.dark else t.chip}; color: {t.text};
                                   border: 1px solid {t.hairline}; }}
 
@@ -440,15 +444,18 @@ QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
 #ExchangeText {{ color: {t.text}; font-size: 14px; }}
 #ExchangeMeta {{ color: {t.secondary}; font-size: 14px; }}
 #PromiseNote {{ color: {t.secondary}; font-size: 12px; }}
-#PromiseGroup {{ color: {t.secondary}; font-size: 12px; font-weight: 600; }}
+#PromiseGroup {{ color: {t.text}; font-size: 14px; font-weight: 600; }}
 QToolButton#RowMenu {{ background: transparent; border: none; border-radius: 6px; color: {t.secondary};
                        padding: 0 6px; font-size: 16px; }}
 QToolButton#RowMenu:hover {{ background: {t.field}; color: {t.text}; }}
 QToolButton#RowMenu::menu-indicator {{ image: none; width: 0; }}
-QPushButton#RowAction {{ background: {t.accent_soft}; color: {t.accent if not t.dark else t.text}; border: none;
+QPushButton#RowAction {{ background: {t.chip}; color: {t.text}; border: 1px solid transparent;
                          border-radius: 12px; padding: 3px 12px; min-height: 18px; font-size: 13px;
                          font-weight: 600; }}
-QPushButton#RowAction:hover {{ background: {_mix(t.accent_soft, t.accent, 0.18)}; }}
+QPushButton#RowAction:hover {{ background: {_mix(t.chip, t.text, 0.09)}; }}
+QPushButton:focus, QToolButton:focus, QPushButton[primary="true"]:focus, QPushButton[flat="true"]:focus, QPushButton#RowAction:focus,
+#Segmented QPushButton:focus, QToolButton#RowMenu:focus, #Card QComboBox:focus,
+#BodyEdit:focus, #DialogCard QLineEdit:focus {{ border: 1px solid {t.secondary}; }}
 #UndoBar {{ background: {t.chip}; border-radius: 10px; }}
 #UndoText {{ color: {t.text}; background: transparent; }}
 #Card QLineEdit#PromiseInput {{ background: {t.field}; padding: 5px 10px; }}
@@ -461,15 +468,15 @@ QPushButton#RowAction:hover {{ background: {_mix(t.accent_soft, t.accent, 0.18)}
 #Banner QLabel {{ color: {t.warn_text}; background: transparent; }}
 #Banner QPushButton {{ background: transparent; border: 1px solid {t.warn_text}; color: {t.warn_text};
                       border-radius: 7px; padding: 3px 12px; }}
-#SaveState {{ color: {t.tertiary}; font-size: 12px; }}
+#SaveState {{ color: {t.secondary}; font-size: 12px; }}
 #SaveState[dirty="true"] {{ color: {t.accent}; font-weight: 600; }}
 
 /* dialogs */
-#DialogTitle {{ color: {t.text}; font-size: 17px; font-weight: 600; }}
+#DialogTitle {{ color: {t.text}; font-size: 20px; font-weight: 600; }}
 #DialogText {{ color: {t.secondary}; }}
 #DialogError {{ color: {t.danger}; }}
-#DialogCard {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 12px; }}
-#DialogCard QLineEdit {{ background: transparent; border: none; padding: 7px 4px; color: {t.text};
+#DialogCard {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 14px; }}
+#DialogCard QLineEdit {{ background: transparent; border: 1px solid transparent; padding: 6px 3px; color: {t.text};
                          selection-background-color: {t.accent}; }}
 QTableWidget#ImportTable {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px;
                             color: {t.text}; outline: 0; }}
@@ -485,6 +492,32 @@ QTableWidget#ImportTable QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox#ImportBulk {{ background: {t.field}; border: 1px solid transparent; border-radius: 7px;
                        padding: 4px 26px 4px 10px; color: {t.text}; }}
 QComboBox#ImportBulk::drop-down {{ border: none; width: 22px; }}
+QLabel#CaptureHeading {{ color: {t.text}; font-size: 23px; font-weight: 600; min-height: 36px; }}
+#CapturePage QPushButton[flat="true"] {{ padding: 5px 7px; font-size: 13px; color: {t.secondary}; }}
+#CapturePage QPushButton[flat="true"]:hover, #CapturePage QPushButton[flat="true"]:focus,
+#CapturePage QPushButton[flat="true"]:checked {{ background: {t.field}; color: {t.text}; }}
+#CapturePage #Card QLineEdit {{ background: {t.field}; font-size: 14px; }}
+#CapturePage #Card QLineEdit:focus {{ border-color: {t.secondary}; }}
+#CapturePage QPushButton[primary="true"] {{ border-radius: 17px; padding: 7px 21px; border: 1px solid transparent;
+    background: {t.text}; color: {t.window}; }}
+#CapturePage QPushButton[primary="true"]:hover {{ background: {_mix(t.text, t.window, 0.13)}; }}
+#CapturePage QPushButton[primary="true"]:focus {{ border-color: {t.secondary}; }}
+#CapturePage QPushButton[primary="true"]:disabled {{ background: {t.field}; color: {t.secondary}; }}
+QLabel#CaptureStatus {{ color: {t.secondary}; font-size: 13px; }}
+QPlainTextEdit#CaptureInput, QPlainTextEdit#CaptureRefs {{
+    background: {_mix(t.window, t.card, 0.7) if t.dark else t.card}; color: {t.text};
+    border: 1px solid {t.hairline}; border-radius: 18px; padding: 20px; font-size: 16px;
+    selection-background-color: {t.border}; selection-color: {t.text}; }}
+QPlainTextEdit#CaptureInput:focus {{ border-color: {_mix(t.hairline, t.secondary, 0.32)}; }}
+QPlainTextEdit#CaptureRefs {{ font-size: 12px; padding: 9px; border-radius: 10px; }}
+#CapturePage #Card QCheckBox#CaptureSection {{ font-size: 17px; font-weight: 600; color: {t.text};
+                                               spacing: 9px; min-height: 26px; }}
+#CapturePage #Card QLabel#FieldLabel {{ font-size: 13px; color: {t.secondary}; }}
+#CapturePage #Card QLabel#CaptureWarning {{ font-weight: 600; color: {t.warn_text}; }}
+#CapturePage #Card QLabel#CaptureValue {{ font-size: 14px; color: {t.text}; }}
+QPushButton#CaptureName {{ background: transparent; color: {t.text}; text-align: left;
+                          font-size: 20px; font-weight: 600; border: none; padding: 5px 0; }}
+QPushButton#CaptureName:hover {{ background: {t.field}; }}
 QPlainTextEdit#DiffView {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px;
                            color: {t.text}; font-family: monospace; }}
 QCalendarWidget QWidget {{ alternate-background-color: {t.field}; }}
