@@ -3231,3 +3231,30 @@ def test_capture_review_fields_line_up(win, app, lang):
             assert len({w.width() for w in column}) == 1
     finally:
         i18n.set_language("zh")
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_desktop_hierarchy_and_navigation(win, app, lib, dark):
+    from forest.gui import theme
+
+    before = snapshot(lib)
+    win.setStyleSheet(theme.stylesheet(theme.tokens(dark)))
+    win.resize(1040, 760)
+    win.show()
+    for nav in (win.nav_reminders, win.nav_capture, win.nav_assistant):
+        assert nav.accessibleName() == nav.text_label.text() != ""
+        nav.click()
+        app.processEvents()
+        assert nav.isChecked()
+    for open_page, page in ((win.show_reminders, win.reminders_page),
+                            (lambda: win.select("chen-yu"), win.editor),
+                            (win.show_assistant, win.assistant_page),
+                            (win.show_model, win.model_page)):
+        assert open_page()
+        app.processEvents()
+        sections = [w for w in page.findChildren(QtWidgets.QLabel, "CardTitle") if w.isVisible()]
+        assert sections
+        for heading in sections:
+            assert page.title.font().pixelSize() > heading.font().pixelSize() > 14
+            assert heading.contentsRect().height() >= heading.fontMetrics().height()
+    assert snapshot(lib) == before

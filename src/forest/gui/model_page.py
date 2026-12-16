@@ -126,8 +126,8 @@ class ModelPage(QWidget):
         self.subtitle.setWordWrap(True)
         head = QWidget()
         hl = QVBoxLayout(head)
-        hl.setContentsMargins(4, 28, 0, 12)
-        hl.setSpacing(2)
+        hl.setContentsMargins(4, 32, 4, 20)
+        hl.setSpacing(5)
         hl.addWidget(self.eyebrow)
         hl.addWidget(self.title)
         hl.addWidget(self.subtitle)
@@ -256,14 +256,14 @@ class ModelPage(QWidget):
         col = QWidget()
         cl = QVBoxLayout(col)
         cl.setContentsMargins(0, 0, 0, 28)
-        cl.setSpacing(8)
+        cl.setSpacing(12)
         cl.addWidget(self.status_card)
         cl.addWidget(self.test_card)
-        cl.addSpacing(10)
+        cl.addSpacing(6)
         cl.addWidget(_section(tr("模型")))
         cl.addWidget(self.models_card)
         cl.addWidget(_indent(self.folder))
-        cl.addSpacing(10)
+        cl.addSpacing(6)
         cl.addWidget(_section(tr("运行方式")))
         cl.addWidget(self.options_card)
         cl.addWidget(_indent(self.options_hint))
@@ -301,6 +301,7 @@ class ModelPage(QWidget):
                  "loading": tr("加载中"), "ready": tr("就绪"), "stopping": tr("停止中"), "exited": tr("已退出"),
                  "failed": tr("没启动")}
         self.pill.setText(names.get(st.phase, ""))
+        self.pill.setVisible(bool(self.pill.text()) and self.pill.text() != st.text)
         self.pill.setProperty("tone", PHASE_TONE.get(st.phase, "neutral"))
         self.pill.style().unpolish(self.pill)
         self.pill.style().polish(self.pill)
@@ -493,7 +494,9 @@ def permille(done: int, total: int) -> int | None:
 
 
 def _section(text: str) -> QWidget:
-    return _indent(_label(text, "CardTitle"))
+    heading = _label(text, "CardTitle")
+    heading.setContentsMargins(4, 0, 4, 0)
+    return heading
 
 
 def _indent(w: QWidget) -> QWidget:
