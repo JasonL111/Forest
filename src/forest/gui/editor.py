@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from typing import Callable
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtGui import QFontMetrics, QIcon
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+    QApplication, QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout,
     QWidget,
 )
@@ -216,28 +216,31 @@ def _centered(widget: QWidget) -> QWidget:
     return outer
 
 
-class _AvatarLabel(QLabel):
-    """The big avatar in the header.  Clicking it offers to change the picture."""
+class _AvatarButton(QPushButton):
+    """Keep the original image for high-DPI display and clear it on lock."""
 
-    clicked = Signal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setTextFormat(Qt.TextFormat.PlainText)
+    def __init__(self):
+        super().__init__()
         self.setObjectName("PersonAvatar")
-        self.setAccessibleName(tr("头像"))
-        self._clickable = False
+        self.set_clickable(False)
 
     def set_clickable(self, on: bool) -> None:
+        self.setEnabled(on)
         self.setCursor(Qt.CursorShape.PointingHandCursor if on else Qt.CursorShape.ArrowCursor)
         self.setToolTip(tr("点击更换头像") if on else "")
-        self._clickable = on
+        self.setAccessibleName(self.toolTip() or tr("头像"))
 
-    def mouseReleaseEvent(self, event) -> None:
-        if (self._clickable and event.button() == Qt.MouseButton.LeftButton
-                and self.rect().contains(event.position().toPoint())):
-            self.clicked.emit()
-        super().mouseReleaseEvent(event)
+    def setPixmap(self, image):
+        self._image = image
+        self.setIconSize(image.deviceIndependentSize().toSize())
+        self.setIcon(QIcon(image))
+
+    def pixmap(self):
+        return self._image
+
+    def clear(self):
+        self._image = None
+        self.setIcon(QIcon())
 
 
 class PersonEditor(QWidget):
@@ -262,8 +265,8 @@ class PersonEditor(QWidget):
 
         # ---- header
         self.avatar_image: Callable[[str], object] = lambda stem: None   # own picture, if any
-        self.avatar = _AvatarLabel()
-        self.avatar.setFixedSize(68, 68)
+        self.avatar = _AvatarButton()
+        self.avatar.setFixedSize(76, 76)
         self.avatar.clicked.connect(self.avatar_clicked)
         self.title = _label("", "Display")
         self.subtitle = _label("", "Subtitle")
@@ -288,8 +291,17 @@ class PersonEditor(QWidget):
         top.setSpacing(16)
         top.addWidget(self.avatar)
         top.addLayout(names, 1)
-        top.addWidget(self.btn_contact, 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addWidget(self.btn_exchange, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.header_actions = QHBoxLayout()
+        self.header_actions.setSpacing(10)
+        self.header_actions.addWidget(self.btn_contact)
+        self.header_actions.addWidget(self.btn_exchange)
+        self.header_row = QHBoxLayout()
+        self.header_row.setSpacing(12)
+        self.header_row.addLayout(top, 1)
+        self.header_row.addLayout(self.header_actions)
+        self.title.setWordWrap(True)
+        self.subtitle.setWordWrap(True)
+        self.hint.setWordWrap(True)
 
         self.tabs = _Segmented([tr("资料"), tr("笔记")])
         self.btn_profile, self.btn_notes = self.tabs.buttons
@@ -313,7 +325,7 @@ class PersonEditor(QWidget):
         hv = QVBoxLayout(header)
         hv.setContentsMargins(4, 32, 4, 12)
         hv.setSpacing(14)
-        hv.addLayout(top)
+        hv.addLayout(self.header_row)
         hv.addWidget(self.banner)
         hv.addLayout(bar)
 
@@ -391,6 +403,17 @@ class PersonEditor(QWidget):
         lay.addWidget(_centered(header))
         lay.addWidget(self.pages, 1)
         self.set_person(None)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        direction = QBoxLayout.Direction
+        available = min(COLUMN_WIDTH, self.width() - 56) - 8
+        actions = self.btn_contact.sizeHint().width() + self.btn_exchange.sizeHint().width() + 10
+        identity = self.avatar.width() + 16 + self.fontMetrics().horizontalAdvance("M" * 16)
+        self.header_row.setDirection(direction.TopToBottom if available < identity + actions + 12
+                                     else direction.LeftToRight)
+        self.header_actions.setDirection(direction.TopToBottom if available < actions
+                                         else direction.LeftToRight)
 
     def show_page(self, index: int) -> None:
         self.tabs.buttons[index].setChecked(True)
