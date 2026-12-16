@@ -1,6 +1,6 @@
 # 使用说明
 
-本文是 forest 各项功能的详细说明。安装方法见 [README](../README.md#安装)。
+本文是 forest 各项功能的详细说明。安装方法见 [README](../README.zh-CN.md#安装)。
 
 ## 资料库
 
