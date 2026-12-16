@@ -485,19 +485,23 @@ QTableWidget#ImportTable QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox#ImportBulk {{ background: {t.field}; border: 1px solid transparent; border-radius: 7px;
                        padding: 4px 26px 4px 10px; color: {t.text}; }}
 QComboBox#ImportBulk::drop-down {{ border: none; width: 22px; }}
-QLabel#CaptureHeading {{ color: {t.text}; font-size: 19px; font-weight: 600; min-height: 32px; }}
-QFrame#CaptureEmpty {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 16px; }}
-QLabel#CaptureSubtitle {{ color: {t.text}; font-size: 15px; font-weight: 600; }}
-#CapturePage QPushButton[flat="true"] {{ padding: 5px 8px; font-size: 13px;
-                                        color: {_mix(t.accent, t.text, 0.22)}; }}
-#CapturePage QPushButton[flat="true"]:checked {{ background: {t.accent_soft}; }}
+QLabel#CaptureHeading {{ color: {t.text}; font-size: 23px; font-weight: 600; min-height: 36px; }}
+#CapturePage QPushButton[flat="true"] {{ padding: 5px 7px; font-size: 13px; color: {t.secondary}; }}
+#CapturePage QPushButton[flat="true"]:hover, #CapturePage QPushButton[flat="true"]:focus,
+#CapturePage QPushButton[flat="true"]:checked {{ background: {t.field}; color: {t.text}; }}
 #CapturePage #Card QLineEdit {{ background: {t.field}; }}
-#CapturePage QPushButton[primary="true"] {{ border-radius: 10px; padding: 8px 17px; }}
+#CapturePage #Card QLineEdit:focus {{ border-color: {t.secondary}; }}
+#CapturePage QPushButton[primary="true"] {{ border-radius: 17px; padding: 7px 21px; border: 1px solid transparent;
+    background: {t.text}; color: {t.window}; }}
+#CapturePage QPushButton[primary="true"]:hover {{ background: {_mix(t.text, t.window, 0.13)}; }}
+#CapturePage QPushButton[primary="true"]:focus {{ border-color: {t.secondary}; }}
+#CapturePage QPushButton[primary="true"]:disabled {{ background: {t.field}; color: {t.secondary}; }}
 QLabel#CaptureStatus {{ color: {t.secondary}; font-size: 13px; }}
 QPlainTextEdit#CaptureInput, QPlainTextEdit#CaptureRefs {{
-    background: {t.card}; color: {t.text}; border: 1px solid {t.hairline};
-    border-radius: 16px; padding: 14px; font-size: 15px; }}
-QPlainTextEdit#CaptureInput:focus {{ border: 1px solid {t.accent}; }}
+    background: {_mix(t.window, t.card, 0.7) if t.dark else t.card}; color: {t.text};
+    border: 1px solid {t.hairline}; border-radius: 18px; padding: 20px; font-size: 16px;
+    selection-background-color: {t.border}; selection-color: {t.text}; }}
+QPlainTextEdit#CaptureInput:focus {{ border-color: {_mix(t.hairline, t.secondary, 0.32)}; }}
 QPlainTextEdit#CaptureRefs {{ font-size: 12px; padding: 9px; border-radius: 10px; }}
 QPushButton#CaptureName {{ background: transparent; color: {t.text}; text-align: left;
                           font-size: 16px; font-weight: 600; border: none; padding: 5px 8px; }}

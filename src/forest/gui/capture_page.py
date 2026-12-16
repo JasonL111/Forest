@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import date
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut, QPainter, QPen, QColor
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QWidget,
     QHBoxLayout,
@@ -61,29 +61,6 @@ def link(layout, text, action):
     w = button(layout, text, action)
     w.setProperty("flat", True)
     return w
-
-
-class ReviewIcon(QWidget):
-    """Draw the empty-state note in the current palette at any display scale."""
-
-    def __init__(self):
-        super().__init__()
-        self.setFixedSize(60, 60)
-
-    def paintEvent(self, event):
-        color = self.palette().highlight().color()
-        tint = QColor(color)
-        tint.setAlpha(26)
-        with QPainter(self) as painter:
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(tint)
-            painter.drawRoundedRect(0, 0, 60, 60, 19, 19)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(color, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawRoundedRect(17, 14, 26, 32, 5, 5)
-            for y, end in ((23, 37), (30, 37), (37, 31)):
-                painter.drawLine(23, y, end, y)
 
 
 def title(c):
@@ -292,14 +269,19 @@ class CapturePage(QWidget):
         self.saving = False
         self.cards = []
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(22, 20, 22, 20)
-        outer.setSpacing(22)
-        left = QVBoxLayout()
-        right = QVBoxLayout()
+        outer.setContentsMargins(32, 32, 32, 32)
+        outer.setSpacing(40)
+        self.composer = QWidget()
+        self.review = QWidget()
+        outer.addWidget(self.composer, 5)
+        outer.addWidget(self.review, 6)
+        left = QVBoxLayout(self.composer)
+        right = QVBoxLayout(self.review)
         for column in (left, right):
-            column.setSpacing(12)
-        outer.addLayout(left, 5)
-        outer.addLayout(right, 6)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(16)
+        self.top_space = QWidget()
+        left.addWidget(self.top_space, 3)
         heading = line(left)
         heading.addWidget(caption(tr("速记"), "CaptureHeading"))
         heading.addStretch()
@@ -310,7 +292,8 @@ class CapturePage(QWidget):
         self.input.setPlaceholderText(
             tr("今天发生了什么？记下你遇见的人、聊过的事，或者任何值得记住的细节。")
         )
-        left.addWidget(self.input, 1)
+        self.input.setMinimumHeight(116)
+        left.addWidget(self.input, 6)
         meta = line(left)
         self.model = caption(self.models.status.text)
         meta.addWidget(self.model, 1)
@@ -333,12 +316,14 @@ class CapturePage(QWidget):
         self.analyze = button(row, tr("智能整理"), self.start)
         self.analyze.setProperty("primary", True)
         self.cancel = button(row, tr("取消"), self.invalidate)
+        left.addStretch(4)
         row = line(right)
         row.addWidget(caption(tr("归档建议"), "CaptureHeading"))
         row.addStretch()
         self.toggle = link(row, "", lambda: self.select(not self.all_checked()))
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        right.addWidget(caption(tr("确认前不会修改任何资料。")))
         right.addWidget(self.scroll, 1)
         footer = line(right)
         self.count = caption("")
@@ -395,20 +380,12 @@ class CapturePage(QWidget):
         self.refs.hide()
         self.ref_button.setChecked(False)
         self.ref_button.hide()
-        if self.scroll.widget() is None or self.scroll.widget().objectName() != "CaptureEmpty":
-            empty = QFrame()
-            empty.setObjectName("CaptureEmpty")
-            layout = QVBoxLayout(empty)
-            layout.setSpacing(10)
-            layout.addStretch()
-            layout.addWidget(ReviewIcon(), 0, Qt.AlignmentFlag.AlignHCenter)
-            layout.addWidget(caption(tr("整理后在此核对建议"), "CaptureSubtitle"),
-                             0, Qt.AlignmentFlag.AlignHCenter)
-            hint = caption(tr("确认前不会修改任何资料。"))
-            hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            layout.addWidget(hint)
-            layout.addStretch()
-            self.scroll.setWidget(empty)
+        if self.scroll.widget() is not None:
+            self.scroll.takeWidget().deleteLater()
+        self.review.hide()
+        self.top_space.show()
+        self.composer.setMaximumWidth(610)
+        self.input.setMaximumHeight(268)
         n = len(self.input.toPlainText())
         self.counter.setText(f"{n} / 2000")
         self.set_status("")
@@ -533,15 +510,21 @@ class CapturePage(QWidget):
                 card.m.changes = data
                 card.render()
             else:
+                if not data:
+                    self.set_status(tr("没有可归档的建议"))
+                    self.busy(False)
+                    return
+                self.composer.setMaximumWidth(500)
+                self.top_space.hide()
+                self.input.setMaximumHeight(340)
+                self.review.show()
                 widget = QWidget()
                 layout = QVBoxLayout(widget)
                 layout.setContentsMargins(0, 0, 4, 0)
-                layout.setSpacing(12)
+                layout.setSpacing(20)
                 self.cards = [Card(self, m) for m in data]
                 for card in self.cards:
                     layout.addWidget(card)
-                if not data:
-                    layout.addWidget(label(tr("没有可归档的建议")))
                 layout.addStretch()
                 self.scroll.setWidget(widget)
         self.busy(False)

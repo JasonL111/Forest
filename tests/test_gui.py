@@ -3167,3 +3167,25 @@ def test_capture_mixed_names_retry_and_selection(win, app, monkeypatch):
     assert not page.cards
     for name in ("momo", "george"):
         assert win.people[name].body.count("两块汉白玉") == 1
+
+
+def test_capture_compact_composer_before_review(win, app, monkeypatch):
+    import threading
+    from forest.llm.capture import Match
+
+    win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex")
+    assert page.review.isHidden()
+    assert page.input.maximumHeight() <= 300
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, ([], ""))
+    assert page.review.isHidden() and page.status.text()
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, ([Match("Alex", [], "new")], ""))
+    assert not page.review.isHidden()
+    page.input.insertPlainText("!")
+    assert page.review.isHidden() and not page.cards

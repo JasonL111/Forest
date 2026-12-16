@@ -41,7 +41,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "智能整理": "Analyze",
     "引用资料": "References",
     "确认归档": "Confirm and save",
-    "整理后在此核对建议": "Review suggestions here after analysis",
     "超过 2000 字，请缩短后再整理。": "Over 2,000 characters. Shorten the text to analyze it.",
     "正在整理…": "Analyzing…",
     "有资料无法读取，请检查资料库。": "Some profiles could not be read. Check the library.",
