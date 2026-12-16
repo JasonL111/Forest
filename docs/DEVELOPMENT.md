@@ -33,6 +33,32 @@ XDG_DATA_HOME=/tmp/forest-home/.local/share XDG_STATE_HOME=/tmp/forest-home/.loc
 bin/forest
 ```
 
+## 界面设计与验收
+
+Forest 全产品直接采用 [Apple Human Interface Guidelines（HIG）](https://developer.apple.com/design/human-interface-guidelines/)。桌面界面从 [Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos/) 和 [Design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles) 开始，具体控件查对应的官方章节。新功能、旧页面改版、对话框及空白、加载、错误状态都适用。安全和隐私优先，视觉与交互质量属于交付要求。
+
+### 设计时查什么
+
+| 设计问题 | Apple HIG | 在 Forest 中的应用 |
+| --- | --- | --- |
+| 先看什么，哪些内容属于同一组 | [Layout](https://developer.apple.com/design/human-interface-guidelines/layout)、[Typography](https://developer.apple.com/design/human-interface-guidelines/typography) | 用留白、对齐、缩进和字重表达层级。人物名、类目、字段值、来源依次区分。窗口放大时限制书写宽度。 |
+| 什么时候显示操作 | [Disclosure controls](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls)、[Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons) | 突出当前任务，按需展开细节。全选和取消全选共用按钮。冲突、删除和数据去向始终明确。 |
+| 如何适应深浅外观和不同输入方式 | [Color](https://developer.apple.com/design/human-interface-guidelines/color)、[Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) | 使用语义颜色，保留文字对比度和键盘焦点。警告和选中状态同时提供文字或形状提示。 |
+| 如何保护私人内容 | [Privacy](https://developer.apple.com/design/human-interface-guidelines/privacy)、[Motion](https://developer.apple.com/design/human-interface-guidelines/motion) | 明示模型引用范围及写入结果。锁库时立即隐藏敏感内容，动画不得延迟锁定。 |
+
+### 在 Linux 和 Qt 中落实
+
+使用 PySide6 原生控件和系统键盘习惯，复用 `src/forest/gui/theme.py` 的主题和共享样式。HIG 中依赖 Apple 平台的 API、字体、图标和材质按用途适配。现有字号、间距、圆角和色值属于 Forest 的实现选择，随字体、缩放和内容调整。安全约束见[安全设计](SECURITY-MODEL.md)，不得为视觉效果放宽权限、绕开确认或新增敏感数据副本。
+
+以速记为例，书写时居中显示一个宽度受限的输入区，保留留白。只有整理出建议后才展开核对栏。核对时原文与建议可对照，按人物和类目分组。「人情往来」作为分组标题，「收礼」作为类型值，与内容、日期、金额和备注对齐。来源文字保持可读。重试、忽略和确认的影响应清楚可见。
+
+### 界面改动的验收
+
+- 在 PR 中列出适用的 HIG 章节，说明改动如何帮助用户完成当前任务。涉及平台差异时说明适配理由。
+- 用虚构资料实际渲染相关状态，检查中文、英文、深浅外观、窄窗口和放大字体。关注长姓名、长译文、空值是否挤压、截断或错列。
+- 用键盘走完操作，检查焦点、取消、错误恢复和主操作。涉及隐私时验证锁库、切库及异步返回后不会重新显示旧资料。
+- 对可回归的行为和布局关系补测试。检查标题和正文的相对层级、同列位置、控件可见性，避免把某台机器上的像素值写成跨平台断言。按下文运行相关测试，如实列出未验证的环境。
+
 ## 测试
 
 在仓库根目录运行：
