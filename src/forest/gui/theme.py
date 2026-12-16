@@ -604,6 +604,20 @@ QScrollBar::handle:horizontal {{ background: {t.border}; border-radius: 3px; min
 QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
                               border-radius: 8px; padding: 4px; outline: 0;
                               selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
+/* hig:dialogs */
+/* end hig:dialogs */
+/* hig:main-window */
+/* end hig:main-window */
+/* hig:today */
+/* end hig:today */
+/* hig:person */
+/* end hig:person */
+/* hig:settings-model */
+/* end hig:settings-model */
+/* hig:assistant-capture */
+/* end hig:assistant-capture */
+/* hig:import */
+/* end hig:import */
 """
     if chinese == "wenkai" or scale != 1.0:
         # Explicit pixel sizes override QApplication's font. Adjust those
