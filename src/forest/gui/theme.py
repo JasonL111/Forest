@@ -53,6 +53,23 @@ class Tokens:
     chip: str
 
     @property
+    def focus_ring(self) -> str:
+        """Keyboard focus: the accent, as macOS draws it.  On a control that is
+        itself filled with the accent (a primary button) the ring is drawn in a
+        darker or lighter accent so it still shows."""
+        return self.accent
+
+    @property
+    def focus_on_accent(self) -> str:
+        return _mix(self.accent, self.text, 0.55)
+
+    @property
+    def list_unfocused(self) -> str:
+        """A selected list row while the list does not have keyboard focus:
+        neutral grey, so the accent stays a sign of focus."""
+        return _mix(self.sidebar, self.text, 0.13 if self.dark else 0.10)
+
+    @property
     def selection(self) -> str:
         """Shared highlight for the active page and the selected contact."""
         return _mix(self.sidebar, self.accent, 0.24 if self.dark else 0.15)
@@ -342,7 +359,10 @@ QPushButton#NavRow {{ background: transparent; border: 1px solid transparent; bo
                       min-height: 36px; text-align: left; }}
 QPushButton#NavRow:hover {{ background: {_mix(t.sidebar, t.text, 0.06)}; }}
 QPushButton#NavRow:checked {{ background: {t.selection}; }}
-QPushButton#NavRow:focus, QPushButton#AddButton:focus, #TagFilter:focus {{ border: 1px solid {t.secondary}; }}
+QPushButton#NavRow:focus {{ border: 2px solid {t.focus_ring}; }}
+QPushButton#NavRow {{ border-width: 2px; }}
+QPushButton#AddButton:focus {{ border: 2px solid {t.focus_ring}; padding: 0 4px; }}
+#TagFilter:focus {{ border: 2px solid {t.focus_ring}; border-radius: 6px; padding: 1px 4px; }}
 #NavText {{ color: {t.text}; font-weight: 400; background: transparent; }}
 #NavText[on="true"] {{ color: {t.accent}; font-weight: 600; }}
 #NavBadge {{ color: {t.secondary}; font-weight: 600; background: transparent; }}
@@ -392,10 +412,16 @@ QRadioButton::indicator {{ width: 16px; height: 16px; border-radius: 9px;
 QRadioButton::indicator:checked {{ border: 5px solid {t.text}; background: {t.card}; width: 8px; height: 8px; }}
 QRadioButton::indicator:disabled {{ background: {t.hairline}; }}
 QRadioButton::indicator:checked:disabled {{ border-color: {_mix(t.card, t.text, 0.55)}; background: #ffffff; }}
-#Card QSpinBox {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
-                  padding: 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
-#Card QSpinBox:hover {{ background: {t.field}; }}
-#Card QSpinBox:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 4px 7px; }}
+QSpinBox {{ background: {t.field}; border: 1px solid transparent; border-radius: 7px;
+            padding: 5px 24px 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
+QSpinBox:hover {{ border: 1px solid {t.hairline}; }}
+QSpinBox:focus {{ background: {t.card}; border: 2px solid {t.focus_ring}; padding: 4px 23px 4px 7px; }}
+QSpinBox:disabled {{ color: {t.tertiary}; }}
+QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 20px; border: none;
+                                             background: transparent; }}
+QSpinBox::up-button {{ subcontrol-position: top right; }}
+QSpinBox::down-button {{ subcontrol-position: bottom right; }}
+QSpinBox::up-arrow, QSpinBox::down-arrow {{ image: none; width: 0; height: 0; }}
 #Verbatim {{ color: {t.tertiary}; font-style: italic; padding: 6px {VALUE_INSET}px; }}
 #RemoveField {{ color: {t.tertiary}; background: transparent; border: none; font-size: 15px; padding: 0 6px; }}
 #RemoveField:hover {{ color: {t.danger}; }}
@@ -438,6 +464,9 @@ QPushButton[danger="true"] {{ color: {t.danger}; }}
 QPushButton[flat="true"] {{ background: transparent; border: 1px solid transparent; color: {t.text}; }}
 QPushButton[flat="true"]:hover {{ background: {t.field}; }}
 QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
+QPushButton[flat="true"]:disabled, QPushButton[flat="true"][danger="true"]:disabled,
+#CapturePage QPushButton[flat="true"]:disabled {{ color: {t.tertiary}; background: transparent; }}
+QPushButton[danger="true"]:disabled {{ color: {t.tertiary}; }}
 
 QPushButton[primary="true"]:pressed, #CapturePage QPushButton[primary="true"]:pressed {{
     background: {_mix(t.accent, t.text, 0.24)}; }}
@@ -471,9 +500,25 @@ QPushButton#RowAction {{ background: {t.accent_soft}; color: {t.accent}; border:
                          border-radius: 12px; padding: 3px 12px; min-height: 18px; font-size: 13px;
                          font-weight: 600; }}
 QPushButton#RowAction:hover {{ background: {_mix(t.accent_soft, t.accent, 0.08)}; }}
-QPushButton:focus, QToolButton:focus, QPushButton[primary="true"]:focus, QPushButton[flat="true"]:focus, QPushButton#RowAction:focus,
-#Segmented QPushButton:focus, QToolButton#RowMenu:focus, #Card QComboBox:focus,
-#BodyEdit:focus, #DialogCard QLineEdit:focus {{ border: 1px solid {t.secondary}; }}
+/* keyboard focus: a 2 px accent ring everywhere (HIG Focus and selection);
+   padding drops by the extra border width so nothing moves */
+QPushButton:focus, QPushButton[flat="true"]:focus {{ border: 2px solid {t.focus_ring}; padding: 5px 13px; }}
+QPushButton[pill="true"]:focus {{ padding: 5px 15px; }}
+QPushButton[primary="true"]:focus {{ border: 2px solid {t.focus_on_accent}; }}
+QPushButton#RowAction:focus {{ border: 2px solid {t.focus_ring}; padding: 2px 11px; }}
+QToolButton:focus {{ border: 2px solid {t.focus_ring}; }}
+QToolButton[chip]:focus {{ padding: 1px 8px; }}
+QToolButton#CalendarButton:focus {{ padding: 3px 5px; }}
+QToolButton#RowMenu:focus {{ padding: 0 4px; }}
+#Segmented QPushButton:focus {{ border: 2px solid {t.focus_ring}; padding: 3px 8px; }}
+#Card QComboBox:focus {{ border: 2px solid {t.focus_ring}; padding: 3px 9px; }}
+#BodyEdit:focus {{ border: 2px solid {t.focus_ring}; }}
+#DialogCard QLineEdit:focus {{ border: 2px solid {t.focus_ring}; border-radius: 6px; padding: 5px 2px; }}
+#RemoveField:focus {{ border: 2px solid {t.focus_ring}; border-radius: 6px; padding: 0 4px; }}
+QRadioButton::indicator:focus {{ border: 2px solid {t.focus_ring}; width: 14px; height: 14px; }}
+QRadioButton::indicator:checked:focus {{ border: 5px solid {t.focus_ring}; width: 8px; height: 8px; }}
+QCheckBox::indicator:focus {{ border: 2px solid {t.focus_ring}; border-radius: 4px; }}
+QLabel[tone="error"], #Hint[tone="error"] {{ color: {t.danger}; }}
 #UndoBar {{ background: {t.chip}; border-radius: 10px; }}
 #UndoText {{ color: {t.text}; background: transparent; }}
 #Card QLineEdit#PromiseInput {{ background: {t.field}; padding: 5px 10px; }}
@@ -519,7 +564,7 @@ QLabel#CaptureHeading {{ color: {t.text}; font-size: 23px; font-weight: 600; min
 #CapturePage QPushButton[primary="true"] {{ border-radius: 17px; padding: 7px 21px; border: 1px solid transparent;
     background: {t.accent}; color: {t.accent_text}; }}
 #CapturePage QPushButton[primary="true"]:hover {{ background: {_mix(t.accent, t.text, 0.10)}; }}
-#CapturePage QPushButton[primary="true"]:focus {{ border-color: {t.secondary}; }}
+#CapturePage QPushButton[primary="true"]:focus {{ border: 2px solid {t.focus_on_accent}; padding: 6px 20px; }}
 #CapturePage QPushButton[primary="true"]:disabled {{ background: {t.field}; color: {t.secondary}; }}
 QLabel#CaptureStatus {{ color: {t.secondary}; font-size: 13px; }}
 QPlainTextEdit#CaptureInput, QPlainTextEdit#CaptureRefs {{

@@ -23,7 +23,7 @@ from ..llm.presets import BACKENDS
 from .dialogs import human_size
 from .editor import _Card, _centered, _label, _Segmented
 from .llm_control import TEST_PROMPT, ModelController, Status
-from .widgets import Switch
+from .widgets import Stepper, Switch
 
 PHASE_TONE = {"idle": "neutral", "checking": "soon", "verifying": "soon", "loading": "soon",
               "ready": "ready", "stopping": "soon", "exited": "overdue", "failed": "overdue"}
@@ -34,7 +34,7 @@ KLIPPER_HINT = "x-kde-passwordManagerHint"
 CTX_STEPS = (0, 2048, 4096, 8192, 16384, 32768, 65536, 131072)
 
 
-class _CtxSpin(QSpinBox):
+class _CtxSpin(Stepper):
     """上下文: only the arrows (buttons, keys, wheel) change it, in CTX_STEPS;
     the text can't be typed into or selected."""
 

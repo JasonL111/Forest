@@ -1,5 +1,5 @@
-"""Small input widgets: tag chips, a date field that may be empty, a switch
-and a combo box with its own chevron."""
+"""Small input widgets: tag chips, a date field that may be empty, a switch,
+a combo box with its own chevron and a number field with a stepper."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import re
 from PySide6.QtCore import QDate, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox,
+    QCheckBox, QComboBox, QSpinBox, QStyle, QStyleOptionSpinBox,
     QCalendarWidget, QDialog, QHBoxLayout, QLabel, QLineEdit, QToolButton, QVBoxLayout,
     QWidget, QDialogButtonBox, QSizePolicy, QLayout,
 )
@@ -352,4 +352,34 @@ class ChevronCombo(QComboBox):
         p.setPen(pen)
         x, y = self.width() - 15.0, self.height() / 2.0
         p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
+        p.end()
+
+
+class Stepper(QSpinBox):
+    """A number field with a small up/down stepper (HIG Steppers: a stepper
+    sits beside a field that shows its value).  The theme hides Qt's own
+    arrows, which the styled field would draw broken, so the chevrons are
+    drawn here, dimmed at either end of the range."""
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        from . import theme
+        t = theme.current()
+        opt = QStyleOptionSpinBox()
+        self.initStyleOption(opt)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        enabled = self.stepEnabled()
+        for sub, up, flag in ((QStyle.SubControl.SC_SpinBoxUp, True, QSpinBox.StepEnabledFlag.StepUpEnabled),
+                              (QStyle.SubControl.SC_SpinBoxDown, False, QSpinBox.StepEnabledFlag.StepDownEnabled)):
+            r = self.style().subControlRect(QStyle.ComplexControl.CC_SpinBox, opt, sub, self)
+            on = self.isEnabled() and bool(enabled & flag)
+            pen = QPen(QColor(t.secondary if on else t.border), 1.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            x = r.center().x() - 2.0
+            y = r.bottom() - 2.0 if up else r.top() + 2.0
+            d = -1 if up else 1
+            p.drawPolyline([QPointF(x - 3.5, y), QPointF(x, y + 3 * d), QPointF(x + 3.5, y)])
         p.end()

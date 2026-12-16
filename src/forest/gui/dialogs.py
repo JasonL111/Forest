@@ -14,7 +14,7 @@ import datetime as dt
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
 from .. import i18n
@@ -25,7 +25,7 @@ from ..vault.naming import is_valid_stem, suggest_stem
 from . import avatars, pickers
 from . import exchanges as X
 from .editor import _Card, _hairline, label_width
-from .widgets import ChevronCombo, DateEdit
+from .widgets import ChevronCombo, DateEdit, Stepper
 
 
 def _label(text: str, name: str) -> QLabel:
@@ -199,7 +199,7 @@ class MailDialog(_FormDialog):
 class ReminderSettingsDialog(_FormDialog):
     def __init__(self, parent, due_days: int):
         super().__init__(parent, tr("提醒设置"), tr("只影响「提醒」里怎么列，不改任何文件。"), tr("完成"))
-        self.due = QSpinBox(self)
+        self.due = Stepper(self)
         self.due.setRange(0, 365)
         self.due.setValue(due_days)
         self.due.setSuffix(tr(" 天"))

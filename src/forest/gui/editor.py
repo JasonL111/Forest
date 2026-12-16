@@ -173,9 +173,31 @@ class _Card(QFrame):
             lab.setFixedWidth(label_width())
             lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             row.addWidget(lab)
+            name_field(lab, widget, label)
         row.addWidget(widget, 1)
         self.lay.addLayout(row)
         self._rows += 1
+
+
+def focus_target(widget: QWidget) -> QWidget:
+    """The part of a compound field that takes the keyboard: the text box of
+    a DateEdit or DaysEdit, the input of a TagEdit, a path row's edit."""
+    for attr in ("line", "input", "edit"):
+        inner = getattr(widget, attr, None)
+        if isinstance(inner, QWidget):
+            return inner
+    return widget
+
+
+def name_field(label: QLabel, widget: QWidget, text: str) -> None:
+    """Tie a row's visible label to its field, so a screen reader announces
+    the field by that label and the label's mnemonic focuses it (HIG
+    Accessibility: label every element)."""
+    target = focus_target(widget)
+    label.setBuddy(target)
+    for w in {widget, target}:
+        if not w.accessibleName():
+            w.setAccessibleName(text)
 
 
 class _Segmented(QFrame):

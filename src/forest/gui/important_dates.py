@@ -1,11 +1,12 @@
 """Editor for one important date; all information stays in the local library."""
 
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QSpinBox,
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
 )
 
 from ..important_dates import MAX_LEAD, REPEATS, ImportantDate, full_date
 from ..i18n import tr, tr_noop, trn
+from .widgets import Stepper
 
 REPEAT_LABELS = dict(zip(REPEATS, (
     tr_noop("不重复"), tr_noop("每周"), tr_noop("每月"), tr_noop("每年"),
@@ -34,7 +35,7 @@ class DateDialog(QDialog):
             self.repeat.addItem(tr(label), repeat)
         self.repeat.setCurrentIndex(self.repeat.findData(current.repeat if current else "yearly"))
         layout.addRow(tr("重复频率"), self.repeat)
-        self.lead = QSpinBox()
+        self.lead = Stepper()
         self.lead.setRange(0, MAX_LEAD)
         self.lead.setValue(current.lead if current else 7)
         layout.addRow(tr("提前提醒（天）"), self.lead)
