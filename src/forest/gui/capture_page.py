@@ -21,8 +21,8 @@ from PySide6.QtWidgets import (
     QFrame,
 )
 
-from ..capture import plain
-from ..i18n import tr
+from ..capture import LISTS, Change, plain
+from ..i18n import tr, trn
 from ..llm.capture import Session, Capacity, InvalidResponse, identity
 from ..vault import batch
 from ..llm import client
@@ -84,6 +84,45 @@ def title(c):
     )
 
 
+def reason_text(code):
+    """Why a suggestion was left out, in the user's terms."""
+    return {
+        "source": tr("引用的原文在速记里找不到"),
+        "value": tr("内容不是原文里的话"),
+        "date": tr("日期无法从原文确定"),
+        "kind": tr("无法判断是送礼、收礼还是其他往来"),
+        "repeat": tr("无法判断重复频率"),
+        "format": tr("格式不对"),
+        "op": tr("不是可以记录的资料"),
+        "exists": tr("这项资料已经存在"),
+        "remove": tr("原文没有说这项资料不再使用"),
+        "promise": tr("原文里没有承诺"),
+        "uncertain": tr("说法不确定"),
+        "task": tr("找不到对应的待办"),
+        "locked": tr("这项资料只能在编辑器里修改"),
+    }.get(code, tr("无法与原文核对"))
+
+
+def hint_text(code):
+    """Why a suggestion is shown as the user's own sentence instead."""
+    return {
+        "hearsay": tr("说法不确定，按原句记录。勾选前请核对。"),
+        "reworded": tr("模型的概括和原文对不上，改为记录原句。勾选前请核对。"),
+        "lunar": tr("农历日期需要手动整理，先按原句记录。勾选前请核对。"),
+    }.get(code, "")
+
+
+def target_text(p):
+    """A contact as the review lists it: name, then what tells namesakes apart."""
+    return " · ".join(filter(None, (
+        p.field("name"), p.field("org"), p.field("role"), p.field("location"),
+    )))
+
+
+class Problem(ValueError):
+    """A selection that cannot be saved, with the message the footer shows."""
+
+
 def detail_rows(layout):
     """Indent values below the heading text, clear of its checkbox."""
     details = QVBoxLayout()
@@ -100,7 +139,7 @@ def review_row(layout, name, widget):
     key = caption(name, "FieldLabel")
     metrics = key.fontMetrics()
     widest = max(metrics.horizontalAdvance(text) for text in (
-        tr("重复频率"), tr("原有内容"), tr("建议内容"), tr("联系人"),
+        tr("重复频率"), tr("原有内容"), tr("建议内容"), tr("归入"),
     ))
     key.setFixedWidth(widest + 4)
     key.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -121,7 +160,9 @@ class Item:
         self.change = c
         self.editors = {}
         old = c.old(p)
-        self.safe = not (old or c.uncertain or c.op == "remove")
+        # A phone, email, tag or alias is added beside the existing ones.
+        conflict = bool(old) and c.key not in LISTS
+        self.safe = not (conflict or c.uncertain or c.op == "remove")
         self.check = QCheckBox(title(c).replace("&", "&&"))
         self.check.setObjectName("CaptureSection")
         self.check.setChecked(self.safe)
@@ -134,8 +175,11 @@ class Item:
         heading.setContentsMargins(0, 5, 0, 4)
         heading.addWidget(self.check)
         if not self.safe:
-            heading.addWidget(caption(tr("存在冲突") if old else tr("待确认"), "CaptureWarning"))
+            heading.addWidget(caption(tr("存在冲突") if conflict else tr("待确认"), "CaptureWarning"))
+        heading.addStretch()
         details = detail_rows(layout)
+        if c.hint:
+            details.addWidget(caption(hint_text(c.hint)))
         if c.kind:
             self.kind_label = label(type_label(c.kind))
             review_row(details, tr("类型"), self.kind_label)
@@ -144,7 +188,7 @@ class Item:
         if c.op not in ("remove", "complete"):
             editor = QLineEdit(c.value)
             editor.setAccessibleName(tr("建议内容"))
-            review_row(details, tr("建议内容") if old else tr("内容"), editor)
+            review_row(details, tr("建议内容") if conflict else tr("内容"), editor)
             self.editors["value"] = editor
         elif not old:
             review_row(details, tr("内容"), label(c.value))
@@ -213,6 +257,10 @@ class Card(QFrame):
         header.addStretch()
         self.toggle = link(header, "", lambda: self.select(not self.all_checked()))
         self.toggle.hide()
+        # One plain sentence on what confirming will do for this person.
+        self.effect = caption("", "CaptureEffect")
+        layout.addWidget(self.effect)
+        self.loading = False
         layout.addWidget(self.inner)
         content = QVBoxLayout(self.inner)
         content.setContentsMargins(0, 0, 0, 0)
@@ -221,14 +269,14 @@ class Card(QFrame):
         self.combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
-        self.combo.addItem(tr("待确认"), None)
+        self.combo.addItem(tr("选择联系人"), None)
         self.combo.addItem(tr("新增人物"), "new")
         self.combo.addItem(tr("忽略此人"), "skip")
         for k in [*m.ids, *(k for k in page.people if k not in m.ids)]:
-            info = " · ".join(filter(None, identity(page.people[k])))
-            self.combo.addItem(tr("更新资料") + " · " + info, k)
+            self.combo.addItem(target_text(page.people[k]), k)
         self.combo.setCurrentIndex(max(0, self.combo.findData(m.target)))
-        review_row(detail_rows(content), tr("联系人"), self.combo)
+        self.combo.setAccessibleName(tr("归入"))
+        review_row(detail_rows(content), tr("归入"), self.combo)
         self.create = QCheckBox(tr("新增人物"))
         self.create.setObjectName("CaptureSection")
         self.create.toggled.connect(self.creation_changed)
@@ -254,9 +302,11 @@ class Card(QFrame):
         self.m.failed = False
         self.m.target = target
         self.m.changes = []
+        self.m.rejected = []
+        self.loading = bool(target and target != "skip")
         self.render(ready=False)
         self.page.summary()
-        if target and target != "skip":
+        if self.loading:
             self.page.run(self)
 
     def render(self, ready=True):
@@ -271,18 +321,74 @@ class Card(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         self.items = []
+        if ready:
+            self.loading = False
         new = self.m.target == "new" and ready and not self.m.failed
         self.create.setVisible(new)
         self.create.setChecked(new)
         if self.m.failed:
-            layout.addWidget(caption(tr("此人的建议未通过校验。请重试或忽略此人。")))
-            link(layout, tr("重新整理此人"), lambda: self.page.run(self))
+            layout.addWidget(caption(tr("模型这次的回答无法读取，没有可归档的内容。")))
+            link(layout, tr("重新整理此人"), self.retry)
         elif self.m.changes:
             p = self.page.people.get(self.m.target)
             for c in sorted(self.m.changes, key=lambda c: c.op):
                 self.items.append(Item(layout, c, p, self.page.summary))
         elif ready and self.m.target and self.m.target not in ("skip", "new"):
             layout.addWidget(label(tr("没有可归档的建议")))
+        if self.m.rejected and not self.m.failed:
+            self.left_out(layout)
+
+    def left_out(self, layout):
+        """List what the model suggested that does not match the note."""
+        divider = QFrame()
+        divider.setObjectName("Hairline")
+        divider.setFixedHeight(1)
+        layout.addSpacing(6)
+        layout.addWidget(divider)
+        layout.addWidget(caption(trn(
+            "另有 {n} 条建议和原文对不上，不会写入：",
+            len(self.m.rejected),
+        ), "FieldLabel"))
+        details = detail_rows(layout)
+        details.setContentsMargins(0, 0, 0, 0)
+        details.setSpacing(4)
+        for op, value, reason in self.m.rejected:
+            what = title(Change(op, "", "", False)) if op else tr("建议")
+            details.addWidget(caption(" · ".join(filter(None, (what, value, reason_text(reason))))))
+        if not self.loading:
+            link(layout, tr("重新整理此人"), self.retry)
+
+    def retry(self):
+        self.loading = True
+        self.m.failed = False
+        self.render(ready=False)
+        self.page.summary()
+        self.page.run(self)
+
+    def chosen(self):
+        return [item for item in self.items if item.check.isChecked()]
+
+    def describe(self):
+        """What confirming does for this person, said once in plain words."""
+        target = self.m.target
+        n = len(self.chosen())
+        if self.loading:
+            return tr("正在整理…")
+        if target is None:
+            return tr("还不确定这是谁。请在「归入」中选择联系人，或新增人物。")
+        if target == "skip":
+            return tr("不会归档此人。")
+        if self.m.failed:
+            return tr("暂不归档此人。")
+        if target == "new":
+            if not self.create.isChecked():
+                return tr("不会新增此人。")
+            name = self.name.text().strip() or self.m.mention
+            return (trn("将新增联系人「{name}」，并写入 {n} 项。", n, name=name)
+                    if n else tr("将新增联系人「{name}」。", name=name))
+        name = self.page.people[target].name
+        return (trn("将在「{name}」的资料中写入 {n} 项。", n, name=name)
+                if n else tr("不会修改「{name}」的资料。", name=name))
 
     def selectable(self):
         if self.m.target == "new" and not self.create.isHidden():
@@ -502,10 +608,10 @@ class CapturePage(QWidget):
                     for m in data:
                         if m.target:
                             try:
-                                m.changes = session.detail(m)
+                                m.changes, m.rejected = session.detail(m)
                             except InvalidResponse:
-                                # Keep reviewing other people, but never save a
-                                # failed proposal or silently drop part of a note.
+                                # Keep reviewing other people. The card says
+                                # this person is not filed and offers a retry.
                                 m.failed = True
                 error = ""
             except InvalidResponse:
@@ -552,7 +658,7 @@ class CapturePage(QWidget):
         if not error:
             if card:
                 card.m.failed = False
-                card.m.changes = data
+                card.m.changes, card.m.rejected = data
                 card.render()
             else:
                 if not data:
@@ -594,12 +700,14 @@ class CapturePage(QWidget):
                     for c in changes
                     if c.key and c.key not in ("phone", "email", "tags", "aliases")
                 ]
-                if (
-                    len(set(keys)) != len(keys)
-                    or p
-                    and any(existing is p for existing, _, _ in groups)
-                ):
-                    raise ValueError
+                if len(set(keys)) != len(keys):
+                    key = next(k for k in keys if keys.count(k) > 1)
+                    raise Problem(tr("「{name}」的{field}只能选一条。",
+                                     name=p.name if p else card.name.text().strip(),
+                                     field=field_label(key)))
+                if p and any(existing is p for existing, _, _ in groups):
+                    raise Problem(tr("「{name}」出现在两张卡片中，请只在一张里归档。",
+                                     name=p.name))
                 groups.append((p, plain(card.name.text()) if not p else "", changes))
         return groups
 
@@ -614,15 +722,22 @@ class CapturePage(QWidget):
         self.toggle.setText(tr("取消全选") if self.all_checked() else tr("全选"))
         self.count.setVisible(bool(self.cards))
         self.save.setVisible(bool(self.cards))
+        for card in self.cards:
+            card.effect.setText(card.describe())
         try:
             n = sum(len(changes) + int(p is None) for p, _, changes in self.groups())
-            self.count.setText(tr("已选择 {n} 项", n=n))
+            text = tr("已选择 {n} 项", n=n)
+            # Say who will not be filed, so a partial save is never a surprise.
+            unfiled = sum(card.m.target is None or card.m.failed for card in self.cards)
+            if unfiled:
+                text += " · " + trn("{n} 人暂不归档", unfiled)
+            self.count.setText(text)
+        except Problem as e:
+            n = 0
+            self.count.setText(str(e))
         except ValueError:
             n = 0
             self.count.setText(tr("请检查所选内容和日期。"))
-        if any(card.m.failed for card in self.cards):
-            self.count.setText(tr("请先处理未通过校验的人物"))
-            n = 0
         self.save.setEnabled(bool(n) and enabled and not self.saving)
 
     def commit(self):

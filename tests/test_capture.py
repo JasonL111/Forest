@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from forest.capture import Change, SECTIONS, parse, resolve
+from forest.capture import Change, Rejected, SECTIONS, parse, resolve
 from forest.llm import capture
 from forest.vault import Library, batch, body
 from forest.vault.encrypted import PrivateLibrary
@@ -53,9 +53,7 @@ def row(op, value, **extra):
     "raw",
     [
         row("mine", "我没有答应给他发报告"),
-        row("role", "听老李说他可能要离职"),
         row("write", "tea"),
-        row("org", "tea", path="file"),
         row("phone", "tea"),
         row("custom", "tea", field="last_contact"),
         row("important", "tea"),
@@ -229,7 +227,8 @@ def test_batched_discovery(lib, monkeypatch):
         len(set(calls)) == 140 and len(a.ids) == 140 and a.target is None and not b.ids
     )
     a.target = "0"
-    assert session.detail(a)[0].day == TODAY
+    changes, rejected = session.detail(a)
+    assert changes[0].day == TODAY and not rejected
     session.stop.set()
     with pytest.raises(InterruptedError):
         session.discover()
@@ -329,3 +328,84 @@ def test_latin_alias_fallback_is_bounded_and_ambiguous(lib, monkeypatch):
     assert match.ids == ["one", "two"] and match.target is None
     session.text = "去Georgetown和George2及my_George吃饭"
     assert not session.discover()
+
+
+NOTE = "Momo今天把King给揍了，我送了俩人每人一块儿汉白玉，后面Momo给我介绍了齐天集团的张总。"
+
+
+def note_row(op, value, source, **extra):
+    return dict(op=op, value=value, source=source, uncertain=False, **extra)
+
+
+def test_common_slips_are_repaired_from_the_users_own_sentence():
+    gift = parse(note_row("exchange", "一块儿汉白玉", "我送了俩人每人一块儿汉白玉",
+                          kind="送礼", date="今天", occasion=None, note=""), NOTE, TODAY, None)
+    # The clause lacked the date, so the whole sentence becomes the evidence.
+    assert gift.day == TODAY and not gift.defaulted and gift.source == NOTE
+    intro = parse(note_row("introduction", "齐天集团的张总", "后面Momo给我介绍了齐天集团的张总",
+                           date="今天", kind="送礼"), NOTE, TODAY, None)
+    assert (intro.op, intro.value, intro.day, intro.kind) == ("introduction", "齐天集团的张总", None, "")
+    met = parse(note_row("met", "今天", "后面Momo给我介绍了齐天集团的张总"), NOTE, TODAY, None)
+    assert met.value == TODAY.isoformat()
+    reworded = parse(note_row("impression", "被Momo揍了", "Momo今天把King给揍了"), NOTE, TODAY, None)
+    assert (reworded.value, reworded.uncertain, reworded.hint) == (
+        "Momo今天把King给揍了", True, "reworded")
+    text = "听老李说他可能要离职"
+    hearsay = parse(row("role", text), text, TODAY, None)
+    assert (hearsay.op, hearsay.value, hearsay.uncertain, hearsay.hint) == (
+        "impression", text, True, "hearsay")
+    # An amount the note never mentions is dropped, never written.
+    gift = parse(note_row("exchange", "一块儿汉白玉", NOTE, kind="送礼", amount="500"),
+                 NOTE, TODAY, None)
+    assert not gift.amount and gift.defaulted
+
+
+@pytest.mark.parametrize("raw,reason", [
+    (note_row("exchange", "一块儿汉白玉", NOTE, kind="送礼", date="2026-12-16"), "date"),
+    (note_row("org", "齐天集团有限公司", NOTE), "value"),
+    (note_row("org", "齐天集团", "张总在齐天集团"), "source"),
+    (note_row("exchange", "一块儿汉白玉", NOTE, kind="gift"), "kind"),
+    (note_row("interaction", "吃饭", "下周三和他吃饭"), "date"),
+    (note_row("mine", "发报告", "我没有答应给他发报告"), "promise"),
+    ("not a row", "format"),
+])
+def test_rejections_carry_a_reason(raw, reason):
+    text = NOTE + "下周三和他吃饭。我没有答应给他发报告。"
+    with pytest.raises(Rejected) as e:
+        parse(raw, text, TODAY, None)
+    assert e.value.reason == reason
+
+
+def detail_session(monkeypatch, replies, people=None):
+    sent = []
+
+    def fake(sock, key, messages, *args, **kw):
+        sent.append(messages[0]["content"])
+        yield json.dumps({"changes": replies[min(len(sent), len(replies)) - 1]})
+
+    monkeypatch.setattr(capture.client, "prompt_tokens", lambda *a, **kw: 50)
+    monkeypatch.setattr(capture.client, "stream_chat", fake)
+    session = capture.Session("", "", 4096, threading.Event(), NOTE, TODAY,
+                              people or {}, lambda k: None)
+    return session, sent
+
+
+def test_one_bad_row_no_longer_fails_the_person(monkeypatch):
+    good = note_row("exchange", "一块儿汉白玉", "我送了俩人每人一块儿汉白玉", kind="送礼", date="今天")
+    bad = note_row("org", "齐天集团有限公司", NOTE)
+    session, sent = detail_session(monkeypatch, [[good, good, bad, {"op": "write"}]])
+    changes, rejected = session.detail(capture.Match("Momo", [], "new"))
+    assert [c.op for c in changes] == ["exchange"] and len(sent) == 1
+    assert rejected == [("org", "齐天集团有限公司", "value"), ("", "", "op")]
+    # Nothing usable: ask once more, then report the reasons instead of failing.
+    session, sent = detail_session(monkeypatch, [[bad], [bad]])
+    assert session.detail(capture.Match("Momo", [], "new")) == ([], [("org", "齐天集团有限公司", "value")])
+    assert len(sent) == 2 and "Retry" in sent[1]
+
+
+def test_values_the_profile_already_has_are_not_suggested(lib, monkeypatch):
+    p = lib.create_person("momo", "Momo", [("org", "齐天集团"), ("tags", ["齐天集团"])])
+    rows = [note_row("org", "齐天集团", NOTE), note_row("tags", "齐天集团", NOTE),
+            note_row("name", "Momo", NOTE)]
+    session, _ = detail_session(monkeypatch, [rows], {"p0": p})
+    assert session.detail(capture.Match("Momo", ["p0"], "p0")) == ([], [])
