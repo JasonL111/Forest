@@ -1,6 +1,7 @@
 """Stateless Capture inference using the running Forest socket."""
 
 import json
+import re
 from dataclasses import dataclass, field
 
 from ..capture import OPS, parse, plain
@@ -15,6 +16,7 @@ DISCOVER = (
 Find all named individuals in input, including nicknames, titles and identifying descriptions.
 Return {"people":[{"mention":"exact input substring","ids":["p0"],"named":true}]}.
 Include every plausible id from this catalog batch (name, aliases, org, role, location).
+Check every name, including Latin names touching Chinese characters. Preserve input casing.
 Use [] for no match. Set named true only for an explicit personal name, never a title or description. Omit anonymous people. Group repeated mentions of one person."""
 )
 EXTRACT = (
@@ -35,11 +37,17 @@ For met, birthday and next_contact use exact date phrase as value. Only explicit
 Interaction may include occasion. Exchange requires kind from """
     + ", ".join(EXCHANGE_TYPES)
     + """;
-may include occasion, note, amount as exact strings. Gift alone is not interaction.
+use the exact item phrase including quantity as value for gifts. If the user sent the
+same gift to both named people, include the gift for each target separately. Do not
+change per-person quantities. Optional occasion, note and amount must be literal text. Gift alone is not interaction.
 Important requires repeat once/weekly/monthly/yearly. For fulfillment use complete with exact open task title,
 never add a duplicate promise. For obsolete profile data only, remove with field and exact old value.
 For custom include field as a short label. No extra keys. Return empty changes if nothing supported."""
 )
+
+
+class InvalidResponse(ValueError):
+    """The model did not return a valid, evidence-backed result."""
 
 
 class Capacity(Exception):
@@ -52,6 +60,7 @@ class Match:
     ids: list = field(default_factory=list)
     target: str | None = None
     changes: list = field(default_factory=list)
+    failed: bool = False
 
 
 def identity(p):
@@ -114,15 +123,19 @@ class Session:
                 return validate(json.loads(raw))
             except client.AuthError:
                 raise
-            except (
-                client.ClientError,
-                ValueError,
-                KeyError,
-                TypeError,
-                AttributeError,
-            ):
+            except client.ClientError:
                 if attempt:
                     raise
+            except (ValueError, KeyError, TypeError, AttributeError):
+                if attempt:
+                    raise InvalidResponse from None
+                # Correct common extraction errors without echoing model output.
+                messages[0]["content"] += (
+                    "\nRetry: respond with the required JSON object only. Copy exact spans "
+                    "of input, including punctuation and case. Do not paraphrase. "
+                    "Use JSON booleans, omit optional empty fields and unsupported items. "
+                    "Use literal date phrases, never computed dates."
+                )
 
     def discover(self):
         found = {}
@@ -163,14 +176,32 @@ class Session:
         ids = list(self.people)
         for i in range(0, len(ids) or 1, 128):
             batch(ids[i : i + 128])
+        # A model can omit a name in mixed-script prose. Match complete Latin
+        # tokens even next to Han characters, never George inside Georgetown.
+        # Keep ambiguous matches unresolved and avoid duplicating a known alias.
+        index = {}
+        for key, person in self.people.items():
+            for value in (person.field("name"), *person.aliases):
+                index.setdefault(value.casefold(), set()).add(key)
+        covered = set()
+        for mention, ids in found.items():
+            covered.update(index.get(mention.casefold(), ids))
+        for token in re.finditer(r"[A-Za-z0-9_]+", self.text):
+            # Only supplement names touching CJK text. In free English prose
+            # a common word such as May or Will need not identify a person.
+            before = self.text[max(0, token.start() - 1):token.start()]
+            after = self.text[token.end():token.end() + 1]
+            if not re.search(r"[\u3400-\u9fff]", before + after):
+                continue
+            name = token.group()
+            keys = index.get(name.casefold())
+            if not keys or len(name) < 2 or not name.isalpha() or keys <= covered:
+                continue
+            found.setdefault(name, set()).update(keys)
+            covered.update(keys)
         matches = []
         for name, candidates in found.items():
-            exact = {
-                k
-                for k, p in self.people.items()
-                if name.casefold()
-                in [s.casefold() for s in [p.field("name"), *p.aliases]]
-            }
+            exact = index.get(name.casefold(), set())
             candidates.update(exact)
             target = next(iter(exact)) if len(candidates) == len(exact) == 1 else None
             if not candidates and name in named:
@@ -186,7 +217,12 @@ class Session:
         def validate(obj):
             if set(obj) != {"changes"} or not isinstance(obj["changes"], list):
                 raise ValueError
-            changes = [parse(row, self.text, self.today, p) for row in obj["changes"]]
+            changes = []
+            for row in obj["changes"]:
+                # Some models repeat the sample's empty date on undated ops.
+                if isinstance(row, dict) and "date" in row and row["date"] in ("", None):
+                    row = {k: v for k, v in row.items() if k != "date"}
+                changes.append(parse(row, self.text, self.today, p))
             # The editable new identity already supplies the name.
             return [c for c in changes if p or c.op != "name"]
 

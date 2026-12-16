@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import date
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut, QPainter, QPen, QColor
 from PySide6.QtWidgets import (
     QWidget,
     QHBoxLayout,
@@ -23,8 +23,9 @@ from PySide6.QtWidgets import (
 
 from ..capture import plain
 from ..i18n import tr
-from ..llm.capture import Session, Capacity, identity
+from ..llm.capture import Session, Capacity, InvalidResponse, identity
 from ..vault import batch
+from ..llm import client
 from .labels import field_label
 from .exchanges import type_label
 from .storage import confirm
@@ -48,6 +49,41 @@ def line(layout):
     row = QHBoxLayout()
     layout.addLayout(row)
     return row
+
+
+def caption(text, style="Hint"):
+    w = label(text)
+    w.setObjectName(style)
+    return w
+
+
+def link(layout, text, action):
+    w = button(layout, text, action)
+    w.setProperty("flat", True)
+    return w
+
+
+class ReviewIcon(QWidget):
+    """Draw the empty-state note in the current palette at any display scale."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(60, 60)
+
+    def paintEvent(self, event):
+        color = self.palette().highlight().color()
+        tint = QColor(color)
+        tint.setAlpha(26)
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(tint)
+            painter.drawRoundedRect(0, 0, 60, 60, 19, 19)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(color, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawRoundedRect(17, 14, 26, 32, 5, 5)
+            for y, end in ((23, 37), (30, 37), (37, 31)):
+                painter.drawLine(23, y, end, y)
 
 
 def title(c):
@@ -126,7 +162,7 @@ class Item:
                 self.editors[key] = editor
         if c.defaulted:
             layout.addWidget(label(tr("未指定日期，默认今天")))
-        layout.addWidget(label("“" + c.source + "”"))
+        layout.addWidget(caption("“" + c.source + "”"))
         self.check.toggled.connect(update)
         for editor in self.editors.values():
             editor.textChanged.connect(update)
@@ -149,13 +185,18 @@ class Card(QFrame):
         self.page = page
         layout = QVBoxLayout(self)
         self.inner = QWidget()
+        header = line(layout)
         toggle = button(
-            layout,
+            header,
             m.mention.replace("&", "&&"),
             lambda: self.inner.setVisible(toggle.isChecked()),
         )
+        toggle.setObjectName("CaptureName")
         toggle.setCheckable(True)
         toggle.setChecked(True)
+        header.addStretch()
+        self.toggle = link(header, "", lambda: self.select(not self.all_checked()))
+        self.toggle.hide()
         layout.addWidget(self.inner)
         content = QVBoxLayout(self.inner)
         self.combo = QComboBox()
@@ -191,6 +232,7 @@ class Card(QFrame):
         target = self.combo.itemData(index)
         if target == self.m.target:
             return
+        self.m.failed = False
         self.m.target = target
         self.m.changes = []
         self.render(ready=False)
@@ -207,25 +249,32 @@ class Card(QFrame):
         self.container.addWidget(self.body)
         layout = QVBoxLayout(self.body)
         self.items = []
-        new = self.m.target == "new" and ready
+        new = self.m.target == "new" and ready and not self.m.failed
         self.create.setVisible(new)
         self.create.setChecked(new)
-        if self.m.changes:
-            row = line(layout)
-            button(row, tr("全部选择"), lambda: self.select(True))
-            button(row, tr("全部取消"), lambda: self.select(False))
+        if self.m.failed:
+            layout.addWidget(caption(tr("此人的建议未通过校验。请重试或忽略此人。")))
+            link(layout, tr("重新整理此人"), lambda: self.page.run(self))
+        elif self.m.changes:
             p = self.page.people.get(self.m.target)
             for c in sorted(self.m.changes, key=lambda c: c.op):
                 self.items.append(Item(layout, c, p, self.page.summary))
         elif ready and self.m.target and self.m.target not in ("skip", "new"):
             layout.addWidget(label(tr("没有可归档的建议")))
 
-    def select(self, on):
+    def selectable(self):
         if self.m.target == "new" and not self.create.isHidden():
-            self.create.setChecked(on)
+            yield self.create
         for item in self.items:
-            if not on or item.safe:
-                item.check.setChecked(on)
+            if item.safe or item.check.isChecked():
+                yield item.check
+
+    def all_checked(self):
+        return all(box.isChecked() for box in self.selectable())
+
+    def select(self, on):
+        for box in self.selectable():
+            box.setChecked(on)
 
 
 class CapturePage(QWidget):
@@ -234,6 +283,7 @@ class CapturePage(QWidget):
 
     def __init__(self, win):
         super().__init__()
+        self.setObjectName("CapturePage")
         self.win = win
         self.models = win.models
         self.stop = None
@@ -242,46 +292,59 @@ class CapturePage(QWidget):
         self.saving = False
         self.cards = []
         outer = QHBoxLayout(self)
+        outer.setContentsMargins(22, 20, 22, 20)
+        outer.setSpacing(22)
         left = QVBoxLayout()
         right = QVBoxLayout()
-        outer.addLayout(left, 2)
-        outer.addLayout(right, 3)
-        left.addWidget(label(tr("速记")))
+        for column in (left, right):
+            column.setSpacing(12)
+        outer.addLayout(left, 5)
+        outer.addLayout(right, 6)
+        heading = line(left)
+        heading.addWidget(caption(tr("速记"), "CaptureHeading"))
+        heading.addStretch()
+        link(heading, tr("清空"), self.reset)
         self.input = QPlainTextEdit()
+        self.input.setObjectName("CaptureInput")
+        self.input.setAccessibleName(tr("速记"))
         self.input.setPlaceholderText(
             tr("今天发生了什么？记下你遇见的人、聊过的事，或者任何值得记住的细节。")
         )
         left.addWidget(self.input, 1)
-        self.counter = label("")
-        left.addWidget(self.counter)
-        self.model = label(self.models.status.text)
-        left.addWidget(self.model)
-        button(left, tr("模型管理"), win.show_model)
-        self.status = label("")
+        meta = line(left)
+        self.model = caption(self.models.status.text)
+        meta.addWidget(self.model, 1)
+        self.counter = caption("")
+        meta.addWidget(self.counter)
+        self.status = caption("", "CaptureStatus")
         left.addWidget(self.status)
-        row = line(left)
-        button(row, tr("清空"), self.reset)
-        self.analyze = button(row, tr("智能整理"), self.start)
-        self.cancel = button(row, tr("取消"), self.invalidate)
         self.refs = QPlainTextEdit()
+        self.refs.setObjectName("CaptureRefs")
         self.refs.setReadOnly(True)
-        self.refs.setMaximumHeight(110)
+        self.refs.setMaximumHeight(100)
         self.refs.hide()
-        button(
-            left,
-            tr("引用资料"),
-            lambda: self.refs.setVisible(not self.refs.isVisible()),
-        )
         left.addWidget(self.refs)
+        row = line(left)
+        row.setSpacing(4)
+        link(row, tr("模型管理"), win.show_model)
+        self.ref_button = link(row, tr("引用资料"), self.refs_toggle)
+        self.ref_button.setCheckable(True)
+        row.addStretch()
+        self.analyze = button(row, tr("智能整理"), self.start)
+        self.analyze.setProperty("primary", True)
+        self.cancel = button(row, tr("取消"), self.invalidate)
         row = line(right)
-        button(row, tr("全部选择"), lambda: self.select(True))
-        button(row, tr("全部取消"), lambda: self.select(False))
+        row.addWidget(caption(tr("归档建议"), "CaptureHeading"))
+        row.addStretch()
+        self.toggle = link(row, "", lambda: self.select(not self.all_checked()))
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        right.addWidget(self.scroll)
-        self.count = label("")
-        right.addWidget(self.count)
-        self.save = button(right, tr("确认归档"), self.commit)
+        right.addWidget(self.scroll, 1)
+        footer = line(right)
+        self.count = caption("")
+        footer.addWidget(self.count, 1)
+        self.save = button(footer, tr("确认归档"), self.commit)
+        self.save.setProperty("primary", True)
         self.accepted_text = ""
         self.input.textChanged.connect(self.input_changed)
         for key in ("Ctrl+Return", "Ctrl+Enter"):
@@ -290,6 +353,13 @@ class CapturePage(QWidget):
         self.result.connect(self.finished)
         self.referenced.connect(self.reference)
         self.invalidate()
+
+    def set_status(self, text):
+        self.status.setText(text)
+        self.status.setVisible(bool(text))
+
+    def refs_toggle(self):
+        self.refs.setVisible(self.ref_button.isChecked())
 
     def input_changed(self):
         text = self.input.toPlainText()
@@ -301,7 +371,7 @@ class CapturePage(QWidget):
             finally:
                 self.input.blockSignals(False)
             self.invalidate()
-            self.status.setText(tr("超过 2000 字，请缩短后再整理。"))
+            self.set_status(tr("超过 2000 字，请缩短后再整理。"))
             return
         self.accepted_text = text
         self.invalidate()
@@ -320,20 +390,38 @@ class CapturePage(QWidget):
         self.library = None
         self.people = {}
         self.cards = []
+        self.referenced_keys = set()
         self.refs.clear()
-        self.scroll.setWidget(label(tr("整理后在此核对建议")))
+        self.refs.hide()
+        self.ref_button.setChecked(False)
+        self.ref_button.hide()
+        if self.scroll.widget() is None or self.scroll.widget().objectName() != "CaptureEmpty":
+            empty = QFrame()
+            empty.setObjectName("CaptureEmpty")
+            layout = QVBoxLayout(empty)
+            layout.setSpacing(10)
+            layout.addStretch()
+            layout.addWidget(ReviewIcon(), 0, Qt.AlignmentFlag.AlignHCenter)
+            layout.addWidget(caption(tr("整理后在此核对建议"), "CaptureSubtitle"),
+                             0, Qt.AlignmentFlag.AlignHCenter)
+            hint = caption(tr("确认前不会修改任何资料。"))
+            hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(hint)
+            layout.addStretch()
+            self.scroll.setWidget(empty)
         n = len(self.input.toPlainText())
         self.counter.setText(f"{n} / 2000")
-        self.status.clear()
+        self.set_status("")
         self.busy(False)
 
     def busy(self, value):
         self.cancel.setVisible(value)
+        self.analyze.setVisible(not value)
         self.scroll.setEnabled(not value)
         text = self.input.toPlainText()
         self.analyze.setEnabled(not value and bool(text.strip()) and len(text) <= 2000)
         if value:
-            self.status.setText(tr("正在整理…"))
+            self.set_status(tr("正在整理…"))
         self.summary()
 
     def start(self):
@@ -341,9 +429,10 @@ class CapturePage(QWidget):
             return
         self.invalidate()
         if self.win.scan_errors:
-            self.status.setText(tr("有资料无法读取，请检查资料库。"))
+            self.set_status(tr("有资料无法读取，请检查资料库。"))
             return
         self.library = self.win.library
+        self.ref_button.show()
         self.refs.setPlainText(tr("用于匹配的资料共 {n} 份", n=len(self.win.people)))
         self.today = self.win.today()
         self.people = {
@@ -360,7 +449,7 @@ class CapturePage(QWidget):
                 or m.expected is None
                 or self.models.status.phase == "stopping"
             ):
-                self.status.setText(tr("请在模型管理中检查模型。"))
+                self.set_status(tr("请在模型管理中检查模型。"))
                 self.busy(False)
                 return
             self.waiting = True
@@ -390,8 +479,17 @@ class CapturePage(QWidget):
                     data = session.discover()
                     for m in data:
                         if m.target:
-                            m.changes = session.detail(m)
+                            try:
+                                m.changes = session.detail(m)
+                            except InvalidResponse:
+                                # Keep reviewing other people, but never save a
+                                # failed proposal or silently drop part of a note.
+                                m.failed = True
                 error = ""
+            except InvalidResponse:
+                data, error = None, tr("模型返回的内容无法核对，请重试或简化原文。")
+            except client.ClientError:
+                data, error = None, tr("模型连接异常，请检查模型状态后重试。")
             except Capacity:
                 data, error = None, tr("上下文不足，请缩短输入或调整模型。")
             except Exception:
@@ -405,20 +503,19 @@ class CapturePage(QWidget):
         self.model.setText(status.text)
         if self.stop and status.phase != "ready":
             self.invalidate()
-            self.status.setText(tr("整理失败"))
+            self.set_status(tr("整理失败"))
         if self.waiting and status.phase in ("ready", "failed", "idle", "exited"):
             self.waiting = False
             if status.phase == "ready":
                 self.run(self.pending)
             else:
-                self.status.setText(tr("整理失败"))
+                self.set_status(tr("整理失败"))
                 self.busy(False)
 
     def reference(self, stop, key):
-        if stop is self.stop:
-            self.refs.appendPlainText(
-                " · ".join(filter(None, identity(self.people[key])))
-            )
+        if stop is self.stop and key not in self.referenced_keys:
+            self.referenced_keys.add(key)
+            self.refs.appendPlainText(" · ".join(filter(None, identity(self.people[key]))))
 
     def finished(self, stop, card, outcome):
         if stop is not self.stop:
@@ -426,18 +523,20 @@ class CapturePage(QWidget):
         self.stop = None
         self.pending = None
         data, error = outcome
-        self.status.setText(error)
+        self.set_status(error)
         if error and card:
-            card.m.target = None
-            card.combo.setCurrentIndex(0)
+            card.m.failed = True
             card.render()
         if not error:
             if card:
+                card.m.failed = False
                 card.m.changes = data
                 card.render()
             else:
                 widget = QWidget()
                 layout = QVBoxLayout(widget)
+                layout.setContentsMargins(0, 0, 4, 0)
+                layout.setSpacing(12)
                 self.cards = [Card(self, m) for m in data]
                 for card in self.cards:
                     layout.addWidget(card)
@@ -446,6 +545,9 @@ class CapturePage(QWidget):
                 layout.addStretch()
                 self.scroll.setWidget(widget)
         self.busy(False)
+
+    def all_checked(self):
+        return all(card.all_checked() for card in self.cards)
 
     def select(self, on):
         for card in self.cards:
@@ -474,13 +576,26 @@ class CapturePage(QWidget):
         return groups
 
     def summary(self):
+        enabled = self.scroll.isEnabled()
+        for card in self.cards:
+            card.toggle.setVisible(len(self.cards) > 1 and len(card.items) > 1
+                                   and any(card.selectable()))
+            card.toggle.setText(tr("取消全选") if card.all_checked() else tr("全选"))
+        self.toggle.setVisible(any(any(card.selectable()) for card in self.cards))
+        self.toggle.setEnabled(enabled)
+        self.toggle.setText(tr("取消全选") if self.all_checked() else tr("全选"))
+        self.count.setVisible(bool(self.cards))
+        self.save.setVisible(bool(self.cards))
         try:
             n = sum(len(changes) + int(p is None) for p, _, changes in self.groups())
             self.count.setText(tr("已选择 {n} 项", n=n))
         except ValueError:
             n = 0
             self.count.setText(tr("请检查所选内容和日期。"))
-        self.save.setEnabled(bool(n) and self.scroll.isEnabled() and not self.saving)
+        if any(card.m.failed for card in self.cards):
+            self.count.setText(tr("请先处理未通过校验的人物"))
+            n = 0
+        self.save.setEnabled(bool(n) and enabled and not self.saving)
 
     def commit(self):
         if self.saving or not self.save.isEnabled():
@@ -510,7 +625,7 @@ class CapturePage(QWidget):
             self.win.reminders_page.hide_undo()
             self.reset()
             self.win.rescan()
-            self.status.setText(
+            self.set_status(
                 tr("归档成功")
                 + " · "
                 + tr(
@@ -521,7 +636,7 @@ class CapturePage(QWidget):
         except Exception:
             if lib is self.library:
                 self.invalidate()
-                self.status.setText(tr("归档失败，请检查资料库并重新整理。"))
+                self.set_status(tr("归档失败，请检查资料库并重新整理。"))
         finally:
             self.saving = False
             self.summary()

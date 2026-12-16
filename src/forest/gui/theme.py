@@ -485,6 +485,23 @@ QTableWidget#ImportTable QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox#ImportBulk {{ background: {t.field}; border: 1px solid transparent; border-radius: 7px;
                        padding: 4px 26px 4px 10px; color: {t.text}; }}
 QComboBox#ImportBulk::drop-down {{ border: none; width: 22px; }}
+QLabel#CaptureHeading {{ color: {t.text}; font-size: 19px; font-weight: 600; min-height: 32px; }}
+QFrame#CaptureEmpty {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 16px; }}
+QLabel#CaptureSubtitle {{ color: {t.text}; font-size: 15px; font-weight: 600; }}
+#CapturePage QPushButton[flat="true"] {{ padding: 5px 8px; font-size: 13px;
+                                        color: {_mix(t.accent, t.text, 0.22)}; }}
+#CapturePage QPushButton[flat="true"]:checked {{ background: {t.accent_soft}; }}
+#CapturePage #Card QLineEdit {{ background: {t.field}; }}
+#CapturePage QPushButton[primary="true"] {{ border-radius: 10px; padding: 8px 17px; }}
+QLabel#CaptureStatus {{ color: {t.secondary}; font-size: 13px; }}
+QPlainTextEdit#CaptureInput, QPlainTextEdit#CaptureRefs {{
+    background: {t.card}; color: {t.text}; border: 1px solid {t.hairline};
+    border-radius: 16px; padding: 14px; font-size: 15px; }}
+QPlainTextEdit#CaptureInput:focus {{ border: 1px solid {t.accent}; }}
+QPlainTextEdit#CaptureRefs {{ font-size: 12px; padding: 9px; border-radius: 10px; }}
+QPushButton#CaptureName {{ background: transparent; color: {t.text}; text-align: left;
+                          font-size: 16px; font-weight: 600; border: none; padding: 5px 8px; }}
+QPushButton#CaptureName:hover {{ background: {t.field}; }}
 QPlainTextEdit#DiffView {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px;
                            color: {t.text}; font-family: monospace; }}
 QCalendarWidget QWidget {{ alternate-background-color: {t.field}; }}

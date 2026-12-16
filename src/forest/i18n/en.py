@@ -7,6 +7,13 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 
 EN: dict[str, str | tuple[str, str]] = {
     # ---- Capture
+    "确认前不会修改任何资料。": "Nothing is saved until you confirm.",
+    "模型连接异常，请检查模型状态后重试。": "Check the model connection and try again.",
+    "归档建议": "Review",
+    "此人的建议未通过校验。请重试或忽略此人。": "Could not verify these changes. Retry or exclude this person.",
+    "请先处理未通过校验的人物": "Resolve failed suggestions first",
+    "重新整理此人": "Retry this person",
+    "模型返回的内容无法核对，请重试或简化原文。": "Could not verify the model response. Retry or simplify the note.",
     "用于匹配的资料共 {n} 份": "Profiles used for matching — {n}",
     "人物印象": "Personal impressions",
     "近期关注": "Current interests",
@@ -25,8 +32,8 @@ EN: dict[str, str | tuple[str, str]] = {
     "新增人物": "New contact",
     "忽略此人": "Exclude person",
     "更新资料": "Update profile",
-    "全部选择": "Select all",
-    "全部取消": "Deselect all",
+    "全选": "Select all",
+    "取消全选": "Deselect all",
     "没有可归档的建议": "No changes to save",
     "速记": "Capture",
     "今天发生了什么？记下你遇见的人、聊过的事，或者任何值得记住的细节。": "What would you like to remember? Write about someone you met, a conversation, or a detail worth keeping.",

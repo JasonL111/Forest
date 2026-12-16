@@ -3111,3 +3111,59 @@ def test_capture_cancel_failure_and_close(win, monkeypatch):
     pending = page.stop = threading.Event()
     assert win.close()
     assert pending.is_set() and not page.input.toPlainText()
+
+
+def test_capture_mixed_names_retry_and_selection(win, app, monkeypatch):
+    """A malformed first response must not starve the next contact."""
+    import json
+    from forest.gui.llm_control import Status
+    from forest.llm import client
+
+    for name in ("Momo", "George"):
+        win.library.create_person(name.lower(), name)
+    win.rescan()
+    win.show_capture()
+    page = win.capture_page
+    note = "今天Momo把George给打倒在地了，我寄给俩人各自送了两块汉白玉"
+    page.input.setPlainText(note)
+    assert page.toggle.isHidden()
+    calls = []
+
+    def fake(sock, key, messages, *args, **kwargs):
+        data = json.loads(messages[1]["content"])
+        if "catalog" in data:
+            yield json.dumps({"people": [{"mention": "Momo", "ids": []}]})
+            return
+        who = data["target"]
+        calls.append(who)
+        if who == "Momo" and calls.count(who) <= 2:
+            yield '{"changes":[{"op":"invalid"}]}'
+            return
+        yield json.dumps({"changes": [dict(op="exchange", source=note,
+                          value="两块汉白玉", kind="送礼", uncertain=False, date="今天")]})
+
+    monkeypatch.setattr(client, "prompt_tokens", lambda *a, **kw: 100)
+    monkeypatch.setattr(client, "stream_chat", fake)
+    monkeypatch.setattr(win.models, "running_ctx", 4096)
+    monkeypatch.setattr(win.models, "status", Status("ready", "OK"))
+    page.analyze.click()
+    assert wait_for(app, lambda: len(page.cards) == 2), page.status.text()
+    assert calls == ["Momo", "Momo", "George"]
+    assert all(n in page.refs.toPlainText() for n in ("Momo", "George"))
+    assert not page.save.isEnabled() and page.input.toPlainText() == note
+    first, second = page.cards
+    assert first.m.failed and second.items[0].check.isChecked()
+    page.run(first)
+    assert wait_for(app, page.save.isEnabled)
+    assert calls[-1] == "Momo" and page.refs.toPlainText().count("Momo") == 1
+    assert page.toggle.text() == "取消全选"
+    page.toggle.click()
+    assert not page.save.isEnabled() and page.toggle.text() == "全选"
+    first.items[0].check.setChecked(True)
+    assert page.toggle.text() == "全选"
+    page.toggle.click()
+    assert page.toggle.text() == "取消全选"
+    page.save.click()
+    assert not page.cards
+    for name in ("momo", "george"):
+        assert win.people[name].body.count("两块汉白玉") == 1

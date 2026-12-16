@@ -316,3 +316,16 @@ def test_multiple_named_new_people(monkeypatch):
         "", "", 2048, threading.Event(), "Alice and Bob", TODAY, {}, None
     )
     assert [m.target for m in session.discover()] == ["new", "new"]
+
+
+def test_latin_alias_fallback_is_bounded_and_ambiguous(lib, monkeypatch):
+    people = {k: lib.create_person(k, k, [("aliases", ["George"])])
+              for k in ("one", "two")}
+    monkeypatch.setattr(capture.client, "prompt_tokens", lambda *a, **kw: 50)
+    monkeypatch.setattr(capture.client, "stream_chat", lambda *a, **kw: ['{"people":[]}'])
+    session = capture.Session("", "", 4096, threading.Event(),
+                              "今天和GEORGE见面", TODAY, people, None)
+    match, = session.discover()
+    assert match.ids == ["one", "two"] and match.target is None
+    session.text = "去Georgetown和George2及my_George吃饭"
+    assert not session.discover()
