@@ -26,6 +26,10 @@ finish-args:
   # Network: only for downloading a preset model from huggingface.co when the
   # user presses 下载.  The model's sub-sandbox has no network.
   - --share=network
+  # Sound: only the microphone for 听写 on 速记, opened while the user is
+  # dictating and closed on 完成 or 取消.  The model's sub-sandbox has no
+  # sound; its guard refuses to start if it can reach any socket.
+  - --socket=pulseaudio
   # No --filesystem: the notes library is opened through the file chooser
   # portal, which grants access to that one folder.
 

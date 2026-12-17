@@ -79,13 +79,15 @@ bubblewrap 不能在 Flatpak 里面再套一层，所以用 Flatpak 自己的子
 - 没有任何文件夹，只给两样：模型文件只读（`--sandbox-expose-path-ro`），
   socket 文件夹可写（`--sandbox-expose-path`，在 `~/.var/app/<应用 ID>/.runtime/run`）；
 - 只给显卡（`--sandbox-flag=share-gpu`），没有窗口、声音、D-Bus；
+  forest 本身为「听写」申请了声音（`--socket=pulseaudio`），只在听写时打开麦克风，子沙箱拿不到；
+- 下载了语音组件时，它和模型文件一样只读开放、启动前核对 SHA-256；
 - API 密钥走管道（`--forward-fd`），不落盘；
 - 环境变量清空（`--clear-env`）；
 - `--watch-bus`：forest 退出（包括被强杀）时，子沙箱跟着结束。
 
 子沙箱里先跑 `src/forest/llm/subsandbox_guard.py`，从里面检查一遍再启动 llama-server：
 `/.flatpak-info` 里没有网络、没有 socket、除显卡外没有设备、没有多余的文件夹和 D-Bus；
-除 `lo` 外没有网卡；模型文件可读且只读；主目录下除了通往模型文件的那条路什么都看不到；
+除 `lo` 外没有网卡；模型文件（和语音组件）可读且只读；主目录下除了通往模型文件的那条路什么都看不到；
 设置文件夹和日志文件夹不存在；文档门户里没有文件（笔记库是通过门户授权的，子沙箱必须看不到）。
 任何一项不对就打印原因、退出码 121，llama-server 不会启动。都通过后把 RLIMIT_CORE 设为 0
 （子沙箱是门户启动的，不继承 forest 自己的限制），再尝试安装 [Landlock 附加规则](../docs/SECURITY-MODEL.md#landlock-附加文件隔离)，

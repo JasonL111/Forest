@@ -3447,6 +3447,7 @@ def test_dictation_messages(win, app, dictation_env, monkeypatch):
     assert not any(made[-1].buffer) and sent == []
     # only what fits under 2000 characters goes in
     page.input.setPlainText("字" * 1998)
+    page.input.moveCursor(page.input.textCursor().MoveOperation.End)
     page.dictate.click()
     assert wait_for(app, lambda: made[-1].seconds >= 0.6)
     page.dictate_done.click()
