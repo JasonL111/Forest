@@ -18,7 +18,14 @@ A question that mentions 生日 gets 笔记里没有; one containing ECHO-NOTES 
 back the file names of the notes it was sent.  /apply-template joins the
 messages, and /tokenize counts one token per two characters, or 100000 when
 the text contains HUGE-PROMPT.
+
+With --mmproj it reads the voice part, says so, and reports
+modalities.audio in /props.  A message with input_audio gets back
+你好世界 when the WAV holds any sound; silence (forest's overwrite) gets
+nothing, and both are printed as "audio <bytes> silent|sound".
 """
+
+import base64
 
 import json
 import re
@@ -58,6 +65,10 @@ def main():
     with open(keyfile) as f:
         key = f.read().strip()
     print(f"key length {len(key)}", flush=True)
+    voice = opt(args, "--mmproj")
+    if voice:
+        with open(voice, "rb") as f:
+            print(f"voice part {len(f.read())} bytes", flush=True)
     if kind.startswith(b"crash-on-load"):
         print("ggml_backend_cuda_buffer_type_alloc_buffer: allocating 9000 MiB failed: out of memory", flush=True)
         return 1
@@ -85,7 +96,9 @@ def main():
             self.wfile.write(body)
 
         def do_GET(self):
-            if self.path == "/health":
+            if self.path == "/props":
+                self._send(200, json.dumps({"modalities": {"vision": False, "audio": bool(voice)}}).encode())
+            elif self.path == "/health":
                 if time.monotonic() < ready_at:
                     self._send(503, b'{"error":{"message":"Loading model"}}')
                 else:
@@ -111,6 +124,16 @@ def main():
             msgs = body.get("messages", [])
             last = msgs[-1].get("content", "") if msgs else ""
             pieces = PIECES
+            if isinstance(last, list):
+                audio = next((p["input_audio"] for p in last if p.get("type") == "input_audio"), None)
+                if audio is None or not voice:
+                    self._send(400, b'{"error":{"message":"audio input is not supported"}}')
+                    return
+                pcm = base64.b64decode(audio["data"])[44:]
+                silent = not any(pcm)
+                print(f"audio {len(pcm)} {'silent' if silent else 'sound'}", flush=True)
+                pieces = [] if silent else ["你好", "世界"]
+                last = ""
             hit = next((text for k, text in scripted if k in last), None)
             if hit is not None:
                 pieces = [hit[i:i + 2] for i in range(0, len(hit), 2)]

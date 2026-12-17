@@ -522,6 +522,9 @@ QLabel#CaptureHeading {{ color: {t.text}; font-size: 23px; font-weight: 600; min
 #CapturePage QPushButton[primary="true"]:focus {{ border-color: {t.secondary}; }}
 #CapturePage QPushButton[primary="true"]:disabled {{ background: {t.field}; color: {t.secondary}; }}
 QLabel#CaptureStatus {{ color: {t.secondary}; font-size: 13px; }}
+#CapturePage QPushButton#DictateButton, #CapturePage QPushButton#DictateCancel {{
+    border-radius: 17px; padding: 7px 16px; }}
+QLabel#RecordingDot {{ background: {t.danger}; border-radius: 4px; }}
 QPlainTextEdit#CaptureInput, QPlainTextEdit#CaptureRefs {{
     background: {_mix(t.window, t.card, 0.7) if t.dark else t.card}; color: {t.text};
     border: 1px solid {t.hairline}; border-radius: 18px; padding: 20px; font-size: 16px;

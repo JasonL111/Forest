@@ -53,6 +53,8 @@ class ModelFile:
 
     @property
     def label(self) -> str:
+        if self.voice:
+            return tr("{model} 语音组件", model=self.voice.label)
         return self.preset.label if self.preset else self.name
 
 
