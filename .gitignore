@@ -8,3 +8,5 @@ dist/
 packaging/cache/
 # written by packaging/version.py stamp
 src/forest/_version.py
+
+opencode.json*
