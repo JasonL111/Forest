@@ -1,7 +1,7 @@
 # Forest Android · A03 可判定虚构场景（CONTRACT-CASES）
 
 - 状态：**DRAFT · PENDING INDEPENDENT REVIEW**。本文件是接口契约的虚构检验场景设计，所有案例均为 `NOT_RUN`；未执行代码、构建、测试、真机或自动化核对。
-- 输入：A03 接口契约见 [CONTRACTS.md](CONTRACTS.md)；安全编号来自 A02 两份文档（输入基线 `b4f7eb9ad2bdddc5d878fb01026e6a16b84243c8d3ef21d1fc018c342a466bb8`，按监制通知已通过 Android 内部文档验收并合并）；规划与 Linux B0 为 `b7a1e533c102833cdd2f608ffb41abf975f6571cb13becc3da0fb1b8ae2e8437`。Windows 仅完成文档复核，运行时状态为 `UNKNOWN`，本轮不宣称任何 Windows 验证或协议冻结。
+- 输入：A03 接口契约见 [CONTRACTS.md](CONTRACTS.md)；安全编号来自 A02 两份文档（输入基线 `b4f7eb9ad2bdddc5d878fb01026e6a16b84243c8d3ef21d1fc018c342a466bb8`，按监制通知已通过 Android 内部文档验收并合并）；规划与 Linux B0 为 `b7a1e533c102833cdd2f608ffb41abf975f6571cb13becc3da0fb1b8ae2e8437`。Windows 仅完成文档复核，运行时状态为 `UNKNOWN`，本轮不宣称任何 Windows 验证或协议冻结。本文件仅以当前输入为范围，未纳入其他 Worktree 成果，不推断项目未开展。
 - 范围：只映射 A03 实际涉及的保障；未覆盖项去向见文末及 CONTRACTS.md 第 12 节；G0 未通过，不进入 P1。场景只为语言无关假实现设计，后续 A03-3 才另授权编写 Kotlin 类型/接口/假实现及测试。
 - 表格约定：每行是一个可独立裁决的虚构场景，顺序为事件顺序；`状态` 全部为 `NOT_RUN`；验证方式列出未来假实现应记录的断言/证据，不表示已执行。真实资料、真实库、真实密钥、真实口令、真实路径/URI 均未读取或使用。
 
@@ -11,9 +11,9 @@
 - `MD-BOM-CRLF`：含 UTF-8 BOM、CRLF、无末尾换行、注释、未知标量字段、多行正文、已知承诺字段的虚构 Markdown。`MD-COMPLEX`：含锚点/别名/嵌套结构/重复键等不支持结构的虚构 Markdown。`MD-BAD-UTF8`：非 UTF-8/未闭合 frontmatter 的虚构条目。
 - `ASSET-EXIF`：带 GPS/EXIF/ICC/注释标记的既有虚构 JPEG 字节；`ASSET-BAD`：损坏/截断的虚构图片字节；`ASSET-ATTACH`：虚构附件字节；均有固定虚构摘要，不触发真实图片解码。
 - `MSG-PERSONA`：含虚构 HTML/脚本样式文本、远程图片占位与链接的只读 Markdown，不包含真实 URL 或可执行资源。
-- `PKG-OK`：由假实现模拟的 RMVAULT1 v1 正式默认参数密文包（F01 真实夹具当前缺失，仅边界替身）；`PKG-TAMPER`：盐/标签/密文翻转；`PKG-BADPARAM`：非正式默认或未知版本/KDF；`PKG-HIDDEN`：含 `people/.hidden.md`；`PKG-TRAV`：含穿越/重复/PAX 长路径/链接/特殊项的恶意归档；`PKG-BOMB`：认证体篡改的 gzip 炸弹样本（仅假长度/假解包计数）。
+- `PKG-OK`：由假实现模拟的 RMVAULT1 v1 正式默认参数密文包（F01 真实夹具不在当前输入范围，仅边界替身）；`PKG-TAMPER`：盐/标签/密文翻转；`PKG-BADPARAM`：非正式默认或未知版本/KDF；`PKG-HIDDEN`：含 `people/.hidden.md`；`PKG-TRAV`：含穿越/重复/PAX 长路径/链接/特殊项的恶意归档；`PKG-BOMB`：认证体篡改的 gzip 炸弹样本（仅假长度/假解包计数）。
 - `PROV-LOCAL`：支持单文档、关闭后重开读回、无覆盖新建、可验证本地的虚构提供方；`PROV-CLOUD`：声明可能云同步/留存的虚构提供方；`PROV-SHORT`、`PROV-REVOKE`、`PROV-REPLACE`、`PROV-UNVERIFIABLE` 为对应故障替身。
-- `T-LEAP`：虚构固定时钟 2024-02-29；`T-YEAR`：2024-12-31→2025-01-01；`MTIME-0`：tar 成员 mtime=0（与真实纪元零不可区分）；`MTIME-1700000000`：非零秒值样本；gzip 头时间、文件系统时间、业务日期各自独立。
+- `T-F02`：F02 公开设计需求固定业务日期 2027-03-05；业务日期与文件时间/归档时间/gzip 头时间分开。`T-LEAP`：额外虚构固定时钟 2024-02-29；`T-YEAR`：2024-12-31→2025-01-01；`MTIME-0`：tar 成员 mtime=0（与真实纪元零不可区分）；`MTIME-1700000000`：非零秒值样本；gzip 头时间、文件系统时间、业务日期各自独立。
 - 口令向量只用码点表示（非真实口令）：`10×U+0061 + U+0065 + U+0301`、`10×U+0061 + U+00E9`、`11×U+0061 + U+00E9`、`11×U+0061 + U+0065 + U+0301`、`10×U+0061 + U+1F600`、`11×U+0061 + U+1F600`、`U+0020 + 10×U+0061 + U+0020`。
 - `SENTINEL`：仅用于泄露检测的虚构标记串（同时代表虚构人名/路径/异常/口令片段）；不得出现在契约错误对象、UI、日志或可序列化状态中。
 
@@ -63,7 +63,7 @@
 | FC-040 | C-V01,C-S01 | V01,S02,S03 | SP-008,SP-029,SP-075 / TC-005,TC-017 | LIB-A Active E1 获取 snapshot S1/handle H1；随后手动锁定并重新认证 E2 | 锁定→使用旧 H1/snapshot S1 调 readRaw/export→使用 E2 仍用 H1 | H1/S1 返回 `LOCKED` 或 `STALE_SESSION`；无数据/无导出 | LIB-A v1 不变；无导出文件 | 无旧内容可见；安全错误/无操作 | 锁后旧快照不可读/导出；旧句柄不因重新认证恢复；不泄露旧内容 | 查假句柄/快照拒绝矩阵与导出调用0；标记 NOT_RUN | NOT_RUN |
 | FC-041 | C-V03,C-K02 | V03,V02,K02 | SP-009,SP-028 / TC-006 | LIB-A Active v1，旧口令有效，新口令通过 K01；`.enc` 对象摘要基线 | changePassphrase(当前,新)→验证旧口令→重包裹同一主密钥→重认证索引→原子提交→重开验证 | `COMMITTED(v2)`；旧口令开新meta失败 `AUTH_FAILED`；新口令成功；`.enc` 字节摘要不变 | LIB-A 新元数据 v2，对象字节不变；旧备份副本仍可被旧口令解旧内容（仅假演示） | 成功提示必须同时披露“旧备份/旧导出仍可能解密，改密不撤销旧备份”及泄密另建库指引 | 不换主密钥；不改/不删 `.enc`；不承诺撤销旧备份；不落明文/口令 | 查假meta/对象摘要、新旧口令结果、UI披露字段；标记 NOT_RUN | NOT_RUN |
 | FC-042 | C-V03,C-V02 | V03,V02 | SP-009,SP-028 / TC-006,TC-011 | LIB-A v1；在改密元数据替换前/后、目录同步/回执处注入中断 | changePassphrase→各断点强杀/失败→重开→必要时reconcile | 重开仅见完整旧版或完整新版；同步不确定时 `OUTCOME_UNKNOWN` 后核实；无半写meta | 无半写索引/无明文/对象未变；旧会话提交在校验点因版本/头变化被拒 | 恢复界面提示结果/披露旧备份风险；不显示半成功 | 不半写meta；不损对象；不旧会话覆盖新meta；不盲重试；不写明文/密钥 | 查假逐断点时间线、重开摘要、旧会话commit拒绝；标记 NOT_RUN | NOT_RUN |
-| FC-043 | C-V03,C-K02 | V03,U01 | SP-009,SP-011 / TC-006,TC-003 | LIB-A Active v1；改密当前口令错误样本、新口令过短向量（11码点预组合）分别尝试 | changePassphrase→当前验证/新口令K01检查→返回 | 当前错 `AUTH_FAILED`；新口令短 `PASSPHRASE_TOO_SHORT`；无提交 | 库 v1/对象/头部字节不变；无明文 | 安全错误提示；不区分认证细节；无口令长度内部细节 | 不改meta/对象；不自动重试；不落盘/日志口令；不暴露原始异常 | 查假指纹/错误对象与文案键；标记 NOT_RUN | NOT_RUN |
+| FC-043 | C-V03,C-K02 | V03,K02,U01 | SP-009,SP-011 / TC-006,TC-003 | LIB-A Active v1；改密当前口令错误样本、新口令过短向量（11码点预组合）分别尝试 | changePassphrase→当前验证/新口令K01检查→返回 | 当前错 `AUTH_FAILED`；新口令短 `PASSPHRASE_TOO_SHORT`；无提交 | 库 v1/对象/头部字节不变；无明文 | 安全错误提示；不区分认证细节；无口令长度内部细节 | 不改meta/对象；不自动重试；不落盘/日志口令；不暴露原始异常 | 查假指纹/错误对象与文案键；标记 NOT_RUN | NOT_RUN |
 | FC-044 | C-V03,C-M05 | V03,M04,U06 | SP-030,SP-029 / TC-013 | LIB-A v1 Active，含 `P-ALPHA`；`P-BETA` 为另一个活跃人物 | trash(P-ALPHA)→索引逻辑映射提交→listTrash→recover(无同名冲突)→提交 | 两步均 `COMMITTED`；对象保持认证读取成功；无 `.forest-trash` 目录请求 | P-ALPHA 先仅在回收列表，后恢复活跃；对象/索引映射完整；无明文回收目录 | 活跃视图移除/回收显示/恢复成功；焦点/列表更新 | 不创建明文 `.forest-trash` 目录/不复制对象；不覆盖他人；不导出回收项 | 查假索引映射、目录扫描无回收目录/明文、认证读取日志；标记 NOT_RUN | NOT_RUN |
 | FC-045 | C-V03,C-M05,C-U04 | V03,U06 | SP-030,SP-031 / TC-013 | LIB-A v1，`P-ALPHA` 在回收列表；活跃库已有同名/同逻辑项 `P-BETA` | recover(trashItem P-ALPHA)→检查目标存在→返回冲突→尝试提交 | `RecoverOutcome.CONFLICT(existingPersonId=P-BETA)`；不提交覆盖版本 | P-BETA 活跃完整；P-ALPHA 仍在回收；无覆盖/无删除 | 回收屏显示冲突与“未覆盖；请人工核对”；焦点留在条目 | 不覆盖同名；不自动改名/合并/删除任一；不报恢复成功 | 查假冲突返回/两对象摘要/活跃与回收列表；标记 NOT_RUN | NOT_RUN |
 | FC-046 | C-V03,C-K03 | V03,K03 | SP-029 / TC-013,TC-005 | LIB-A v1，回收列表项对应对象被篡改/截断 | recover(trashItem)→_read 认证→失败→返回 | `AUTH_FAILED`；无明文/无恢复提交 | 现有活跃库不变；回收项仍保留但不可恢复；无覆盖 | 安全提示；不显示对象/路径/认证细节 | 不恢复损坏对象；不覆盖活跃项；不输出部分明文；不删除证据 | 查假认证失败、版本/活跃项不变；标记 NOT_RUN | NOT_RUN |
@@ -73,43 +73,60 @@
 | FC-050 | C-M01,C-M04,C-U04 | M01,U04 | SP-032,SP-052 / TC-015,TC-023 | `MD-COMPLEX`（锚点/别名/嵌套/重复键等不支持结构）在 LIB-A v1 | project→检查只读原因→尝试 applyEdits/save→导出读回比对原字节 | `Projection.ReadOnly(UNSUPPORTED_STRUCTURE/COMPLEX_YAML_OR_ALIAS)`；编辑/保存返回 `READ_ONLY` | LIB-A v1 原字节/摘要不变；无重写/无新版本 | 人物页只读标识与说明；编辑动作不可用/被拒；无字段乱码 | 不静默重写/丢字段/把复杂结构当可编辑；不删除原件；不提交 | 查假投影状态、前后原始字节全等、提交调用0；标记 NOT_RUN | NOT_RUN |
 | FC-051 | C-M01,C-M04,C-V02 | M01,M04,V02 | SP-032,SP-034 / TC-015,TC-033 | `MD-BOM-CRLF` 在 LIB-A v1；只改一个受支持字段/正文行 | project(Editable)→applyEdits(单行)→verifyNoSilentRewrite→commit v2 | 新原始字节通过重新解析；差异仅限目标行；commit `COMMITTED(v2)` | LIB-A v2 文件：BOM/CRLF/无末尾换行/注释/未知字段/其他行逐字节保留 | 保存成功，编辑器显示 v2；无字段丢失提示 | 不规范化换行/去BOM/补末尾换行/重写未知字段/重排注释；不丢未改字节 | 字节级diff仅目标行、重新解析校验、前后摘要；标记 NOT_RUN | NOT_RUN |
 | FC-052 | C-M01,C-M04,C-U03 | M01,U03 | SP-032,SP-033 / TC-015 | `MD-BAD-UTF8`（非UTF-8/未闭合frontmatter）与正常人物同在 LIB-A v1 | project→返回只读/拒绝→访问其他人物→尝试编辑坏项 | 坏项 `ReadOnly/Rejected` 且原字节保留；其他人物可读；坏项编辑 `READ_ONLY`/`UNSUPPORTED_FORMAT` | 坏项原始密文对象/字节完整保留；不被修复/删除；其他数据不变；无半开库 | 坏项显示不可用/只读说明，不丢列表记录；其他人物正常；无正文泄漏 | 不静默丢弃/修复坏文件；不失败整个库打开导致他人不可见；不显示解析异常原文 | 查假条目状态、原字节摘要保留、其他人物可读、无异常文本；标记 NOT_RUN | NOT_RUN |
-| FC-053 | C-M04,C-I02,C-I05 | M01,M04,I04,I05 | SP-050,SP-032 / TC-022,TC-033 | LIB-A v1 含 `ASSET-EXIF` 头像与 `ASSET-ATTACH` 附件原字节/摘要；另含未改 Markdown | 导出/导入新库假流程→逐文件比较原始字节/长度/摘要→检查解码/重绘回调 | 生成的新库/清单中两资产字节与摘要完全一致；缩放/重绘/重编码/删元数据回调0 | 新库对象字节逐字节一致；源库不变；无缩略图/缓存 | 附件/头像数据保留；不显示自动处理成功；正式导出时间门仍按 FC-073 | 不自动重绘/重编码/删EXIF/ICC/注释/改变字节；不写明文缓存/模型输入 | 查假原始字节/摘要对比、无重编码调用、缓存扫描；标记 NOT_RUN | NOT_RUN |
+| FC-053 | C-M04,C-M01,C-I02,C-I05 | M01,M04,I04,I05 | SP-050,SP-032 / TC-022,TC-033 | LIB-A v1 含 `ASSET-EXIF` 头像与 `ASSET-ATTACH` 附件原字节/摘要；另含未改 Markdown | 导出/导入新库假流程→逐文件比较原始字节/长度/摘要→检查解码/重绘回调 | 生成的新库/清单中两资产及未改 Markdown 字节与摘要完全一致；缩放/重绘/重编码/删元数据回调0 | 新库对象字节逐字节一致；源库不变；无缩略图/缓存 | 附件/头像数据保留；不显示自动处理成功；正式导出时间门仍按 FC-073 | 不自动重绘/重编码/删EXIF/ICC/注释/改变字节；不写明文缓存/模型输入 | 查假原始字节/摘要对比、无重编码调用、缓存扫描；标记 NOT_RUN | NOT_RUN |
 | FC-054 | C-M04,C-U03 | M04,U03,S03 | SP-050,SP-051 / TC-022 | LIB-A v1 含 `ASSET-EXIF` 与损坏 `ASSET-BAD`；`DecodeAdmission=NOT_APPROVED` | avatarFor/viewContent→检查返回值→尝试触发图片解码路径→检查缓存 | 两者均返回 `AvatarView.INITIALS`；解码器调用0；坏图无崩溃/异常泄露 | 库内原字节不变；无缩略图/明文缓存/模型输入 | 人物显示姓名首字；损坏图不显示图/错误原文；编辑可用性不受影响 | 不调用系统/第三方解码器；不因损坏图崩溃/报错泄露；不自动重绘/缓存/进模型 | 查假设解码器计数器0、返回INITIALS、文件缓存无图片标记；标记 NOT_RUN | NOT_RUN |
 | FC-055 | C-M04,C-U03 | M01,U03 | SP-052,SP-053 / TC-023 | `MSG-PERSONA` 只读内容含虚构 HTML/脚本样式文本、远程图片占位、链接 | viewContent→假预览渲染器→检查资源/链接/外部 Intent 记录 | 返回受限只读安全文本；无HTML执行；远程资源请求0；自动外链/Intent调用0 | 无网络/无文件写入/无状态变化 | 只读显示安全文本；不自动打开链接/下载图片；无WebView | 不执行HTML/脚本；不加载远程/越界本地资源；不自动外链/复制；不保存缓存 | 查假渲染/资源/Intent记录均为0、内容文本化；标记 NOT_RUN | NOT_RUN |
-| FC-056 | C-M03,C-U03 | M02,U02 | SP-032 / TC-015 | LIB-A v1 含虚构待办/往来，日期跨 `T-LEAP`（2024-02-29）与 `T-YEAR`（2024-12-31/2025-01-01），含坏日期字段和持久标记“生日” | 固定时钟 load→T-LEAP→T-YEAR→检查排序/分区/badFields/标记 | 闰日/跨年日期计算正确；逾期→今日→未来排序；坏日期进入 `badFields` 不修正；“生日”值原样；SystemClock调用0 | 库 v1 字节不变；无自动修正日期 | 今天页显示人名—承诺—日期层级；坏字段有安全提示；zh/en 标签但数据键/标记原格式 | 不读系统时钟；不自动修复/删除坏字段；不翻译持久标记/改写原字段 | 查假时钟注入、排序结果、原字节摘要、无坏字段提交；标记 NOT_RUN | NOT_RUN |
-| FC-057 | C-M03,C-M04,C-V02 | M02,M04,U02 | SP-023,SP-032 / TC-011,TC-015 | LIB-A Active v1，今天页有 P-ALPHA 待完成事项，固定时钟 T-LEAP | load→complete(P-ALPHA, expected v1)→返回 nextFocus→提交→重新加载 | 生成提案并 `COMMITTED(v2)`；`nextFocus` 为下一项或空态标题；完成状态持久 | LIB-A v2；该事项完成字段更新；未改字段字节保真 | 今天页显示完成状态并聚焦下一确定项/空态；无焦点丢失 | 不跳过提交直接改 UI；不丢字段/不改其他项；不自动重试 | 查假提案/版本/nextFocus/焦点模型；标记 NOT_RUN | NOT_RUN |
-| FC-058 | C-M03,C-M04,C-V02 | M02,M04,U02 | SP-023,SP-032 / TC-011,TC-015 | LIB-A Active v1，今天页有可推迟事项；另模拟基版本 v1 已被他人改为 v2 | postpone(7天, expected v1)→成功后再次 postpone(3天, 旧 expected v1)→冲突分支 | 首次 `COMMITTED(v2)` 新日期=2024-03-07（闰年）；第二次 `NOT_COMMITTED(CONFLICT)`；无覆盖 | LIB-A 保持 v2 首次结果；第二次无写入 | 首次成功并焦点下一项；第二次显示冲突未覆盖，保留人工核对 | 不自动合并/覆盖；不丢原日期字段/其他字段；不自动重试 | 查假日期计算/版本/冲突返回；标记 NOT_RUN | NOT_RUN |
+| FC-056 | C-M03,C-U03 | M02,U02 | SP-032 / TC-015 | LIB-A v1 含虚构待办/往来，日期含 F02 固定业务日期 `T-F02`（2027-03-05），并跨 `T-LEAP`（2024-02-29）与 `T-YEAR`（2024-12-31/2025-01-01），含坏日期字段和持久标记“生日” | 固定时钟 load→T-F02→T-LEAP→T-YEAR→检查排序/分区/badFields/标记 | F02固定日期排序/显示正确；闰日/跨年日期计算正确；逾期→今日→未来排序；坏日期进入 `badFields` 不修正；“生日”值原样；SystemClock调用0 | 库 v1 字节不变；无自动修正日期；业务日期与文件时间无混用 | 今天页显示人名—承诺—日期层级；坏字段有安全提示；zh/en 标签但数据键/标记原格式 | 不读系统时钟；不自动修复/删除坏字段；不翻译持久标记/改写原字段；不把文件时间当业务日期 | 查假时钟注入、排序结果、原字节摘要、无坏字段提交；标记 NOT_RUN | NOT_RUN |
+| FC-057 | C-M03,C-M04,C-V02 | M02,M04,V02,U02 | SP-023,SP-032 / TC-011,TC-015 | LIB-A Active v1，今天页有 P-ALPHA 待完成事项（F02 固定业务日期 T-F02 与闰日边界覆盖） | load→complete(P-ALPHA, expected v1)→提交点校验版本→返回 nextFocus→重新加载 | 生成提案并 `COMMITTED(v2)`；`nextFocus` 为下一项或空态标题；完成状态持久 | LIB-A v2；该事项完成字段更新；未改字段字节保真 | 今天页显示完成状态并聚焦下一确定项/空态；无焦点丢失 | 不跳过提交直接改 UI；不丢字段/不改其他项；不自动重试 | 查假提案/版本/nextFocus/焦点模型；标记 NOT_RUN | NOT_RUN |
+| FC-058 | C-M03,C-M04,C-V02 | M02,M04,V02,U02 | SP-023,SP-032 / TC-011,TC-015 | LIB-A Active v1，今天页有可推迟事项；另模拟基版本 v1 已被他人改为 v2 | postpone(7天, expected v1)→成功后再次 postpone(3天, 旧 expected v1)→提交点版本复核冲突 | 首次 `COMMITTED(v2)` 新日期=2024-03-07（闰年）；第二次 `NOT_COMMITTED(CONFLICT)`；无覆盖 | LIB-A 保持 v2 首次结果；第二次无写入 | 首次成功并焦点下一项；第二次显示冲突未覆盖，保留人工核对 | 不自动合并/覆盖；不丢原日期字段/其他字段；不自动重试 | 查假日期计算/版本/冲突返回；标记 NOT_RUN | NOT_RUN |
 | FC-059 | C-I01,C-I02,C-I04 | I01,I02,I04,K01,V01 | SP-002,SP-003,SP-004,SP-005,SP-026,SP-034,SP-050 / TC-002,TC-007,TC-033 | `PKG-OK`（正式默认参数，仅 `_template.md` 与 `people/` 合法普通文件/附件），源包固定摘要；已有 LIB-A | 单文档选定→认证→验证全部成员→加密暂存新库→最后原子发布→返回 | `CREATED_NEW_VAULT(newVaultId, v1, report)`；包口令与新库口令不同；明文暂存写入0 | 新加密库完整存在可打开；LIB-A 与源包摘要不变；无明文临时/目录 | 导入成功仅在新库发布后显示；新库需认证；源包未变 | 不覆盖已有库；不产生明文暂存/半库；不混用两口令；不删源包 | 查假发布点、新库完整/可认证、目录/缓存明文标记扫描、源摘要；标记 NOT_RUN | NOT_RUN |
 | FC-060 | C-I01,C-I04,C-U05 | I01,I04,U05 | SP-002,SP-011,SP-026 / TC-002,TC-003,TC-007 | `PKG-TAMPER`（标签/密文/盐翻转）与同包错口令两种尝试；目标新库不存在 | 选择→inspectHeader→authenticate→失败→检查输出/提示/解析器调用 | 两者均 `AUTH_FAILED`、同一文案键/事件类别；不返回部分明文；解析器调用0 | 无新库/无对象/无明文；原库与源包不变 | 导入界面同一非敏感提示；不区分口令错/标签坏/截断/字段细节 | 不解析未认证流；不创建半库/明文暂存；不泄露路径/异常/认证细节；不自动重试 | 比对两路径错误对象/文案键、解析器与发布调用0；标记 NOT_RUN | NOT_RUN |
 | FC-061 | C-I02,C-I04,C-I01 | I01,I02,I04 | SP-003,SP-034 / TC-007,TC-014 | `PKG-HIDDEN`：正式默认参数、认证成功，但归档含 `people/.hidden.md` 隐藏成员 | 认证→validateAuthenticated→发现隐藏路径→拒绝→不发布 | `FAILED(UNSUPPORTED_FORMAT)`；新库发布调用0；无可见半库 | 无新库/无对象；已有库与源包不变 | 导入失败安全提示；无半库可见 | 不接受隐藏成员；不沿用 Linux 宽松隐藏行为；不跳过成员发布 | 查假成员校验日志/发布调用0/库表为空；标记 NOT_RUN | NOT_RUN |
 | FC-062 | C-I02,C-I04 | I01,I02,I04 | SP-003,SP-021,SP-034 / TC-007,TC-010,TC-014 | `PKG-TRAV`：认证成功，但含 `../`/绝对路径/反斜杠/NUL/重复/PAX 长路径/符号链接/FIFO 等变体 | authenticate→validateAuthenticated 校验变体→每次拒绝→不发布 | 各变体均 `FAILED(UNSUPPORTED_FORMAT)`；解析器在认证后才调用；发布调用0 | 无新库/无外部写入；源包/已有库不变 | 安全失败提示；无越界/路径/异常文本 | 不读写库外路径；不跟随链接/设备；不产生半库；不解析未认证数据；不泄露路径 | 查假成员矩阵、文件系统访问记录、发布调用0；标记 NOT_RUN | NOT_RUN |
 | FC-063 | C-I01,C-I02 | I01,I02 | SP-002,SP-003 / TC-002,TC-007 | `PKG-BOMB`：认证体被篡改（或标签失败）同时内部为夸张gzip炸弹；解析器假记录调用 | inspect→authenticate 失败→不调用 validateAuthenticated/解析器 | `AUTH_FAILED`；解析器/解压器调用0；无分配/解包输出 | 无新库/无明文/无对象；原库与源包不变 | 统一安全认证失败提示 | 认证完成前严禁把未认证流送入 gzip/PAX 解析器；不跳过认证处理超大包；不降资源保护 | 查假 parser/decompress 调用计数0与认证失败；标记 NOT_RUN | NOT_RUN |
 | FC-064 | C-I01,C-I02,C-I04 | I01,I02,I04 | SP-003,SP-005,SP-026 / TC-001,TC-002,TC-007 | `PKG-OK` 合法格式；注入超过有效文件/解包/成员上限、处理时限或设备内存不足 | authenticate/validate 命中限额→LIMIT→不发布 | `FAILED(LIMIT)`；无降参/部分解析/部分发布 | 无新库/无明文；源包/已有库不变 | 安全提示资源/大小超限；不显示成功/参数细节 | 不降参、不分段跳过认证、不超限解包、不创建半库、不写明文 | 查假限额阈值与内存/解包计数、发布调用0；标记 NOT_RUN | NOT_RUN |
-| FC-065 | C-I02,C-I04,C-V04 | I02,I04,V01 | SP-004,SP-022,SP-026,SP-034 / TC-007,TC-011,TC-012 | `PKG-OK` 认证/成员验证通过；在新库暂存写入最后成员/替换发布前注入磁盘满/短写/强杀 | 认证→暂存加密库写入中断→失败收尾→检查新库可见性 | `FAILED(LIMIT/IO_FAILURE)` 或 `OUTCOME_UNKNOWN`（若发布点后）；无可见半库 | 新库不存在或完整（发布点后仅经reconcile确认）；已有库/源包不变；无明文暂存 | 导入失败无半库；源包/原库不变；若未知提示请勿重复发布 | 不发布半库；不产生明文 `.forest-import-*`；不覆盖已有库；不盲重复发布；不删源包 | 查假逐阶段强杀时间线/库表/文件系统明文扫描/源摘要；标记 NOT_RUN | NOT_RUN |
+| FC-065 | C-I02,C-I04,C-V04 | I02,I04,V01 | SP-004,SP-022,SP-026,SP-034 / TC-007,TC-011,TC-012 | `PKG-OK` 认证/成员验证通过；在**发布点前**暂存写入最后成员/替换前注入确定的磁盘满、短写或强杀故障（不涉及发布成功） | 认证→加密暂存写入中断→失败收尾→检查新库可见性；不进入最终原子发布 | 该确定故障点仅返回 `FAILED(LIMIT/IO_FAILURE, visibleHalfVault=false)`；不返回 `OUTCOME_UNKNOWN` | 新库不存在；最多未引用加密暂存残留；已有库/源包不变；无明文暂存 | 导入失败安全提示；无可见半库；不显示未知/成功；源包/原库不变 | 不发布半库；不产生明文 `.forest-import-*`；不覆盖已有库；不盲重复发布；不删源包；不调用 reconcile 假装未知 | 查假故障点时间线/发布调用0/库表/明文扫描/源摘要；标记 NOT_RUN | NOT_RUN |
 | FC-066 | C-I04,C-S04 | I04,S02,U05 | SP-004,SP-026 / TC-007 | `PKG-OK` 与不存在新库；导入请求的 `packageSecret` 与 `newVaultSecret` 指向同一句柄/假边界判同值 | 提交导入请求→角色/同值校验→返回 | `FAILED(INVALID_INPUT)`；后续认证/建库调用0 | 无新库/无对象/无明文；源包/已有库不变 | 导入/新库口令输入处安全提示（不复用口令）；不预填/不显示输入值 | 不复用同一口令句柄/值；不自动填充/保存口令；不创建半库；不日志口令 | 查假校验调用与后续调用0、无输出；标记 NOT_RUN | NOT_RUN |
 | FC-067 | C-I04,C-I03 | I03,I04,U05 | SP-026,SP-081 / TC-007,TC-009 | `PKG-OK` 通过 C-S04 获得一次性导入授权；假提供方在读取中断时撤权或用户取消 | 开始读取→中途 `PERMISSION_REVOKED`/`CANCELLED`→关闭/释放临时授权→返回 | `FAILED(PERMISSION_REVOKED/CANCELLED)`；不发布；无持久授权 | 无新库/无明文；源包与已有库不变；临时授权释放 | 导入界面失败安全提示；无半库；可重新选择 | 不保留持久目录授权；不复制明文/不忽略撤权；不自动重试；不泄露URI/异常 | 查假授权生命周期/文件发布调用0/明文扫描；标记 NOT_RUN | NOT_RUN |
-| FC-068 | C-I04,C-V02 | I04,V02 | SP-004,SP-022,SP-028,SP-034 / TC-007,TC-011 | `PKG-OK` 通过认证/验证/暂存；在最后原子发布已成功但回执丢失后返回未知 | import→发布确认丢失→OUTCOME_UNKNOWN→reconcile 重读库登记表 | 第一次 `OUTCOME_UNKNOWN(receipt)`；reconcile 若见完整新库返回 `CREATED_CONFIRMED`，否则 `NOT_CREATED` | 最终仅完整新库存在或无新库；已有库/源包不变；无重复新库/半库 | 未知态提示“结果待核实”；核实后仅显示完整新库或未创建 | 不重复发布/覆盖；不产生半库/明文；不盲重试；不把未知当成功 | 查假发布调用次数/库表/重开完整性；标记 NOT_RUN | NOT_RUN |
-| FC-069 | C-I05,C-I02,C-U05 | I05,I02,U05 | SP-034,SP-079 / TC-008,TC-014,TC-033 | LIB-A Active v1 含回收站项、隐藏/临时项、`ai/`、`tools/`、符号链接与合法 `people/` 内容 | scopePreview→export（假时间策略按 FC-073 阻断）→检查包成员/报告 | 范围报告列出排除类别；已知文件/目录计数准确；包/清单仅允许活跃普通项；无隐藏/回收/ai/tools | 源库不变；外部目标含密文（若已写）且无明文；报告准确 | 导出屏先展示范围/排除/跳过数；未报成功（时间规则阻断） | 不导出回收站/隐藏/`ai/`/`tools/`/链接/临时项；不静默漏计 `.forest-*`；不删源库 | 查假成员清单/排除报告/目标内容无禁止项/源摘要；标记 NOT_RUN | NOT_RUN |
-| FC-070 | C-I05,C-U05 | I05,U05 | SP-034,SP-079 / TC-008,TC-014 | LIB-A v1 含整个范围外目录 `tools/`（内部文件不枚举）；假 scopePreview | scopePreview(snapshot)→处理 `tools/` 整目录跳过→返回 ScopeReport | `skippedKnownDirs=Known(1)`；`skippedKnownFiles=Unknown`；未读取内部子项计数 | 无持久变化；源库不变 | 导出范围页显示目录跳过1、文件“未知/未枚举”，绝不显示0/推算子项 | 不把整目录推算成内部文件数；不枚举范围外子项却报已知；不把未知当0 | 查假目录枚举调用0与 ScopeReport 字段；标记 NOT_RUN | NOT_RUN |
-| FC-071 | C-I05,C-U05 | I05,U05 | SP-034,SP-079 / TC-008,TC-014 | LIB-A v1 中范围外类别 `ai/` 的内容完全未经枚举（假快照标记 unenumerated） | scopePreview→对 `ai/` 返回未枚举→生成计数→UI 格式化 | 对应跳过计数 `CountValue.Unknown`；整体跳过文件/目录按契约保持 `Unknown`，非0 | 无持久变化；无外部写入 | 导出范围页显示“未枚举/未知”；禁止显示“跳过0” | 不把未枚举内容报0或推算；不打开范围外内容；不静默省略类别 | 查假枚举未调用、ScopeReport 为 `Unknown`、UI 文案不是0；标记 NOT_RUN | NOT_RUN |
-| FC-072 | C-I05,C-I02,C-V01 | I05,I02,V01 | SP-079 / TC-008,TC-014 | LIB-A v1 范围内 `people/林青.md` 读取失败（假 I/O 错误） | scopePreview/export→发现范围内不可读/缺失/范围不明→整体失败→不写目标 | `FAILED(IO_FAILURE/NOT_FOUND, residue NOT_WRITTEN)`；目标写入调用0；不产生 ScopeReport 成功态 | 源库不变；无目标/无新包；无明文 | 导出失败安全提示；不把不可读项当普通跳过；不显示成功 | 不将范围内不可读/缺失/范围不明计为跳过；不导出缺项/不报成功；不静默缩小范围 | 查假源项读取错误日志、目标写入调用0、未生成成功报告；标记 NOT_RUN | NOT_RUN |
-| FC-073 | C-I05,C-I01,C-I02,C-M01 | I05,I01,I02,M01 | SP-004,SP-079,SP-032 / TC-008,TC-033 | LIB-A v1 含 `MTIME-0` 与非零秒成员、gzip 头时间、业务日期；假实现模拟全条件（成员/路径/长度/摘要/排除）一致但 `timePolicy=UNFROZEN_PROVISIONAL_XC03` | export→写后读回认证解密→成员/摘要等比较通过→时间规则判定 | `BLOCKED(TIME_SEMANTICS_UNFROZEN, report, residue)`；不得返回 `SUCCESS`；mtime=0 标“不可恢复/可能真实纪元零”，非零秒单列，gzip/文件系统/业务日期分开 | 源库不变；外部目标为密文，残留/云端可能留存已披露；无非正式成功记录 | 导出屏显示“时间语义未确认，正式成功暂不可判定”；不显示成功；展示已写密文残留与云端提示 | 不补导出时刻到 mtime=0；不把 gzip 头时间/stat 时间/业务日期混同；不用未冻结规则判正式成功；I05/G4阻断 | 查假时间字段分离报告、导出结果为 BLOCKED、无 SUCCESS 事件；标记 NOT_RUN | NOT_RUN |
+| FC-068 | C-I04,C-V02 | I04,V02 | SP-004,SP-022,SP-028,SP-034 / TC-007,TC-011 | `PKG-OK` 发布点已成功但回执丢失返回未知；当前进程已有库会话 grant 仍 Active，假磁盘/登记表可读且完整新库与包清单一致 | import→`OUTCOME_UNKNOWN(receipt)`→调用 `reconcile(receipt, ExistingSession(grant))` 只读重读登记表/新库完整性 | 首次 `OUTCOME_UNKNOWN`；核实返回 `IMPORT_PROVEN_COMMITTED(newVaultId, v1, report, residue evidence=COMPLETE_RESULT_VERIFIED)`；不重放发布 | 仅一个完整新库存在；已有库/源包不变；无重复新库/半库/明文残留 | 未知态先显示待核实；核实后经正常认证呈现完整新库；不显示重复成功/不假定回滚 | 不重复发布/覆盖；不二次写入；不盲重试；不把未知直接当成功；不删除证据 | 查假发布调用次数=1、reconcile只读调用日志、库表/重开完整性；标记 NOT_RUN | NOT_RUN |
+| FC-069 | C-I05,C-I02,C-U05 | I05,I02,U05 | SP-034,SP-079 / TC-008,TC-014,TC-033 | LIB-A Active v1 含回收站项、隐藏/临时项、`ai/`、`tools/`、符号链接与合法 `people/` 内容 | scopePreview(snapshot)→返回 `SCOPE_PREVIEW_OK(summary)`→export（假时间策略按 FC-073 阻断）→检查包成员/报告投影 | `ScopePreviewOutcome.SCOPE_PREVIEW_OK`：ScopeSummary 给出已枚举范围内文件/目录精确数、`rootDirectoryCounted=false`、口径、排除类别、实际跳过文件/目录分列已知数、`hasUnenumeratedOutOfScope=false`；包/清单仅活跃普通项；`ExportOutcomeView` 仅安全摘要与动作，无 receipt/授权/原始文件名/URI/路径/异常/成员清单 | 源库不变；外部目标含密文（若已写）且无明文；报告仅安全字段 | 导出屏先展示范围内文件/目录数及根不计入口径、排除类别与实际跳过数；目标仅 `SafeTargetLabel`；报告/事件无内部凭据；未报成功（时间规则阻断） | 不导出回收站/隐藏/`ai/`/`tools/`/链接/临时项；不静默漏计 `.forest-*`；不删源库；不把成员清单/回执/路径写入 report/事件/UI | 查假 ScopeSummary 字段/根目录计数/排除报告/目标内容无禁止项/源摘要/导出投影白名单；标记 NOT_RUN | NOT_RUN |
+| FC-070 | C-I05,C-U05 | I05,U05 | SP-034,SP-079 / TC-008,TC-014 | LIB-A v1 含整个范围外目录 `tools/`（内部文件不枚举）；假 scopePreview | scopePreview(snapshot)→处理 `tools/` 整目录跳过→返回 `ScopePreviewOutcome.SCOPE_PREVIEW_OK(summary)` | `SCOPE_PREVIEW_OK`：`enumeratedInScopeFiles/Dirs` 为已枚举范围内精确数、`rootDirectoryCounted=false`、`countingRule` 明确根不计入且整目录只计一次；`skippedKnownDirs=Known(1)`；`skippedKnownFiles=Unknown`；`hasUnenumeratedOutOfScope=true`；未读取内部子项计数 | 无持久变化；源库不变 | 导出范围页显示已枚举范围内文件/目录数及口径、目录跳过1、文件“未枚举/未知”，绝不显示0/推算子项 | 不把整目录推算成内部文件数；不枚举范围外子项却报已知；不把未知当0；不把根目录计入目录数 | 查假目录枚举调用0与 ScopeSummary 字段（含根目录口径/未知计数）；标记 NOT_RUN | NOT_RUN |
+| FC-071 | C-I05,C-U05 | I05,U05 | SP-034,SP-079 / TC-008,TC-014 | LIB-A v1 中范围外类别 `ai/` 完全未经枚举（假快照标记 unenumerated）；另设对照：某排除类别已完整枚举且确实为空 | scopePreview→返回 `SCOPE_PREVIEW_OK(summary)`；本场景未枚举类别计数为 `Unknown`；对照已枚举为空才 `Known(0)`；UI 分别格式化 | `ScopeSummary.skippedKnownFiles/Dirs` 对本场景保持 `Unknown`（`hasUnenumeratedOutOfScope=true`），不是 `Known(0)`；对照假数据才返回 `Known(0)`；未调用范围外枚举/未打开内容 | 无持久变化；无外部写入 | 范围页对未枚举显示“未枚举/未知”；仅对照完整枚举且为空显示0；未知绝不显示为0 | 不把未枚举内容报 `Known(0)` 或推算；不打开范围外内容；不静默省略类别；不混淆已知零与未枚举 | 查假枚举未调用、ScopeSummary 本场景为 `Unknown`、对照 `Known(0)` 独立、UI 文案区分；标记 NOT_RUN | NOT_RUN |
+| FC-072 | C-I05,C-I02,C-V01 | I05,I02,V01 | SP-079 / TC-008,TC-014 | LIB-A v1 范围内 `people/林青.md` 不可读、缺失或范围不明（假 I/O/范围状态错误变体） | scopePreview(snapshot)→`SCOPE_PREVIEW_FAILED(error)`→C-U05 进入 `SCOPE_FAILED(error)`；无正常摘要、未提供目标选择/写入动作；尝试 `UA-E02`/export 写被阻断→不写目标 | `ScopePreviewOutcome.SCOPE_PREVIEW_FAILED(IO_FAILURE/NOT_FOUND/STATE_UNKNOWN)`；不产生 `ScopeSummary`/`ExportReport`/`ExportResultSummary` 正常摘要；目标选择/写入调用0；无成功/未知导出结果 | 源库不变；无目标/无新包；无明文 | 范围预览失败安全提示；不显示正常范围摘要或“跳过0”；无目标选择/写入动作；不显示成功 | 不将范围内不可读/缺失/范围不明计为普通跳过；不生成正常摘要；不进入目标选择/写入/导出流程；不静默缩小范围 | 查假范围错误变体仅返回 PREVIEW_FAILED、无正常摘要、目标/写入调用0、UI 为 SCOPE_FAILED 且无写动作；标记 NOT_RUN | NOT_RUN |
+| FC-073 | C-I05,C-I01,C-I02,C-M01 | I05,I01,I02,M01 | SP-004,SP-079,SP-032 / TC-008,TC-033 | LIB-A v1 含 `MTIME-0` 与非零秒成员、gzip 头时间、业务日期；假实现模拟全条件（成员/路径/长度/摘要/排除）一致但 `timePolicy=UNFROZEN_PROVISIONAL_XC03` | export→写后读回认证解密→成员/摘要等比较通过→时间规则判定→投影 `ExportOutcomeView`→UI 映射 | `BLOCKED(TIME_SEMANTICS_UNFROZEN, report, residue)`；不得返回 `SUCCESS`；mtime=0 标“不可恢复/可能真实纪元零”，非零秒单列，gzip/文件系统/业务日期分开；report/投影无 receipt/授权/原始文件名/URI/路径/异常/成员清单；UI 映射 `BLOCKED_TIME_RULE`，非 `UNKNOWN_OUTCOME`/`NOT_SUBMITTED`/成功 | 源库不变；外部目标为密文，残留/云端可能留存已披露；无非正式成功记录；targetLabel仅应用安全标签 | 导出屏显示 `BLOCKED_TIME_RULE`“时间语义未确认，正式成功暂不可判定”，与未知/未提交/未来成功区分；不显示成功；展示已写密文残留与云端提示 | 不补导出时刻到 mtime=0；不把 gzip 头时间/stat 时间/业务日期混同；不用未冻结规则判正式成功；I05/G4阻断；不通过 report/事件携带回执/成员清单 | 查假时间字段分离报告、导出结果为 BLOCKED、UI 状态为 BLOCKED_TIME_RULE、无 receipt/SUCCESS 事件；标记 NOT_RUN | NOT_RUN |
 | FC-074 | C-I05,C-I02,C-I04,C-M01 | I05,I02,I04,M01 | SP-032,SP-034,SP-050,SP-079 / TC-008,TC-022,TC-033 | 源清单 `M-SRC`、包内清单 `M-PKG`、恢复后清单 `M-REST`；假导出每次随机盐/nonce使密文完全不同；一次正常、一次恢复后成员摘要不符 | 生成源/包/恢复清单→分别两两比较成员/路径/长度/摘要/格式/时间语义→注入摘要不符→返回 | 正常：随机密文差异不影响清单比较，仅到 FC-073 时间阻断；异常：`VERIFICATION_FAILED` | 源库不变；异常时不发布/不报告成功；无半库/无覆盖 | 正常显示待时间确认；异常显示读回核对失败，不显示成功 | 不比较随机密文/盐/nonce/对象ID；不把密文不同当内容不一致；不忽略恢复清单摘要不符；不自动重试 | 查假三清单分别比较日志、密文不同但清单相等、异常分支失败；标记 NOT_RUN | NOT_RUN |
 | FC-075 | C-I05,C-V01,C-V02 | I05,V01,V02 | SP-023,SP-079 / TC-008,TC-011 | LIB-A v1 开始导出一致快照；导出中假并发提交使 LIB-A 变 v2 | 取快照 v1→写目标中/后检测源版本/摘要变化→中止成功判定→返回 | `FAILED(STALE_VERSION 或 CONFLICT, residue...)`；不返回 SUCCESS；目标可能部分/完整但未验证状态披露 | LIB-A 保持并新增 v2（其他提交不丢失）；源库未删；目标可能残留状态记录 | 导出失败安全提示；不显示成功；提示外部可能残留/云端留存 | 不混用 v1/v2 混合快照；不删除/回滚源库新版本；不覆盖/盲重试目标 | 查假源前后快照对比、失败返回、无 SUCCESS；标记 NOT_RUN | NOT_RUN |
 | FC-076 | C-I05,C-I02,C-I03 | I05,I02,I03 | SP-079 / TC-008 | 导出写后读回目标密文，假提供方读回缺一个成员/篡改成员摘要或长度不符 | 写入/关闭→重开同一目标→认证解密→清单比较→失败→残留状态 | `FAILED(VERIFICATION_FAILED, residue PRESENT_UNVERIFIED/PARTIAL...)`；不返回 SUCCESS | 源库完整不变；目标外部残留可能已完整写入，清理状态按假实现报告；无明文 | 显示读回核对未通过、未报告成功；提示残留/清理与云端留存 | 不用“可解密/成员结构对”替代摘要/长度/路径/集合比较；不报成功；不删源库；不自动覆盖 | 查假清单差异检测、结果无 SUCCESS、源摘要不变；标记 NOT_RUN | NOT_RUN |
 | FC-077 | C-I05,C-I03 | I05,I03 | SP-004,SP-026,SP-035,SP-079,SP-081 / TC-008,TC-009 | 导出到 `PROV-SHORT`：短写/伪长度/无限流；`PROV-LOCAL` 能力支持无覆盖新建 | 写密文→检测短写/长度不符/流不终止→停止→关闭/残留查询→返回 | `FAILED(IO_FAILURE 或 LIMIT, residue POSSIBLY_PARTIAL)`；无 SUCCESS；不自动改覆盖重试 | 源库不变；目标可能残留部分密文，残留状态披露；无明文 | 导出失败提示未完成、外部可能残留及云端留存；不显示成功 | 不接受伪长度/无限流；不把写完当成功；不盲重试/覆盖；不写明文；不删源库 | 查假流读取上限/短写检测/无SUCCESS/残留报告；标记 NOT_RUN | NOT_RUN |
 | FC-078 | C-I05,C-I03 | I05,I03,S02 | SP-079,SP-081 / TC-008,TC-009 | 导出写入中途 `PROV-REVOKE` 撤销临时授权 | 开始写→提供方撤权→write 返回失败→关闭句柄/释放授权→查询残留 | `FAILED(PERMISSION_REVOKED, residue POSSIBLY_PARTIAL/UNKNOWN)`；无 SUCCESS；不持久授权 | 源库不变；目标可能残留部分密文；无 URI/持久目录授权；源包/库不变 | 失败提示权限撤销、操作未完成、外部可能残留；不显示成功 | 不忽略撤权继续写；不请求持久目录授权；不自动重试/覆盖；不暴露URI/路径 | 查假权限生命周期/写调用停止/残留报告；标记 NOT_RUN | NOT_RUN |
 | FC-079 | C-I05,C-I03 | I05,I03 | SP-079,SP-081 / TC-008,TC-009 | `PROV-REPLACE`：写入关闭后、读回重开前把目标替换成另一文档/版本 | 写入关闭→reopenSameDocument→返回身份/版本不符→失败→残留查询 | `ReopenResult.TARGET_CHANGED`；导出 `FAILED(TARGET_UNVERIFIABLE 或 VERIFICATION_FAILED, residue UNKNOWN/UNVERIFIED)`；无 SUCCESS | 源库不变；外部目标已非原写入文档或其状态不可确认，残留报告披露；不覆盖 | 失败提示“无法验证目标文件，未报告成功；目标位置可能有残留副本” | 不以错误文档读回当成功；不覆盖替换后的目标；不删源库；不自动重试 | 查假重开身份比对/失败返回/无SUCCESS；标记 NOT_RUN | NOT_RUN |
-| FC-080 | C-I05,C-I03 | I05,I03 | SP-004,SP-079,SP-081 / TC-008,TC-009 | 导出写目标完成并关闭，但假提供方丢失“写入/关闭确认回执”后返回 | writeNewNoOverwrite 返回 `UNKNOWN_RECEIPT_LOST`→导出 `OUTCOME_UNKNOWN`→尝试 reconcile 重开核实 | `OUTCOME_UNKNOWN(receipt, residue POSSIBLY_COMPLETE_RECEIPT_LOST)`；不返回 SUCCESS；reconcile 可重开则核实，不可则仍未知 | 源库不变；外部目标可能存在完整密文；无自动二次写入 | 显示结果未知、请勿重复提交；披露目标可能已有完整/残留密文与云端留存 | 不盲重试/不覆盖目标；不显示成功/失败定论；不写明文；不删源库 | 查假回执丢失与只重开不重写、无SUCCESS；标记 NOT_RUN | NOT_RUN |
+| FC-080 | C-I05,C-I03 | I05,I03 | SP-004,SP-079,SP-081 / TC-008,TC-009 | 导出写目标完成并关闭，但假提供方丢失“写入/关闭确认回执”后返回；当前进程 Active 会话/回执仍有效 | writeNewNoOverwrite 返回 `UNKNOWN_RECEIPT_LOST`→导出 `OUTCOME_UNKNOWN`→调用 `reconcile(receipt, ExistingSession(grant))` 但假提供方暂时读回失败→协调层投影 `UNKNOWN_OUTCOME(summary, actions)` 安全展示态 | 首次内部 `OUTCOME_UNKNOWN(receipt, ...)`，receipt 仅协调层持有；核实返回 `EXPORT_STILL_UNKNOWN(IO_FAILURE, residue evidence STILL_UNRESOLVED/TARGET_UNREADABLE, continueReadOnly=true)`；UI 仅得 `ExportResultSummary`/动作与残留提示，无 receipt/授权/原始文件名/URI/路径/异常/成员清单；不返回 SUCCESS/正式结论 | 源库不变；外部目标可能存在完整/部分密文，无自动二次写入/删除；回执未因只读核实消费 | 显示结果未知、可继续只读核实；不显示成功/失败定论；披露目标可能已有完整/残留密文与云端留存；不显示回执字段 | 不盲重试/不覆盖目标；不重写/不删除；不写明文；不删源库；不把未知当失败回滚；不把回执放入 report/事件/UI | 查假回执丢失、只重开不重写、`EXPORT_STILL_UNKNOWN` 返回、UI投影无receipt、无SUCCESS；标记 NOT_RUN | NOT_RUN |
 | FC-081 | C-I05,C-I03 | I05,I03 | SP-035,SP-079,SP-081 / TC-008,TC-009 | `PROV-UNVERIFIABLE`（不能关闭后重开读回/严格离线无法确认本地目标）；假能力查询 | 进入导出前检查 capabilities/offline→拒绝→不写目标→返回 | `FAILED(TARGET_UNVERIFIABLE, residue NOT_WRITTEN)`；不启动写入；无 SUCCESS | 源库不变；无目标文件；无持久授权/明文 | 显示目标无法验证、未报告成功、请选择可验证目标；提示云端留存可能 | 不写入不可验证目标；不宣称成功/只存在本机；不请求持久授权；不自动覆盖/重试 | 查假能力检查与写调用0、错误码/披露；标记 NOT_RUN | NOT_RUN |
 | FC-082 | C-I05,C-I03 | I05,I03 | SP-026,SP-079,SP-081 / TC-008,TC-009 | 导出读回核对失败后已有外部密文；假提供方清理删除返回失败/无法确认删除结果 | 验证失败→尝试清理外部残留→提供方不确认→residueStatus→返回 | `FAILED(VERIFICATION_FAILED, residue cleanup=ATTEMPTED_UNCONFIRMED)`；不显示清理成功/不显示导出成功 | 源库完整不变；外部残留可能仍存在；无明文/无覆盖 | 明确提示外部残留无法确认清理、目标可能云端留存；不显示已清理/成功 | 不清除无法确认时声称已清理；不隐瞒残留；不删源库；不盲重试/覆盖 | 查假清理返回不确定、残留报告字段、UI披露；标记 NOT_RUN | NOT_RUN |
 | FC-083 | C-I03,C-S04,C-S03 | I03,S02,U05 | SP-081,SP-075 / TC-009,TC-018 | 通过 C-S04 的单个提供方回调；假提供方对同一请求发送两次返回/打开回调 | 第一次回调→绑定/消费票据与TransferGrant→第二次重复回调同请求到达 | 第一次生成单句柄/转移继续；第二次被票据/租约门拒绝 `DUPLICATE/STALE_SESSION`；无第二打开/写入 | 无重复导入/导出；库不变；无重复文件；无持久授权 | UI 仅一次流程；重复回调无提示/无第二次成功 | 重复回调不二次提交/写目标/打开文档；不因重放绕过票据单次消费 | 查假回调计数/句柄/写入调用=1；标记 NOT_RUN | NOT_RUN |
 | FC-084 | C-U01,C-U02,C-U05,C-K02 | A03,S04,U05 | SP-011,SP-042 / TC-003,TC-016 | 假适配器分别抛出含 `SENTINEL` 人名/路径/口令/原始异常文本的错误（解锁与导入路径） | 适配器内部捕获→错误映射为 SafeError→UI 渲染→日志固定事件码记录→序列化屏幕模型 | 映射为 `AUTH_FAILED`/`IO_FAILURE` 等封闭码与安全 messageKey；SENTINEL/异常原文出现次数0；错口令与标签失败同提示 | 无日志/设置/屏幕模型/临时文件含 SENTINEL 或原始异常 | 仅显示安全文案；无堆栈/路径/人名/口令/认证细节 | UI/日志/错误对象/可序列化状态不出现原始异常、路径、正文、人名、口令、认证细节；不自动重试 | 扫描假日志/错误对象/屏幕状态/序列化输出无 SENTINEL；比对口令错误/标签错误提示键相同；标记 NOT_RUN | NOT_RUN |
-| FC-085 | C-U01,C-U02 | D02,U01 | SP-046,SP-048,SP-056 / TC-017,TC-021 | 锁屏屏态矩阵：无库空态、已锁有库、认证中、`AUTH_FAILED`、`PASSPHRASE_TOO_SHORT`、`LIMIT`、选择器返回需认证、改密披露；zh/en、深浅色、200%字体 | 依次渲染 ScreenModel→检查字段/焦点/无障碍标签/键盘避让/错误文案 | 所有状态仅含锁屏允许字段；初始焦点在口令输入；错误就地安全文案；所有可见字符串有 zh/en；无人物/搜索/背景残影 | 无持久变化；无敏感状态落盘 | 首帧仅 Forest/口令/明确主操作；错误无认证细节；键盘不遮挡解锁；改密披露旧备份风险 | 不显示上一帧/人物/最近搜索/口令/认证细节；错误不只靠颜色；不自动填充/复制 | 查假屏态字段/焦点/双语键/无障碍节点/无敏感内容；标记 NOT_RUN | NOT_RUN |
+| FC-085 | C-U01,C-U02 | D02,U01 | SP-046,SP-048,SP-056,SP-081 / TC-017,TC-021,TC-009 | 锁屏屏态矩阵：`LOCKED_EMPTY` 确认无库（仅建库/初始化导入，无解锁）、`LOCKED_WITH_VAULT`（仅解锁）、`LOCKED_STATE_UNKNOWN`（仅重探，不当空库）、认证中、`AUTH_FAILED`、`PASSPHRASE_TOO_SHORT`、`LIMIT`、`STATE_UNKNOWN`、选择器返回需认证/初始化导入返回重探、改密披露；zh/en、深浅色、200%字体 | 依次渲染 ScreenModel→检查三锁态动作/字段/焦点/无障碍标签/键盘避让/错误文案 | 三锁态严格分开；空态仅显示 CREATE+IMPORT_NO_VAULT_INIT；未知态无空库/导入/建库/解锁；错误就地安全文案；zh/en 完整；无人物/搜索/背景残影 | 无持久变化；无敏感状态落盘；初始化票据/回执不可见 | 首帧仅 Forest/明确主操作；错误无认证细节；键盘不遮挡主操作；改密披露旧备份风险；未知态不显示内部原因 | 不显示上一帧/人物/最近搜索/口令/认证细节；错误不只靠颜色；不自动填充/复制；不把未知渲染为空库；不提供可空授权入口 | 查假屏态字段/三态动作集/焦点/双语键/无障碍节点/无敏感内容；标记 NOT_RUN | NOT_RUN |
 | FC-086 | C-U01,C-U03 | D02,U02 | SP-032,SP-056 / TC-015,TC-021 | 今天屏态矩阵：加载、空态、内容（含长人名/承诺）、坏字段提示、错误、冲突；完成/推迟后焦点；zh/en、200%字体、减少动效 | 渲染各 ScreenModel→触发完成/推迟结果模型→检查焦点/文字层级/无障碍 | 加载/空/错/冲突均有文字与可达动作；内容人名—承诺—日期层级；完成后焦点到下一项/空态标题；zh/en 完整 | 无持久变化（仅屏模型）；无旧库内容泄露 | 空态/错误有说明和可操作；无截断重叠/纯颜色；日期与数据键保持格式 | 不靠颜色表意；不默认控件无设计错误页；不显示旧内容/原始异常 | 查假屏态矩阵字段/焦点目标/双语键/对比与触控规格由 D01 审查；标记 NOT_RUN | NOT_RUN |
 | FC-087 | C-U01,C-U03 | D02,U03,U04 | SP-032,SP-050,SP-056 / TC-015,TC-021,TC-022,TC-023 | 人物屏态矩阵：加载、空、列表、搜索无结果、同名两条、详情、只读、错误、宽屏双栏选中、窄屏详情；zh/en、200%字体 | 渲染各 ScreenModel→切换同名条目→搜索空态→只读结构→宽屏选中→检查焦点/头像/无障碍标签 | 同名两条独立可辨；双栏选中按 PersonId 保持；只读显示原因；头像 INITIALS；所有文案 zh/en；焦点可预测 | 无持久变化；无头像缓存/无搜索历史 | 双栏不串人；同名消歧文本可读；长中文换行；无头像解码/未批准图片 | 不按名字合并/串人；不显示真实路径；不调用解码器/缓存缩略图；不静默隐藏只读原因 | 查假屏态/选中ID/头像调用0/双语键；标记 NOT_RUN | NOT_RUN |
 | FC-088 | C-U01,C-U04 | D02,U04,U06 | SP-023,SP-030,SP-046,SP-056 / TC-011,TC-013,TC-017,TC-021 | 编辑/回收屏态矩阵：加载、只读、编辑、脏、保存中、冲突、错误；回收空/列表/冲突/确认永久删除；焦点/zh-en | 渲染各状态→触发离开保存/放弃/取消及回收恢复/确认删除→检查对话框/焦点/文案 | 保存/放弃/取消三选一可达；冲突不覆盖；永久删除有明确确认；取消不删；焦点可预测；zh/en完整；危险与返回分离 | 无持久变化（仅设计检查）；无草稿/明文落盘 | 危险动作有文字/形状提示；冲突说明清晰；无未保存自动草稿；无颜色-only；无明文回收目录暗示 | 意外锁定不等待确认框；不写草稿；不覆盖同名；不静默删除；不关闭无障碍 | 查假屏态/焦点/取消路径/文案/无障碍节点；标记 NOT_RUN | NOT_RUN |
-| FC-089 | C-U01,C-U05 | D02,U05 | SP-011,SP-079,SP-081 / TC-003,TC-008,TC-009 | 导出/导入屏态矩阵：范围/排除（含 `Unknown`）、目标、独立口令风险、写入、验证中、`BLOCKED(TIME_SEMANTICS_UNFROZEN)`、失败、未知、残留清理未确认、成功（假返回禁止）、导入新库结果；zh/en | 渲染各 ScreenModel→检查顺序/成功不可提前/未知与残留文案/焦点/云端披露/口令字段 | 步骤顺序正确；`Unknown` 显示未知非0；`BLOCKED`/失败/未知均非成功；残留/云端提示文字可见；口令输入受控；zh/en完整；焦点在结果说明 | 无持久变化（仅设计检查）；无敏感字段/URI/明文 | 显示范围/排除/目标/风险/验证结果；成功状仅假若谓词全真但当前不可达；无隐藏跳过/残留 | 不在验证前显示成功；不隐藏跳过/残留/云留存；不显示路径/URI/原始异常/口令；不自动复制/填充；有未保存编辑不启动选择器 | 查假屏态视图/成功态不可达断言/双语键/无敏感字段；标记 NOT_RUN | NOT_RUN |
+| FC-089 | C-U01,C-U05 | D02,U05 | SP-011,SP-079,SP-081 / TC-003,TC-008,TC-009 | 导出/导入屏态与展示投影矩阵：`ScopePreviewOutcome` 成功（含已枚举范围内文件/目录数、根不计入口径、排除类别、实际跳过文件/目录分列、`Known(0)` 与 `Unknown` 区分）/失败 `SCOPE_FAILED`（无正常摘要、无写入动作）；目标仅 `SafeTargetLabel`；`ExportReport` 最小字段/`ExportOutcomeView` 投影（`ExportResultSummary`+动作offer）无 receipt/授权/原始文件名/URI/路径/异常/成员清单；`BLOCKED_TIME_RULE`（含 `EXPORT_VERIFIED_PENDING_TIME`）、`UNKNOWN_OUTCOME`、`NOT_SUBMITTED`、`FAILED`、未来 `SUCCESS` 严格区分；旧展示绑定动作串任务被协调层校验身份/库/版本/会话/操作绑定拒绝；回执失效后新选择仅只读核对不回写；导入两模式及锁态矩阵；zh/en | 渲染各 ScreenModel/事件/action offer→检查展示投影白名单→触发范围成功/失败→触发内部结果到UI映射→模拟锁定/新任务后旧 `DisplayBindingId` 动作到达→协调层重校验→检查焦点/云端披露/口令字段/两模式/空授权 | 范围成功含计数与口径，失败仅 `SCOPE_FAILED` 无正常摘要且无写动作；UI 仅收安全摘要/动作，无 receipt/授权/原始文件名/URI/路径/异常/成员清单；`EXPORT_VERIFIED_PENDING_TIME` 映射 `BLOCKED_TIME_RULE`，未知/未提交/时间阻断/未来成功各态独立；目标仅安全标签；旧动作返回 `LOCKED`/`STALE_SESSION` 且不影响新任务；新选择只读核对不回写；导入与锁态矩阵正确；zh/en完整 | 无持久变化（仅设计检查）；无敏感字段/URI/路径/明文/票据/回执进入 UI/事件/可序列化状态 | 显示范围/排除/目标/风险/验证结果；范围失败无正常摘要无写入入口；未知可继续只读核实但不暴露回执；时间待判定显示验证未完成；成功状当前不可达；无隐藏跳过/残留 | 不在 report/事件/UI 携带或间接携带回执/授权/原始文件名/URI/路径/异常/成员清单；旧动作不作用于新任务；范围失败不进入写入；不把时间阻断显示为未知/未提交/成功；不把未知显示为0或空库；不自动写回新选择；不自动复制/填充 | 查假投影白名单扫描/无 receipt 断言、范围成功/失败状态、时间/未知/未提交映射、旧动作拒绝日志、新选择只读标志、双语键与无敏感字段；标记 NOT_RUN | NOT_RUN |
+
+| FC-090 | C-I04,C-V04,C-V01 | I04,I03,V01 | SP-004,SP-022,SP-026,SP-034 / TC-007,TC-011 | `PKG-OK` 认证/成员验证/加密暂存全部通过；已有库 Active v1 给出非空 `ExistingVaultSession(transferGrant)`（本案例与 FC-065 的发布前故障拆分，不涉及无库初始化） | 进入最终原子发布→新库发布+同步成功→假存储/提供方丢失发布确认回执→返回 `OUTCOME_UNKNOWN`；本案例不调用 reconcile、不重试 | 发布调用次数1且持久成功，但返回 `ImportOutcome.OUTCOME_UNKNOWN(receipt)`；不返回 FAILED/COMMITTED | 一个完整新加密库存在；原库/源包不变；无重复新库/半库/明文 | 仅显示“结果未知，正在核实；请勿重复提交”；不显示成功/失败定论，不自动重开/清理 | 不重复发布/覆盖/删除/假定回滚；不盲重试；不落明文；不持久化口令/回执/路径 | 查假发布调用次数=1、完整新库存在、原库/源包摘要、UI为待核实；标记 NOT_RUN | NOT_RUN |
+| FC-091 | C-S01,C-S04,C-U02,C-U05,C-I03,C-I04,C-I01,C-I02 | S02,S03,U01,U05,I01,I02,I03,I04,K01,V01 | SP-002,SP-003,SP-004,SP-026,SP-034,SP-046,SP-081 / TC-002,TC-007,TC-009,TC-017,TC-033 | 首次安装且当前输入确认登记表可读、凭据加密区可用、无任何已登记库；初始化代次 E0；`PKG-OK` 合法默认参数；包口令与新库口令为独立受控输入句柄 | 首帧遮盖并探测→`CONFIRMED_NO_VAULT(proof P0, E0)`→`LOCKED_EMPTY` 仅 CREATE+IMPORT_NO_VAULT_INIT→`UA-L05`→`beginInitialImport(intent, P0)` 签发仅绑定 E0/IMPORT_NEW_VAULT/有效期/单文档的 `NoVaultPickerTicket`→系统选择器→返回重探仍 `CONFIRMED_NO_VAULT(P1,E0)` 且票有效→`completeInitialAfterReturn` 消费票并签发 `InitializationTransferGrant`→`openInitializationSource`→认证/验证全部成员→独立新库口令加密暂存→**发布前再次原子核对**仍无库/E0/proof未变→原子发布并同步→返回成功 | 探测 `CONFIRMED_NO_VAULT`；`BeginInitPickerOutcome.INIT_PENDING`；`CompleteInitPickerOutcome.READY_FOR_INITIAL_IMPORT`；发布前原子核对通过；`ImportOutcome.CREATED_NEW_VAULT(report)`；不签发任何已有库 grant | 仅一个完整新加密库发布并可新认证打开；源包摘要不变；无已有库/半库/明文暂存；无未引用发布对象 | `LOCKED_EMPTY` 提供 CREATE 与 IMPORT_NO_VAULT_INIT、无 UNLOCK；导入成功仅在新库完整发布后显示；之后需认证打开；不显示已有库权限 | 不用可空授权绕过；无库票不含 SessionGrant/VaultId/已有库权限；不跳成员验证/独立口令/发布前原子核对；不写明文/临时目录；不持久化票据/口令/URI | 查假探测/票据字段/recheck日志/发布调用=1/新库完整/源摘要/明文扫描；标记 NOT_RUN | NOT_RUN |
+| FC-092 | C-S01,C-U02,C-U01 | S02,S03,U01,D02 | SP-044,SP-046,SP-056 / TC-017,TC-019,TC-021 | 冷启动首帧遮盖；无库判定假实现注入变体：登记表损坏、登记表读取失败、凭据加密区不可用/未解锁、设备锁态导致无法确认；无可读库内容 | `coldStart`→`probePresence(E0)` 对每一变体→返回 `UNKNOWN(SafeError(STATE_UNKNOWN), internalReason)`→UI 进入 `LOCKED_STATE_UNKNOWN`；尝试 `UA-L02`/`UA-L05`/`UA-L01` 均被拒；仅允许 `UA-L06` 重探；重探仍未知 | 每个变体均返回 `PresenceProbeResult.UNKNOWN` 且错误码仅 `STATE_UNKNOWN`；不签发 proof/ticket/grant；建库/初始化导入/解锁/选择器调用0 | 无库创建/打开/写入/临时文件；无秘密落盘；原状态不变 | 锁屏仅 `LOCKED_STATE_UNKNOWN` 与重探/安全退出；不显示空库/建库/初始化导入/解锁；不暴露损坏/凭据区原因 | 不把未知/损坏/未解锁凭据区/读取失败当空库；不新建/导入/发布/解锁/读库；不签发空 proof/可空授权 | 查假探测矩阵均 `STATE_UNKNOWN`、上述操作调用0、UI三锁态动作集与无空库文案；标记 NOT_RUN | NOT_RUN |
+| FC-093 | C-S04,C-S01,C-I03,C-I04,C-U02,C-U05 | S02,S03,I03,I04,U01,U05 | SP-004,SP-046,SP-081 / TC-007,TC-009,TC-017 | `LOCKED_EMPTY` 确认无库 E0/有效 proof；已签发一次性 `NoVaultPickerTicket` T 并进入 `PickerPendingInit`；在系统选择器期间假登记表出现完整锁定库 LIB-C | `beginInitialImport` 成功→外部选择器期间 LIB-C 出现→返回调用 `completeInitialAfterReturn(T, returned, E0, freshProbe=LOCKED_VAULT_PRESENT({LIB-C}))`→拒绝并作废 T→再次尝试旧 T 被拒→UI 转 `LOCKED_WITH_VAULT` | `BeginInitPickerOutcome.INIT_PENDING`；返回 `CompleteInitPickerOutcome.REJECTED(CONFLICT)`；不签发 `InitializationTransferGrant`；不调用 `openInitializationSource`/导入发布；旧 T 再试 `STALE_SESSION` | LIB-C 完整且未被打开/修改/覆盖；无第二新库/半库/明文；源包不变；无持久授权 | 显示初始化未继续/资料库状态变化；转存在锁定库锁态仅可正常解锁；不把 LIB-C 当空库/无库目标 | 不用无库票读取/打开/覆盖 LIB-C；不擅自解锁/删除/合并新库；不发布；不持久化票据/URI/口令 | 查假返回 CONFLICT、LIB-C摘要、无发布/授权/打开调用、UI转 `LOCKED_WITH_VAULT`；标记 NOT_RUN | NOT_RUN |
+| FC-094 | C-S04,C-S01,C-I03,C-I04 | S02,S03,I03,I04 | SP-004,SP-075,SP-081 / TC-007,TC-009,TC-018 | 初始化代次 E0 确认无库；`NoVaultPickerTicket` T1 已完成返回/已消费或已取消；旧返回回调再次到达；`freshProbe` 仍可返回 `CONFIRMED_NO_VAULT` 新 proof；用户未启动新流程 | 重放 `completeInitialAfterReturn(T1, oldReturned, E0, freshProbe)`→拒绝；重复重放→仍拒绝；旧 T1 不产生授权；此时用户显式 `UA-L05` 新建流程才可获新票据 T2 | 重放返回 `CompleteInitPickerOutcome.REJECTED(STALE_SESSION)`（已取消为 `CANCELLED`）；`openInitializationSource`/导入/发布调用0；新流程仅用新 T2 | 无新库/对象/源包变化；无持久票据/授权/URI；无明文 | 显示旧初始化操作已过期/已取消安全提示；不自动继续；重新发起须重新确认无库 | 旧票不因新探测/重新认证恢复；不重放旧回调打开文档/发布；不把旧票用于已有库；不反复自动重试 | 查假票消费表/`STALE_SESSION`/无打开发布调用/新流程另用新票；标记 NOT_RUN | NOT_RUN |
+| FC-095 | C-S04,C-S03,C-U02 | S02,S03,U01 | SP-046,SP-075,SP-081 / TC-009,TC-017,TC-018 | 确认无库 E0；`NoVaultPickerTicket` T 设截止单调时刻 d；假时钟越过 d；返回回调到达，即使此时重探仍 `CONFIRMED_NO_VAULT` 且 proof 有效 | `completeInitialAfterReturn(T, returned, E0, freshProbe)` 在 now>d 调用→拒绝；初始化租约 `checkInitializationAndConsume` 返回 `EXPIRED`；不签发授权/不打开/不导入发布；UI 提示过期，用户须从新探测/新流程开始 | `REJECTED(STALE_SESSION)`；初始化租约 `EXPIRED`；无 `InitializationTransferGrant`；不续期/不自动重试 | 无新库/对象/源包变化；无持久白名单/URI/口令；无明文 | 锁屏安全提示初始化已超时；不显示旧页面/不自动重新选文档；只能重新发起完整无库确认流程 | 不接受过期票据/租约；不自动续期/重放；不发布；不把过期票当有效授权 | 查假单调时钟/票据到期/租约拒绝/调用0；标记 NOT_RUN | NOT_RUN |
+| FC-096 | C-S04,C-S01,C-S02,C-S03 | S02,S03,U01 | SP-049,SP-056,SP-075,SP-081 / TC-009,TC-018,TC-019,TC-021 | `LOCKED_EMPTY` 初始化代次 E0；`NoVaultPickerTicket` T 在协调器内存中待返回；进程在选择器期间被强杀；新进程冷启动 | 杀死进程→新进程首帧遮盖并生成 E1/重探（结果由假实现设为 `CONFIRMED_NO_VAULT`）→旧回调/旧票 T 到达→`completeInitialAfterReturn(T, ..., E1, ...)` 被拒→无持久票据/URI/口令恢复→只有用户重新 `UA-L05` 才可开新流程 | 重启返回锁屏态；旧票校验 `STALE_SESSION`；无授权/打开/导入发布；无持久状态恢复 | 无新库/对象/源包变化；无明文/缓存/票据/URI/口令落盘；无自动草稿 | 新进程首帧锁屏；即使确认无库也不自动继续旧导入；不显示旧页面或旧回调结果；焦点在安全主操作 | 不从缓存/进程恢复票据或 URI；不靠持久口令；不自动重放；不把旧回调交给新初始化代次 | 查假进程重启/代次/旧票拒绝/文件扫描无票据URI口令；标记 NOT_RUN | NOT_RUN |
+| FC-097 | C-I04,C-V04,C-S03 | I04,V01,S02 | SP-004,SP-022,SP-026,SP-034 / TC-007,TC-011,TC-012 | 确认无库初始化导入（E0）：`PKG-OK` 认证/成员验证/独立新库口令/加密暂存全部通过；任务仍在发布边界前；取消信号先到 | 取消先于进入最终原子核对+发布串行门→协调器在不可逆提交前中止→清理/报告未引用加密暂存→返回取消结果；不调用最终发布 | `ImportOutcome.FAILED(CANCELLED, visibleHalfVault=false)`；该确定取消优先点不返回 `OUTCOME_UNKNOWN`/成功；发布调用0 | 无新库；最多未引用加密暂存残留；源包与已有库不变；无明文/半库 | 显示已取消，不显示成功/未知；无半库；不自动重新发布 | 不在取消后发布；不产生半库/明文；不把确定取消优先点报成未知；不持久化口令/授权；不盲重试 | 查假串行顺序/发布调用0/库表为空/源摘要/暂存仅加密；标记 NOT_RUN | NOT_RUN |
+| FC-098 | C-I04,C-V02,C-V04,C-S03 | I04,V02,V01 | SP-004,SP-022,SP-028,SP-034 / TC-007,TC-011 | 确认无库初始化导入（E0）通过发布前最终原子核对，原子发布+同步先完成；取消信号在发布完成后、旧界面呈现前到达 | 最终原子核对+发布+同步完成→迟到取消到达→取消不删除/不回滚已发布新库；返回已创建事实；旧取消回调不得把结果改成未创建；重新认证后可打开新库 | `ImportOutcome.CREATED_NEW_VAULT(report)` 持久事实成立；迟到取消不改变持久结果；不删除/不重复发布；若旧回调被撤销则仅不显示旧结果，由重新认证安全读取 | 完整新加密库持久存在；源包不变；无回滚/删除/第二新库/半库/明文 | 不显示“已取消且无新库”；旧界面取消回调不能假称回滚；重新认证/状态读取后可见完整锁定新库；不重复发布 | 不假定已落盘结果回滚；不删除新库；不盲重试/重复发布；不覆盖；不持久化口令/授权 | 查假发布先于取消顺序/新库完整/库表/源摘要/无删除调用；标记 NOT_RUN | NOT_RUN |
+| FC-099 | C-I04,C-S03 | I04,S02 | SP-004,SP-026,SP-034 / TC-007,TC-011 | 导入返回 `OUTCOME_UNKNOWN(receipt)`；当前进程回执/上下文仍有效；假登记表/凭据区暂不可读，无法证明成功或未提交；用户点击 `UA-R01` | 首次 `UA-R01` 只读 `reconcile`→返回仍未知且 receipt 未消费；用户再次 `UA-R01` 只读核实→仍未知；期间不重发发布/不写入/不删除；若后续上下文失效转失效路径（另案） | 两次均返回 `ImportReconcileOutcome.IMPORT_STILL_UNKNOWN(STATE_UNKNOWN/IO_FAILURE, residue evidence STILL_UNRESOLVED/STATE_UNREADABLE, continueReadOnly=true)`；`visibleHalfVault=false`；发布/写入调用0；receipt未被消费 | 可能已有完整新库或未引用加密暂存（证据状态保留），既有库/源包不变；无自动重试/删除/覆盖/半库 | 显示“结果未知，可继续只读核实”，不显示成功/失败/已取消定论；`UA-R01` 可用；无盲重试写入按钮 | 不把未知当成功/失败/回滚；不重试发布/覆盖/删除；不只读核实却消费票据或重放旧票；不持久化回执/口令/路径 | 查假两次只读核实/发布调用0/回执未消费/残保证据字段/UI非成功；标记 NOT_RUN | NOT_RUN |
+| FC-100 | C-I04,C-V04 | I04,V01 | SP-004,SP-022,SP-026,SP-034 / TC-007,TC-011,TC-012 | 导入早先返回 `OUTCOME_UNKNOWN(receipt)`；当前进程上下文有效；只读重读登记表/暂存证明未发生最终原子发布、无可见新库；可能有未引用加密暂存 | 调用 `reconcile` 只读核实→确认未发布→返回 `IMPORT_CONFIRMED_NOT_COMMITTED`；不自动重试发布；UI 可提示用户显式重新开始新导入；不删除源包/既有库 | `IMPORT_CONFIRMED_NOT_COMMITTED(residue evidence NO_PUBLISH_PROVEN, visibleHalfVault=false, sourceArchiveUnchanged=true, unreferencedEncryptedStagingPossible=true, newVaultVisibility=NONE_VISIBLE)`；发布/重试调用0 | 无新库可见；仅可能未引用加密暂存；既有库/源包完整不变；无明文/半库 | 显示“未创建新库/未提交”安全状态，不显示成功；可显式重新发起；不自动重试 | 不自动重试发布/创建半库/半透明结果；不删除源包/既有库/核实证据；不把暂存残留学说成可见库 | 查假只读核实/发布调用0/库表无新库/仅加密暂存证据/源摘要；标记 NOT_RUN | NOT_RUN |
+| FC-101 | C-I04,C-S01,C-S02,C-U05 | I04,S02,S03,U05 | SP-004,SP-049,SP-056,SP-081 / TC-007,TC-009,TC-019,TC-021 | 导入返回 `OUTCOME_UNKNOWN(receipt)` 后尚未完成核实；发生锁定/旋转/进程重建；旧 UI 回调随后迟到；假磁盘可能已有完整新库或未发布（状态未知）；无持久口令/路径/URI | 锁/重建→首帧立即遮盖+撤销回执/租约（不假定已落盘结果回滚）→旧回调被拒/不呈现→旧 receipt 核实尝试返回失效→走安全重读路径：冷启动遮蔽后先探测存在性/只读登记表（未知仍 `STATE_UNKNOWN`）；若登记表显示完整新库，须用户正常重新认证打开核实，不自动归属本次导入成功 | `ImportReconcileOutcome.IMPORT_RECONCILE_INVALIDATED(LOCKED/STALE_SESSION, residue evidence AUTHORIZATION_LOST, newVaultVisibility UNKNOWN 或 COMPLETE_VISIBLE, sourceArchiveUnchanged=true, safePath=COLD_START_PRESENCE_PROBE_AND_REGISTRY_READ_ONLY)`；旧回调 `REVOKED/STALE_EPOCH`；无自动重试发布 | 既有库/源包不变；已落盘完整新库（若曾发布）保留不被假定回滚/删除；未引用加密暂存按证据保留；无持久票据/URI/口令/路径 | 锁定/新进程首帧锁屏；旧 UI 回调不显示结果；重认证后只读登记表探测，未知仍显示 `STATE_UNKNOWN`；发现新库仅可由用户正常认证打开，不自动报导入成功 | 不靠持久口令/URI/路径恢复核实；不自动重开旧选择器/重试发布/覆盖/删除/回滚；不把旧回调结果在重新认证后显示；不把未知当空库 | 查假锁/重建顺序、旧回调拒绝、失效返回字段、文件扫描无持久URI/口令/回执、冷启动探测日志；标记 NOT_RUN | NOT_RUN |
+| FC-102 | C-I05,C-I02,C-I03,C-U05 | I05,I02,I03,U05 | SP-004,SP-079,SP-081 / TC-008,TC-009,TC-033 | 导出返回内部 `OUTCOME_UNKNOWN(receipt)`；当前进程 Active 会话上下文有效；假提供方可重开同一目标并完整读回/认证解密；源/包清单成员、路径、长度、摘要、排除一致；`timePolicy=UNFROZEN_PROVISIONAL_XC03`；无 FROZEN_APPROVED | 调用 `reconcile(receipt, ExistingSession(grant))` 只读重开/认证/比较→除未冻结时间规则外均可证明→返回待时间判定结果→投影安全 `ExportOutcomeView`→映射 UI `BLOCKED_TIME_RULE`；断言不得返回 `EXPORT_PROVEN_SUCCESS`/正式 `SUCCESS`，也不得映射为 `UNKNOWN_OUTCOME`/`NOT_SUBMITTED`；不重写/覆盖目标 | `ExportReconcileOutcome.EXPORT_VERIFIED_PENDING_TIME(report, residue evidence COMPLETE_TARGET_VERIFIED, external WRITTEN_VERIFIED, cloudRetentionDisclosed=true)`；report 仅最小安全字段，UI 仅安全摘要/动作（无 receipt/授权/原始文件名/URI/路径/异常/成员清单）；写入调用0 | 目标外部密文经验证存在；源库不变；无第二次写入/无明文；无正式成功记录；目标仅安全标签 | 显示 `BLOCKED_TIME_RULE`“时间语义未确认，正式成功暂不可判定”，与未知/未提交及未来成功区分；披露目标可能云端留存；不显示成功或回执 | 未冻结规则不判正式成功；不盲重试/重写/覆盖；不删源库；不比较随机密文；不持久化回执/URI/路径/口令；不把 receipt/成员清单/异常放入 report/事件/UI | 查假只读重开/认证/清单比较日志、UI 映射为 BLOCKED_TIME_RULE、结果非正式成功且非未知/未提交、投影无 receipt、无写入调用；标记 NOT_RUN | NOT_RUN |
+| FC-103 | C-I05,C-I03,C-U05 | I05,I03,U05 | SP-004,SP-026,SP-079,SP-081 / TC-008,TC-009 | 导出返回内部 `OUTCOME_UNKNOWN(receipt)`；当前进程 Active 上下文有效；只读重开/登记核验可证明目标从未产生已提交导出（假提供方确认无写入/无目标）；外部清理状态可确认无残留 | 调用 `reconcile` 只读核实→证明无已提交导出→返回 `EXPORT_CONFIRMED_NOT_COMMITTED`→投影 `NOT_SUBMITTED(summary, actions)`；不自动重试写入；UI 可提示用户显式重新发起；源库/源快照不变 | `EXPORT_CONFIRMED_NOT_COMMITTED(report, residue evidence NO_COMMITTED_TARGET_PROVEN, external presence NONE_CONFIRMED, cleanup CONFIRMED_CLEAN/NOT_APPLICABLE, cloudRetentionDisclosed=true, sourceUnchanged=true)`；写入调用0；不返回 SUCCESS；report/UI仅安全摘要/动作，无 receipt/授权/原始文件名/URI/路径/异常/成员清单 | 无有效导出目标/无已提交导出；源库完整不变；无明文/自动二次写入 | 显示 `NOT_SUBMITTED` 未提交/未创建有效导出，与未知/时间阻断/未来成功/失败区分；不显示成功；可显式新发起 | 不自动重试/写入/覆盖；不删源库；不把部分残留误报为已提交成功；不泄露路径/URI/提供方原文；不把回执放入 report/事件/UI | 查假只读核实、无写入、源摘要、残保证据字段、UI 映射 NOT_SUBMITTED 且投影无 receipt；标记 NOT_RUN | NOT_RUN |
+| FC-104 | C-I05,C-I03,C-S01,C-U05 | I05,I03,S02,U05 | SP-049,SP-079,SP-081 / TC-008,TC-009,TC-019 | 导出返回内部 `OUTCOME_UNKNOWN(receipt)` 且目标可能已写完整/部分/未知；尚未核实；发生锁/旋转/进程重建；旧 UI 回调及旧展示动作迟到；随后重新认证并开启新任务；无持久口令/URI/路径/提供方授权 | 锁/重建→首帧遮盖+撤销会话/租约/临时授权（已落盘外部目标不能假定回滚）→旧回调被拒/不显示→旧 receipt/授权核实返回失效→重新认证并开启新任务后旧 `DisplayBindingId` 动作（`UA-R01`/`UA-E06`）到达→协调层按当前身份/库/版本/会话/操作绑定复核拒绝且不影响新任务→安全重读路径：不自动重开旧目标；披露外部可能残留与云端留存；用户经**新选择器仅作只读核对或人工清理**，禁止自动写回/覆盖/重试 | 旧回调 `REVOKED/STALE_EPOCH`；旧动作被拒 `LOCKED/STALE_SESSION` 且新任务无变化；`ExportReconcileOutcome.EXPORT_RECONCILE_INVALIDATED(LOCKED/STALE_SESSION, residue evidence AUTHORIZATION_LOST, external POSSIBLY_COMPLETE_RECEIPT_LOST/UNKNOWN, cloudRetentionDisclosed=true, safePath=NEW_PICKER_ROUTE_READ_ONLY_VERIFY_OR_CLEANUP)`；不返回 SUCCESS；不自动重开/写入；UI/事件无 receipt | 源库不变；外部目标可能残留且不被删除/覆盖/假定回滚；无持久化票据/URI/路径/口令/回执；无第二次导出；新任务未被旧动作影响 | 锁定/新进程首帧锁屏；重新认证不显示旧结果/旧回执；旧动作错误安全提示且不作用于新任务；提示目标可能残留/清理未确认及云端留存；新选择仅只读核对/人工清理 | 不持久化口令/URI/路径/回执以恢复旧目标；不自动重开旧目标/验证成功/覆盖/重试/删除/自动写回；不把旧回调或旧动作在重新认证后显示/作用新任务；不假定回滚；不把 receipt/成员清单放入 report/事件/UI | 查假锁/重建顺序、旧回调与旧动作拒绝日志、新任务未受影响、失效返回字段、无持久URI路径口令、无重开/写入/SUCCESS/自动写回调用、UI投影无receipt；标记 NOT_RUN | NOT_RUN |
+| FC-105 | C-I04,C-S01,C-S03,C-U05 | I04,S02,S03,U05 | SP-004,SP-028,SP-046,SP-047,SP-075 / TC-007,TC-011,TC-017,TC-018 | 确认无库初始化导入完成发布前原子核对，新加密库原子发布+同步成功；旧界面结果尚未显示；锁事件在结果呈现前到达；旧异步回调随后到达 | 原子发布成功→立即锁：先遮盖+撤销会话/租约/初始化代次，取消 UI 投递→旧回调到达被拒/不显示→新库已落盘不得假定回滚或删除→重启/新探测见已存在锁定库→重新认证后用户可正常解锁打开完整新库；不重复发布/导入 | 持久事实为新库完整发布；旧回调 `REVOKED/STALE_EPOCH`；锁后新会话/探测显示已存在锁定库；不返回旧成功提示；不重复发布 | 完整新加密库持久存在；源包不变；无重复/半库/明文；无回滚/删除 | 锁屏首帧安全；锁定期间无旧成功/内容；重新认证后可见存在锁定库并可解锁完整新库；不把已发布事实当未创建 | 不在锁后显示旧 UI 成功/内容；不因锁定回滚/删除新库；不重复发布/覆盖；不持久化口令/票据/URI/路径 | 查假发布先于锁顺序、旧回调拒绝、磁盘新库完整、重探 `LOCKED_VAULT_PRESENT`、无二次发布；标记 NOT_RUN | NOT_RUN |
 
 ## 覆盖说明与未映射项去向
 
@@ -121,6 +138,9 @@
   - P5 可选能力 X01–X06、AI/语音/模型运行时、新头像 X06、外部邮件/分享/同步：SP-051、SP-061–078、TC-022–032、SP-076（L02 阻塞）；首版禁止进入，仅保留无损/首字/不链接边界。
   - XC-03/GAP-015、XC-06、XC-07 三端待定与 Windows `UNKNOWN`：见 CONTRACTS.md 第 12 节；未冻结时间规则不用于正式导出成功，I05/G4 阻断保持。
 - 自检口径（人工对照，非自动检查）：契约编号唯一；案例编号唯一；正向案例表中的契约/任务/SP/TC 均在已定义集合内；反查索引按同一表人工汇总，未执行脚本/测试；所有写操作契约均有失败语义，所有异步结果契约均有截止/撤销判定。发现 A02 问题只登记于 CONTRACTS.md 第 12 节，未改 A02。
+- A03-R1 反查纠偏（逐组记录新增/删除关系，不以总数相等替代集合相等）：`C-M01 ↔ FC-053` 新增 FC-053 契约列中的 C-M01（索引原已有，不删除）；`K02 ↔ FC-043` 新增 FC-043 任务列中的 K02（索引原已有，不删除）；`S01 ↔ FC-065` 删除任务反查中的 FC-065（案例任务列原无 S01）；`V02 ↔ FC-057` 新增 FC-057 任务列中的 V02（索引原已有，不删除）；`V02 ↔ FC-058` 新增 FC-058 任务列中的 V02（索引原已有，不删除）；`TC-018 ↔ FC-015` 删除 TC 反查中的 FC-015（案例 TC 列原无 TC-018）；`M03 ↔ FC-023` 新增任务反查中的 FC-023（案例任务列原已有 M03）。原 SP 219 对关系全部保留未删除；A03-R1 新增/调整的 SP/TC/任务/契约映射均同时写入案例行与四组反查索引。
+- A03-R2 投影/范围修订口径：本轮仅细化既有案例的契约语义与展示/范围/回执/动作绑定描述，不新增案例；保留 26 契约、105 案例及四组双向映射，未增删任何契约/任务/SP/TC 列或反查条目；四组关系复核基数（契约 259、任务 291、SP 281、TC 223 对）保持不变，均为 0 增 0 删、最终 259/291/281/223 对；全部案例继续 `NOT_RUN`。
+- A03-R1 补充口径：首次无库初始化导入、三锁态与 `STATE_UNKNOWN`、初始化票据/代际重探、发布前原子复核、取消与发布顺序、无库/已有库显式授权分离、`ImportReconcileOutcome`/`ExportReconcileOutcome` 各态与回执失效安全重读路径，均沿用既有 A02 SP/TC 编号映射，未虚构新 A02 编号；F02 公开设计需求含业务日期与文件时间分开、保留未知字段/原字节、固定业务日期 2027-03-05、同名按稳定 ID、整目录跳过计一、未枚举未知、范围内不可读失败；GAP-015 未冻结；A05 仅设备规划，不引入设备虚拟化/联网认证/硬件密钥强制依赖；D01 使用同一状态语义。当前输入未纳入其他 Worktree 成果，不推断项目未开展。
 
 ## 反查索引
 
@@ -133,61 +153,61 @@
 | C-K01 | FC-001, FC-002, FC-003, FC-004, FC-005, FC-006, FC-007 |
 | C-K02 | FC-008, FC-010, FC-041, FC-043, FC-084 |
 | C-K03 | FC-009, FC-032, FC-046 |
-| C-V01 | FC-031, FC-032, FC-040, FC-072, FC-075 |
-| C-V02 | FC-015, FC-020, FC-028, FC-029, FC-033, FC-034, FC-035, FC-036, FC-037, FC-038, FC-039, FC-042, FC-051, FC-057, FC-058, FC-068, FC-075 |
+| C-V01 | FC-031, FC-032, FC-040, FC-072, FC-075, FC-090 |
+| C-V02 | FC-015, FC-020, FC-028, FC-029, FC-033, FC-034, FC-035, FC-036, FC-037, FC-038, FC-039, FC-042, FC-051, FC-057, FC-058, FC-068, FC-075, FC-098 |
 | C-V03 | FC-041, FC-042, FC-043, FC-044, FC-045, FC-046, FC-047 |
-| C-V04 | FC-035, FC-036, FC-039, FC-065 |
-| C-S01 | FC-011, FC-012, FC-013, FC-014, FC-018, FC-022, FC-024, FC-025, FC-026, FC-027, FC-028, FC-029, FC-040, FC-049 |
-| C-S02 | FC-011, FC-012, FC-025, FC-026, FC-027, FC-030 |
-| C-S03 | FC-019, FC-021, FC-022, FC-023, FC-024, FC-029, FC-030, FC-049, FC-083 |
-| C-S04 | FC-017, FC-018, FC-019, FC-020, FC-021, FC-066, FC-083 |
-| C-I01 | FC-006, FC-007, FC-059, FC-060, FC-061, FC-063, FC-064, FC-073 |
-| C-I02 | FC-053, FC-059, FC-061, FC-062, FC-063, FC-064, FC-065, FC-069, FC-072, FC-073, FC-074, FC-076 |
-| C-I03 | FC-067, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-083 |
-| C-I04 | FC-006, FC-007, FC-059, FC-060, FC-061, FC-062, FC-064, FC-065, FC-066, FC-067, FC-068, FC-074 |
-| C-I05 | FC-053, FC-069, FC-070, FC-071, FC-072, FC-073, FC-074, FC-075, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082 |
+| C-V04 | FC-035, FC-036, FC-039, FC-065, FC-090, FC-097, FC-098, FC-100 |
+| C-S01 | FC-011, FC-012, FC-013, FC-014, FC-018, FC-022, FC-024, FC-025, FC-026, FC-027, FC-028, FC-029, FC-040, FC-049, FC-091, FC-092, FC-093, FC-094, FC-096, FC-101, FC-104, FC-105 |
+| C-S02 | FC-011, FC-012, FC-025, FC-026, FC-027, FC-030, FC-096, FC-101 |
+| C-S03 | FC-019, FC-021, FC-022, FC-023, FC-024, FC-029, FC-030, FC-049, FC-083, FC-095, FC-096, FC-097, FC-098, FC-099, FC-105 |
+| C-S04 | FC-017, FC-018, FC-019, FC-020, FC-021, FC-066, FC-083, FC-091, FC-093, FC-094, FC-095, FC-096 |
+| C-I01 | FC-006, FC-007, FC-059, FC-060, FC-061, FC-063, FC-064, FC-073, FC-091 |
+| C-I02 | FC-053, FC-059, FC-061, FC-062, FC-063, FC-064, FC-065, FC-069, FC-072, FC-073, FC-074, FC-076, FC-091, FC-102 |
+| C-I03 | FC-067, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-083, FC-091, FC-093, FC-094, FC-102, FC-103, FC-104 |
+| C-I04 | FC-006, FC-007, FC-059, FC-060, FC-061, FC-062, FC-064, FC-065, FC-066, FC-067, FC-068, FC-074, FC-090, FC-091, FC-093, FC-094, FC-097, FC-098, FC-099, FC-100, FC-101, FC-105 |
+| C-I05 | FC-053, FC-069, FC-070, FC-071, FC-072, FC-073, FC-074, FC-075, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-102, FC-103, FC-104 |
 | C-M01 | FC-050, FC-051, FC-052, FC-053, FC-073, FC-074 |
 | C-M02 | FC-048, FC-049 |
 | C-M03 | FC-056, FC-057, FC-058 |
 | C-M04 | FC-015, FC-050, FC-051, FC-052, FC-053, FC-054, FC-055, FC-057, FC-058 |
 | C-M05 | FC-016, FC-044, FC-045, FC-047 |
-| C-U01 | FC-027, FC-030, FC-084, FC-085, FC-086, FC-087, FC-088, FC-089 |
-| C-U02 | FC-010, FC-011, FC-084, FC-085 |
+| C-U01 | FC-027, FC-030, FC-084, FC-085, FC-086, FC-087, FC-088, FC-089, FC-092 |
+| C-U02 | FC-010, FC-011, FC-084, FC-085, FC-091, FC-092, FC-093, FC-095 |
 | C-U03 | FC-048, FC-052, FC-054, FC-055, FC-056, FC-086, FC-087 |
 | C-U04 | FC-012, FC-014, FC-015, FC-016, FC-017, FC-045, FC-047, FC-050, FC-088 |
-| C-U05 | FC-060, FC-069, FC-070, FC-071, FC-084, FC-089 |
+| C-U05 | FC-060, FC-069, FC-070, FC-071, FC-084, FC-089, FC-091, FC-093, FC-101, FC-102, FC-103, FC-104, FC-105 |
 
 ### 按任务反查
 
 | 任务 | 案例编号 |
 |---|---|
 | A03 | FC-084 |
-| D02 | FC-030, FC-085, FC-086, FC-087, FC-088, FC-089 |
+| D02 | FC-030, FC-085, FC-086, FC-087, FC-088, FC-089, FC-092 |
 | F01 | FC-001, FC-002, FC-003, FC-004, FC-005, FC-006, FC-007, FC-008, FC-009, FC-031, FC-032, FC-033 |
-| I01 | FC-006, FC-007, FC-059, FC-060, FC-061, FC-062, FC-063, FC-064, FC-073 |
-| I02 | FC-059, FC-061, FC-062, FC-063, FC-064, FC-065, FC-069, FC-072, FC-073, FC-074, FC-076 |
-| I03 | FC-017, FC-018, FC-019, FC-021, FC-067, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-083 |
-| I04 | FC-006, FC-007, FC-053, FC-059, FC-060, FC-061, FC-062, FC-064, FC-065, FC-066, FC-067, FC-068, FC-074 |
-| I05 | FC-020, FC-053, FC-069, FC-070, FC-071, FC-072, FC-073, FC-074, FC-075, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082 |
-| K01 | FC-001, FC-002, FC-003, FC-004, FC-005, FC-006, FC-007, FC-059 |
+| I01 | FC-006, FC-007, FC-059, FC-060, FC-061, FC-062, FC-063, FC-064, FC-073, FC-091 |
+| I02 | FC-059, FC-061, FC-062, FC-063, FC-064, FC-065, FC-069, FC-072, FC-073, FC-074, FC-076, FC-091, FC-102 |
+| I03 | FC-017, FC-018, FC-019, FC-021, FC-067, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-083, FC-090, FC-091, FC-093, FC-094, FC-102, FC-103, FC-104 |
+| I04 | FC-006, FC-007, FC-053, FC-059, FC-060, FC-061, FC-062, FC-064, FC-065, FC-066, FC-067, FC-068, FC-074, FC-090, FC-091, FC-093, FC-094, FC-097, FC-098, FC-099, FC-100, FC-101, FC-105 |
+| I05 | FC-020, FC-053, FC-069, FC-070, FC-071, FC-072, FC-073, FC-074, FC-075, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-102, FC-103, FC-104 |
+| K01 | FC-001, FC-002, FC-003, FC-004, FC-005, FC-006, FC-007, FC-059, FC-091 |
 | K02 | FC-008, FC-010, FC-041, FC-043 |
 | K03 | FC-009, FC-032, FC-046 |
 | M01 | FC-050, FC-051, FC-052, FC-053, FC-055, FC-073, FC-074 |
 | M02 | FC-056, FC-057, FC-058 |
-| M03 | FC-022, FC-048, FC-049 |
+| M03 | FC-022, FC-023, FC-048, FC-049 |
 | M04 | FC-015, FC-016, FC-044, FC-051, FC-053, FC-054, FC-057, FC-058 |
-| S01 | FC-035, FC-036, FC-039, FC-065 |
-| S02 | FC-010, FC-011, FC-012, FC-013, FC-014, FC-017, FC-018, FC-019, FC-020, FC-021, FC-022, FC-023, FC-024, FC-025, FC-026, FC-027, FC-028, FC-029, FC-030, FC-034, FC-037, FC-040, FC-049, FC-066, FC-078, FC-083 |
-| S03 | FC-011, FC-012, FC-024, FC-025, FC-026, FC-027, FC-028, FC-029, FC-030, FC-040, FC-054 |
+| S01 | FC-035, FC-036, FC-039 |
+| S02 | FC-010, FC-011, FC-012, FC-013, FC-014, FC-017, FC-018, FC-019, FC-020, FC-021, FC-022, FC-023, FC-024, FC-025, FC-026, FC-027, FC-028, FC-029, FC-030, FC-034, FC-037, FC-040, FC-049, FC-066, FC-078, FC-083, FC-091, FC-092, FC-093, FC-094, FC-095, FC-096, FC-097, FC-099, FC-101, FC-104, FC-105 |
+| S03 | FC-011, FC-012, FC-024, FC-025, FC-026, FC-027, FC-028, FC-029, FC-030, FC-040, FC-054, FC-091, FC-092, FC-093, FC-094, FC-095, FC-096, FC-101, FC-105 |
 | S04 | FC-084 |
-| U01 | FC-010, FC-027, FC-043, FC-085 |
+| U01 | FC-010, FC-027, FC-043, FC-085, FC-091, FC-092, FC-093, FC-095, FC-096 |
 | U02 | FC-056, FC-057, FC-058, FC-086 |
 | U03 | FC-048, FC-052, FC-054, FC-055, FC-087 |
 | U04 | FC-011, FC-012, FC-013, FC-014, FC-015, FC-016, FC-017, FC-025, FC-050, FC-087, FC-088 |
-| U05 | FC-018, FC-060, FC-066, FC-067, FC-069, FC-070, FC-071, FC-083, FC-084, FC-089 |
+| U05 | FC-018, FC-060, FC-066, FC-067, FC-069, FC-070, FC-071, FC-083, FC-084, FC-089, FC-091, FC-093, FC-101, FC-102, FC-103, FC-104, FC-105 |
 | U06 | FC-044, FC-045, FC-047, FC-088 |
-| V01 | FC-031, FC-032, FC-040, FC-059, FC-065, FC-072, FC-075 |
-| V02 | FC-015, FC-020, FC-028, FC-029, FC-033, FC-034, FC-035, FC-036, FC-037, FC-038, FC-039, FC-041, FC-042, FC-051, FC-057, FC-058, FC-068, FC-075 |
+| V01 | FC-031, FC-032, FC-040, FC-059, FC-065, FC-072, FC-075, FC-090, FC-091, FC-097, FC-098, FC-100 |
+| V02 | FC-015, FC-020, FC-028, FC-029, FC-033, FC-034, FC-035, FC-036, FC-037, FC-038, FC-039, FC-041, FC-042, FC-051, FC-057, FC-058, FC-068, FC-075, FC-098 |
 | V03 | FC-041, FC-042, FC-043, FC-044, FC-045, FC-046, FC-047 |
 
 ### 按 SP 反查
@@ -195,9 +215,9 @@
 | SP | 案例编号 |
 |---|---|
 | SP-001 | FC-001, FC-002, FC-003, FC-004, FC-005, FC-007 |
-| SP-002 | FC-006, FC-009, FC-010, FC-059, FC-060, FC-063 |
-| SP-003 | FC-059, FC-061, FC-062, FC-063, FC-064 |
-| SP-004 | FC-059, FC-065, FC-066, FC-068, FC-073, FC-077, FC-080 |
+| SP-002 | FC-006, FC-009, FC-010, FC-059, FC-060, FC-063, FC-091 |
+| SP-003 | FC-059, FC-061, FC-062, FC-063, FC-064, FC-091 |
+| SP-004 | FC-059, FC-065, FC-066, FC-068, FC-073, FC-077, FC-080, FC-090, FC-091, FC-093, FC-094, FC-097, FC-098, FC-099, FC-100, FC-101, FC-102, FC-103, FC-105 |
 | SP-005 | FC-006, FC-007, FC-059, FC-064 |
 | SP-006 | FC-008 |
 | SP-007 | FC-009 |
@@ -205,34 +225,34 @@
 | SP-009 | FC-008, FC-041, FC-042, FC-043 |
 | SP-011 | FC-006, FC-010, FC-043, FC-060, FC-084, FC-089 |
 | SP-021 | FC-032, FC-062 |
-| SP-022 | FC-033, FC-035, FC-036, FC-038, FC-039, FC-065, FC-068 |
+| SP-022 | FC-033, FC-035, FC-036, FC-038, FC-039, FC-065, FC-068, FC-090, FC-097, FC-098, FC-100 |
 | SP-023 | FC-015, FC-020, FC-028, FC-029, FC-033, FC-034, FC-037, FC-057, FC-058, FC-075, FC-088 |
-| SP-026 | FC-059, FC-060, FC-064, FC-065, FC-066, FC-067, FC-077, FC-082 |
+| SP-026 | FC-059, FC-060, FC-064, FC-065, FC-066, FC-067, FC-077, FC-082, FC-090, FC-091, FC-097, FC-099, FC-100, FC-103 |
 | SP-027 | FC-031, FC-032 |
-| SP-028 | FC-028, FC-029, FC-033, FC-034, FC-035, FC-036, FC-037, FC-038, FC-039, FC-041, FC-042, FC-068 |
+| SP-028 | FC-028, FC-029, FC-033, FC-034, FC-035, FC-036, FC-037, FC-038, FC-039, FC-041, FC-042, FC-068, FC-098, FC-105 |
 | SP-029 | FC-031, FC-032, FC-040, FC-044, FC-046 |
 | SP-030 | FC-044, FC-045, FC-047, FC-088 |
 | SP-031 | FC-045, FC-047 |
 | SP-032 | FC-015, FC-016, FC-050, FC-051, FC-052, FC-053, FC-056, FC-057, FC-058, FC-073, FC-074, FC-086, FC-087 |
 | SP-033 | FC-031, FC-032, FC-052 |
-| SP-034 | FC-051, FC-059, FC-061, FC-062, FC-065, FC-068, FC-069, FC-070, FC-071, FC-074 |
+| SP-034 | FC-051, FC-059, FC-061, FC-062, FC-065, FC-068, FC-069, FC-070, FC-071, FC-074, FC-090, FC-091, FC-097, FC-098, FC-099, FC-100 |
 | SP-035 | FC-035, FC-039, FC-077, FC-081 |
 | SP-042 | FC-084 |
-| SP-044 | FC-030 |
+| SP-044 | FC-030, FC-092 |
 | SP-045 | FC-011, FC-012, FC-013 |
-| SP-046 | FC-011, FC-012, FC-013, FC-014, FC-017, FC-018, FC-024, FC-028, FC-029, FC-085, FC-088 |
-| SP-047 | FC-011, FC-012, FC-014, FC-016, FC-018, FC-022, FC-049 |
+| SP-046 | FC-011, FC-012, FC-013, FC-014, FC-017, FC-018, FC-024, FC-028, FC-029, FC-085, FC-088, FC-091, FC-092, FC-093, FC-095, FC-105 |
+| SP-047 | FC-011, FC-012, FC-014, FC-016, FC-018, FC-022, FC-049, FC-105 |
 | SP-048 | FC-011, FC-030, FC-085 |
-| SP-049 | FC-025, FC-026 |
+| SP-049 | FC-025, FC-026, FC-096, FC-101, FC-104 |
 | SP-050 | FC-048, FC-053, FC-054, FC-059, FC-074, FC-087 |
 | SP-051 | FC-054 |
 | SP-052 | FC-050, FC-055 |
 | SP-053 | FC-055 |
-| SP-056 | FC-025, FC-026, FC-027, FC-030, FC-085, FC-086, FC-087, FC-088 |
-| SP-075 | FC-011, FC-019, FC-021, FC-022, FC-023, FC-024, FC-025, FC-027, FC-028, FC-029, FC-040, FC-049, FC-083 |
-| SP-079 | FC-069, FC-070, FC-071, FC-072, FC-073, FC-074, FC-075, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-089 |
+| SP-056 | FC-025, FC-026, FC-027, FC-030, FC-085, FC-086, FC-087, FC-088, FC-092, FC-096, FC-101 |
+| SP-075 | FC-011, FC-019, FC-021, FC-022, FC-023, FC-024, FC-025, FC-027, FC-028, FC-029, FC-040, FC-049, FC-083, FC-094, FC-095, FC-096, FC-105 |
+| SP-079 | FC-069, FC-070, FC-071, FC-072, FC-073, FC-074, FC-075, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-089, FC-102, FC-103, FC-104 |
 | SP-080 | FC-026 |
-| SP-081 | FC-017, FC-018, FC-019, FC-020, FC-021, FC-067, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-083, FC-089 |
+| SP-081 | FC-017, FC-018, FC-019, FC-020, FC-021, FC-067, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-083, FC-085, FC-089, FC-091, FC-093, FC-094, FC-095, FC-096, FC-101, FC-102, FC-103, FC-104 |
 | SP-082 | FC-027 |
 
 ### 按 TC 反查
@@ -240,26 +260,26 @@
 | TC | 案例编号 |
 |---|---|
 | TC-001 | FC-001, FC-002, FC-003, FC-004, FC-005, FC-006, FC-007, FC-064 |
-| TC-002 | FC-006, FC-007, FC-009, FC-059, FC-060, FC-063, FC-064 |
+| TC-002 | FC-006, FC-007, FC-009, FC-059, FC-060, FC-063, FC-064, FC-091 |
 | TC-003 | FC-010, FC-043, FC-060, FC-084, FC-089 |
 | TC-004 | FC-008, FC-009 |
 | TC-005 | FC-008, FC-009, FC-010, FC-031, FC-032, FC-040, FC-046 |
 | TC-006 | FC-008, FC-041, FC-042, FC-043 |
-| TC-007 | FC-059, FC-060, FC-061, FC-062, FC-063, FC-064, FC-065, FC-066, FC-067, FC-068 |
-| TC-008 | FC-069, FC-070, FC-071, FC-072, FC-073, FC-074, FC-075, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-089 |
-| TC-009 | FC-017, FC-018, FC-019, FC-020, FC-021, FC-067, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-083, FC-089 |
+| TC-007 | FC-059, FC-060, FC-061, FC-062, FC-063, FC-064, FC-065, FC-066, FC-067, FC-068, FC-090, FC-091, FC-093, FC-094, FC-097, FC-098, FC-099, FC-100, FC-101, FC-105 |
+| TC-008 | FC-069, FC-070, FC-071, FC-072, FC-073, FC-074, FC-075, FC-076, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-089, FC-102, FC-103, FC-104 |
+| TC-009 | FC-017, FC-018, FC-019, FC-020, FC-021, FC-067, FC-077, FC-078, FC-079, FC-080, FC-081, FC-082, FC-083, FC-085, FC-089, FC-091, FC-093, FC-094, FC-095, FC-096, FC-101, FC-102, FC-103, FC-104 |
 | TC-010 | FC-031, FC-032, FC-062 |
-| TC-011 | FC-015, FC-020, FC-028, FC-029, FC-033, FC-034, FC-035, FC-036, FC-037, FC-038, FC-039, FC-042, FC-057, FC-058, FC-065, FC-068, FC-075, FC-088 |
-| TC-012 | FC-039, FC-065 |
+| TC-011 | FC-015, FC-020, FC-028, FC-029, FC-033, FC-034, FC-035, FC-036, FC-037, FC-038, FC-039, FC-042, FC-057, FC-058, FC-065, FC-068, FC-075, FC-088, FC-090, FC-097, FC-098, FC-099, FC-100, FC-105 |
+| TC-012 | FC-039, FC-065, FC-097, FC-100 |
 | TC-013 | FC-044, FC-045, FC-046, FC-047, FC-088 |
 | TC-014 | FC-061, FC-062, FC-069, FC-070, FC-071, FC-072 |
 | TC-015 | FC-015, FC-016, FC-031, FC-032, FC-050, FC-051, FC-052, FC-056, FC-057, FC-058, FC-086, FC-087 |
 | TC-016 | FC-084 |
-| TC-017 | FC-010, FC-011, FC-012, FC-013, FC-014, FC-017, FC-018, FC-024, FC-027, FC-028, FC-029, FC-040, FC-085, FC-088 |
-| TC-018 | FC-011, FC-014, FC-015, FC-016, FC-019, FC-021, FC-022, FC-023, FC-024, FC-028, FC-029, FC-049, FC-083 |
-| TC-019 | FC-012, FC-025, FC-026, FC-030 |
+| TC-017 | FC-010, FC-011, FC-012, FC-013, FC-014, FC-017, FC-018, FC-024, FC-027, FC-028, FC-029, FC-040, FC-085, FC-088, FC-091, FC-092, FC-093, FC-095, FC-105 |
+| TC-018 | FC-011, FC-014, FC-016, FC-019, FC-021, FC-022, FC-023, FC-024, FC-028, FC-029, FC-049, FC-083, FC-094, FC-095, FC-096, FC-105 |
+| TC-019 | FC-012, FC-025, FC-026, FC-030, FC-092, FC-096, FC-101, FC-104 |
 | TC-020 | FC-026 |
-| TC-021 | FC-011, FC-012, FC-025, FC-027, FC-030, FC-085, FC-086, FC-087, FC-088 |
+| TC-021 | FC-011, FC-012, FC-025, FC-027, FC-030, FC-085, FC-086, FC-087, FC-088, FC-092, FC-096, FC-101 |
 | TC-022 | FC-053, FC-054, FC-074, FC-087 |
 | TC-023 | FC-050, FC-055, FC-087 |
-| TC-033 | FC-048, FC-051, FC-053, FC-059, FC-069, FC-073, FC-074 |
+| TC-033 | FC-048, FC-051, FC-053, FC-059, FC-069, FC-073, FC-074, FC-091, FC-102 |
