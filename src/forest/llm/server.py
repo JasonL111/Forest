@@ -1,6 +1,7 @@
 """Starting, watching and stopping llama-server.
 
-* The model file is hashed in full right before every start.
+* The model file (and its voice part, when one is loaded) is hashed in full
+  right before every start.
 * The API key is fresh for each start and reaches llama-server through a
   pipe: inside bwrap it becomes a read-only file at /run/secrets/api-key,
   inside Flatpak it is read from /dev/fd/N.  It never touches the disk.
@@ -176,11 +177,13 @@ class LlamaServer:
         self.socket_path: str | None = None
         self.backend = ""
         self.model_name = ""
+        self.voice = False           # this run loaded the model's voice part
         self._tail: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
         self._stopping = False
         self._ready = False
         self._lock = threading.Lock()
         self._verified = None
+        self._verified_voice = None
 
     # ------------------------------------------------------------- self-test
     def self_test(self, opts: LaunchOptions, model: ModelFile) -> SelfTest:
@@ -243,10 +246,16 @@ class LlamaServer:
         return parse_devices(r.stdout.decode("utf-8", "replace"))
 
     # ----------------------------------------------------------------- start
-    def verify(self, model: ModelFile, progress=None, cancelled=None) -> None:
+    def verify(self, model: ModelFile, progress=None, cancelled=None,
+               voice: ModelFile | None = None) -> None:
+        """Hash the model, then its voice part if one is to be loaded."""
         try:
             self._verified = None
+            self._verified_voice = None
             stamp = self.store.verify(model, progress, cancelled)
+            if voice is not None:
+                self._verified_voice = (voice.path, voice.expected,
+                                        self.store.verify(voice, None, cancelled))
             self._verified = (model.path, model.expected, stamp)
         except InterruptedError:
             raise
@@ -256,9 +265,9 @@ class LlamaServer:
         safelog.event("model_verify_ok", self.log)
 
     def start(self, model: ModelFile, opts: LaunchOptions, progress=None, cancelled=None,
-              verify: bool = True) -> None:
-        """Verify the model (unless the caller just did), then start
-        llama-server.  Returns once the process is running; poll() reports
+              verify: bool = True, voice: ModelFile | None = None) -> None:
+        """Verify the model and its voice part (unless the caller just did),
+        then start llama-server.  Returns once the process is running; poll() reports
         LOADING until /health answers 200.
 
         Call this from a thread that outlives the process (the GUI thread):
@@ -267,8 +276,12 @@ class LlamaServer:
         if self.proc is not None and self.proc.poll() is None:
             raise ServerError(tr("推理进程已经在运行"))
         if verify:
-            self.verify(model, progress, cancelled)
+            self.verify(model, progress, cancelled, voice=voice)
         verified, self._verified = self._verified, None
+        verified_voice, self._verified_voice = self._verified_voice, None
+        if voice is not None and (not voice.expected or verified_voice is None
+                                  or verified_voice[:2] != (voice.path, voice.expected)):
+            raise ServerError(tr("语音组件尚未校验"))
         run = prepare_socket_dir(self.root or runtime_dir())
         key = secrets.token_urlsafe(32)
         rfd, wfd = os.pipe()
@@ -288,11 +301,13 @@ class LlamaServer:
                 if not verified or verified[:2] != (model.path, model.expected) or not model.expected:
                     raise ServerError(tr("模型文件尚未校验"))
                 cfg = flatpak_sandbox.server_config(model.path, run, rfd, opts.ctx, opts.backend,
-                                                    opts.kv_q8)
+                                                    opts.kv_q8, voice.path if voice else None)
                 inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
                 try:
-                    full = flatpak_sandbox.spawn_argv(spawn, opts.server, model.path, run, rfd,
-                                                      inner, gpu=opts.gpu, digest=model.expected)
+                    full = flatpak_sandbox.spawn_argv(
+                        spawn, opts.server, model.path, run, rfd, inner, gpu=opts.gpu,
+                        digest=model.expected, voice=voice.path if voice else None,
+                        voice_digest=voice.expected if voice else None)
                 except flatpak_sandbox.SubSandboxError as e:
                     raise ServerError(str(e)) from None
                 env = flatpak_sandbox.env()
@@ -303,16 +318,23 @@ class LlamaServer:
                 stream = stack.enter_context(open_model(model.path))
                 if verified != (model.path, model.expected, identity(stream)):
                     raise ServerError(tr("校验后模型文件发生变化，拒绝启动"))
+                if voice is not None:
+                    vstream = stack.enter_context(open_model(voice.path))
+                    if verified_voice != (voice.path, voice.expected, identity(vstream)):
+                        raise ServerError(tr("校验后模型文件发生变化，拒绝启动"))
                 sec = stack.enter_context(policy())
                 passed += (sec,)
                 cfg = argvmod.ServerConfig(sandbox.MODEL_IN, opts.ctx, sandbox.SOCKET_IN,
-                                           sandbox.KEY_IN, opts.backend, opts.kv_q8)
+                                           sandbox.KEY_IN, opts.backend, opts.kv_q8,
+                                           sandbox.VOICE_IN if voice else None)
                 inner = argvmod.build(cfg) if opts.check_argv else _build_unchecked(cfg)
                 try:
                     full = sandbox.bwrap_argv(bw, opts.server, model.path, run, rfd, inner,
                                               policy_fd=sec, digest=model.expected,
                                               gpu=opts.gpu, extra_ro=opts.extra_ro,
-                                              server_root=opts.server_root)
+                                              server_root=opts.server_root,
+                                              voice=voice.path if voice else None,
+                                              voice_digest=voice.expected if voice else None)
                 except sandbox.SandboxError as e:
                     raise ServerError(str(e)) from None
             self._tail.clear()
@@ -325,8 +347,10 @@ class LlamaServer:
         self.socket_path = str(run / "llama.sock")
         self.backend = opts.backend
         self.model_name = model.name
+        self.voice = voice is not None
         threading.Thread(target=self._drain, args=(self.proc,), daemon=True).start()
-        safelog.event("server_start", self.log, backend=opts.backend, ctx=opts.ctx, kv_q8="yes" if opts.kv_q8 else "no")
+        safelog.event("server_start", self.log, backend=opts.backend, ctx=opts.ctx,
+                      kv_q8="yes" if opts.kv_q8 else "no", voice="yes" if voice else "no")
 
     def _drain(self, proc: subprocess.Popen) -> None:
         assert proc.stdout is not None
@@ -489,7 +513,7 @@ def _build_unchecked(cfg: argvmod.ServerConfig) -> list[str]:
     """Same as argv.build but without the backend whitelist, for tests that
     run a CPU-only build.  Forbidden flags still cannot appear."""
     args = argvmod.build(argvmod.ServerConfig(cfg.model, cfg.ctx, cfg.socket, cfg.key_file,
-                                              "ROCm0", cfg.kv_q8))
+                                              "ROCm0", cfg.kv_q8, cfg.voice))
     i = args.index("--device")
     del args[i:i + 2]
     return args

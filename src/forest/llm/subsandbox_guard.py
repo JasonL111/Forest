@@ -9,8 +9,8 @@ what forest asked for:
   agent...), no devices except the GPU, no buses, and no filesystem except
   the paths forest exposed;
 * there is no network interface except loopback;
-* the model file is visible and read-only, the socket directory is visible
-  and writable;
+* the model file (and its voice part, if forest exposed one) is visible and
+  read-only, the socket directory is visible and writable;
 * under the home directory nothing is visible except the way down to the
   exposed paths (so no settings, no notes, no other files);
 * the paths given with --hidden (the settings folder, the notes library) do
@@ -45,7 +45,7 @@ class Refused(Exception):
 
 # ----------------------------------------------------------------- options
 def parse(argv: list[str]) -> dict:
-    opts = {"ro": [], "rw": [], "hidden": [], "gpu": False, "cmd": []}
+    opts = {"ro": [], "rw": [], "hidden": [], "gpu": False, "cmd": [], "digests": []}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -53,7 +53,7 @@ def parse(argv: list[str]) -> dict:
             opts["cmd"] = argv[i + 1:]
             break
         if a == "--sha256" and i + 1 < len(argv):
-            opts["digest"] = argv[i + 1]
+            opts["digests"].append(argv[i + 1])
             i += 2
             continue
         if a == "--gpu":
@@ -72,6 +72,11 @@ def parse(argv: list[str]) -> dict:
         raise Refused("内部错误：没有要启动的程序")
     if not opts["cmd"][0].startswith(("/app/", "/usr/")):
         raise Refused("内部错误：要启动的程序不在应用里")
+    # The model, then optionally its voice part; nothing else is read-only.
+    if not 1 <= len(opts["ro"]) <= 2 or len(opts["rw"]) != 1:
+        raise Refused("内部错误：要开放的文件不对")
+    if opts["digests"] and len(opts["digests"]) != len(opts["ro"]):
+        raise Refused("内部错误：SHA-256 和文件对不上")
     return opts
 
 
@@ -211,9 +216,9 @@ def run_checks(opts: dict, info_path: str = "/.flatpak-info") -> None:
     check_hidden(opts["hidden"], sorted(runs))
     # The portal takes paths, not a pinned fd. Check the actual read-only
     # mount before handing control to the model.
-    if "digest" in opts:
-        with open(opts["ro"][0], "rb") as f:
-            if hashlib.file_digest(f, "sha256").hexdigest() != opts["digest"]:
+    for path, digest in zip(opts["ro"], opts["digests"]):
+        with open(path, "rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != digest:
                 raise Refused("隔离环境中的模型与记录不一致")
 
 
@@ -226,7 +231,8 @@ def main(argv: list[str]) -> int:
         # standalone helper from this app's immutable, read-only bundle.
         helper = runpy.run_path(os.path.join(os.path.dirname(__file__), "landlock.py"))
         try:
-            helper["install"](opts["ro"][0], opts["rw"][0], flatpak=True)
+            more = {"voice": opts["ro"][1]} if len(opts["ro"]) > 1 else {}
+            helper["install"](opts["ro"][0], opts["rw"][0], flatpak=True, **more)
         except OSError as e:
             raise Refused("Landlock 附加隔离失败" + f"（errno {e.errno}）") from None
     except Refused as e:

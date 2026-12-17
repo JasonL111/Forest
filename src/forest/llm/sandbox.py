@@ -1,7 +1,8 @@
 """bubblewrap command line for llama-server (spec 4.2, design notes section 3).
 
 The sandbox sees /usr read-only, the GPU devices, GPU-specific parts of
-/sys, one model file read-only, the socket directory, and the API key as a
+/sys, one model file read-only (and its voice part, read-only, when you
+downloaded one), the socket directory, and the API key as a
 read-only in-memory file.  It never sees the home directory, the notes, or
 the network.  Paths inside the sandbox are fixed.
 
@@ -22,6 +23,7 @@ from ..i18n import tr
 from .argv import LIST_DEVICES
 
 MODEL_IN = "/models/model.gguf"
+VOICE_IN = "/models/voice.gguf"
 SOCKET_DIR_IN = "/run/app"
 SOCKET_IN = f"{SOCKET_DIR_IN}/llama.sock"
 KEY_IN = "/run/secrets/api-key"
@@ -70,7 +72,8 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
                inner_args: list[str], *, gpu: bool = True,
                policy_fd: int | None = None, digest: str | None = None,
                extra_ro: tuple[Path, ...] = (), server_root: Path | None = None,
-               landlock: bool = True) -> list[str]:
+               landlock: bool = True, voice: Path | None = None,
+               voice_digest: str | None = None) -> list[str]:
     """Full argv: bwrap options, the Landlock helper, then the server.
 
     ``landlock=False`` leaves the helper out.  Only ``--list-devices`` may run
@@ -81,7 +84,12 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
     bind), or inside ``server_root``, which is bound read-only at /opt/llama
     (the bundle's llama folder).  ``extra_ro`` exists for tests that run a
     server from elsewhere; the application never passes it.
+
+    ``voice`` is the model's voice part, bound read-only at /models/voice.gguf
+    and checked against ``voice_digest`` like the model itself.
     """
+    if voice is not None and (digest is None) != (voice_digest is None):
+        raise SandboxError(tr("内部错误：语音组件没有对应的 SHA-256"))
     if not landlock and inner_args != LIST_DEVICES:
         raise SandboxError(tr("只有列出设备可以不加 Landlock"))
     server_path = Path(server)
@@ -125,6 +133,8 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
     if server_root is not None:
         a += ["--ro-bind", str(server_root), SERVER_ROOT_IN]
     a += ["--ro-bind", str(model), MODEL_IN]
+    if voice is not None:
+        a += ["--ro-bind", str(voice), VOICE_IN]
     a += ["--bind", str(socket_dir), SOCKET_DIR_IN]
     if key_fd is not None:
         a += ["--perms", "0400", "--ro-bind-data", str(key_fd), KEY_IN]
@@ -148,11 +158,14 @@ def bwrap_argv(bwrap: str, server: str, model: Path, socket_dir: Path, key_fd: i
     if digest is not None:
         # Ubuntu 24.04 bwrap has no --ro-bind-fd. Recheck the exact mounted
         # bytes before exec. User data is only passed as positional arguments.
-        check = ('test -f "$1" && sum=$(/usr/bin/sha256sum -- "$1") && '
-                 'test "${sum%% *}" = "$2" || exit 121; shift 2; exec "$@"')
-        a += ["/usr/bin/sh", "-c", check, "forest-verify", MODEL_IN, digest]
+        # Each file and its digest come as a pair, then "--" and the command.
+        check = ('while [ "$1" != -- ]; do test -f "$1" && sum=$(/usr/bin/sha256sum -- "$1") && '
+                 'test "${sum%% *}" = "$2" || exit 121; shift 2; done; shift; exec "$@"')
+        pairs = [MODEL_IN, digest] + ([VOICE_IN, voice_digest] if voice is not None else [])
+        a += ["/usr/bin/sh", "-c", check, "forest-verify", *pairs, "--"]
     if landlock:
         a += [python, "-I", "-B", "-S", "-c", helper,
+              *(["--voice", VOICE_IN] if voice is not None else []),
               MODEL_IN, SOCKET_DIR_IN, KEY_IN if key_fd is not None else "", *map(str, extra_ro), "--"]
     a += [str(inner_server), *inner_args]
     return a
