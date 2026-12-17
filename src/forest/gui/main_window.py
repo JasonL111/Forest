@@ -9,17 +9,21 @@ import difflib
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QFileSystemWatcher, QPointF, QRectF, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPainter, QPainterPath, QPen
+from PySide6.QtCore import (QEvent, QFileSystemWatcher, QObject, QPointF, QRect, QRectF, QSize,
+                            QStandardPaths, Qt, QTimer)
+from PySide6.QtGui import (QAccessible, QAccessibleEvent, QAction, QActionGroup, QColor, QIcon,
+                           QIconEngine, QKeySequence, QPainter, QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMainWindow, QMenu, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+    QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QMainWindow, QMenu, QPlainTextEdit, QPushButton, QSplitter, QStackedWidget,
+    QTextEdit, QVBoxLayout, QWidget,
 )
 
 from .. import today as today_mod
 from .. import settings as settings_mod
 from .. import bundle, relaunch, uninstall
 from .. import vaultcrypt
+from .. import __version__
 from .. import contacts_import
 from .. import i18n
 from ..i18n import tr, tr_noop, trn
@@ -32,7 +36,8 @@ from ..vault import batch
 from ..vault import trash
 from ..vault.body import CANCELLED, BodyError
 from ..vault.person import BadField, Person
-from .dialogs import Prompter
+from .dialogs import ChoiceDialog, Prompter
+from .app_icon import app_icon
 from . import import_dialog
 from .avatars import AvatarError, AvatarStore, encode, load_source
 from . import theme
@@ -47,6 +52,11 @@ from .assistant import AssistantController
 from .assistant_page import AssistantPage
 
 ALL_TAGS = tr_noop("全部标签")
+
+# View › 隐藏边栏: below this window width the sidebar hides by itself, and
+# it comes back once the window is this much wider again.
+SIDEBAR_COLLAPSE = 860
+SIDEBAR_EXPAND = 940
 
 
 IMPORT_ERRORS = {
@@ -85,18 +95,171 @@ def _label(text: str, name: str) -> QLabel:
     return lab
 
 
+def _keys(standard: QKeySequence.StandardKey, *fallback: str) -> list[QKeySequence]:
+    """The platform's keys for a standard command, or the usual Linux desktop
+    keys where the platform theme names none (offscreen, some window managers)."""
+    keys = QKeySequence.keyBindings(standard)
+    return keys or [QKeySequence(k) for k in fallback]
+
+
+def _home_short(path: Path) -> str:
+    """A folder for display: ~ for the home folder, as file managers show it."""
+    try:
+        return "~/" + path.relative_to(Path.home()).as_posix() if path != Path.home() else "~"
+    except ValueError:
+        return str(path)
+
+
+def recent_labels(paths: list[str]) -> list[str]:
+    """HIG Open Recent: name the folders people recognise, not their paths.  A
+    name that occurs twice gets its parent folder, so the two can be told apart."""
+    names = [Path(p).name or p for p in paths]
+    out = []
+    for p, name in zip(paths, names):
+        if names.count(name) > 1:
+            name = f"{name} — {_home_short(Path(p).parent)}"
+        out.append(name)
+    return out
+
+
+class _GlyphEngine(QIconEngine):
+    """A small line icon drawn in the current palette each time it is shown,
+    so it follows light and dark appearance (the search field's magnifier)."""
+
+    def __init__(self, symbol: str):
+        super().__init__()
+        self.symbol = symbol
+
+    def clone(self):
+        return _GlyphEngine(self.symbol)
+
+    def paint(self, painter, rect, mode, state):
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(theme.current().secondary), 1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        r = QRectF(rect)
+        s = min(r.width(), r.height())
+        c = r.center()
+        rad = s * 0.28
+        lens = QPointF(c.x() - s * 0.08, c.y() - s * 0.08)
+        painter.drawEllipse(lens, rad, rad)
+        painter.drawLine(QPointF(lens.x() + rad * 0.72, lens.y() + rad * 0.72),
+                         QPointF(c.x() + s * 0.36, c.y() + s * 0.36))
+        painter.restore()
+
+    def pixmap(self, size, mode, state):
+        pm = QPixmap(size)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        self.paint(p, QRect(0, 0, size.width(), size.height()), mode, state)
+        p.end()
+        return pm
+
+
+class NoticeBar(QFrame):
+    """A notice at the top of the content pane, in place of the old line at
+    the bottom of the sidebar (HIG Sidebars: no critical information at the
+    bottom).  Plain status fades after a while; a warning stays until it is
+    closed (HIG Feedback).  The text wraps, an optional button acts on it
+    (撤销, 显示文件), and screen readers hear it as an alert."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("NoticeBar")
+        self.setProperty("tone", "info")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(14, 6, 6, 6)
+        h.setSpacing(8)
+        self.label = QLabel()
+        self.label.setObjectName("NoticeText")
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
+        self.label.setWordWrap(True)
+        self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.action = QPushButton()
+        self.action.setObjectName("NoticeAction")
+        self.action.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.action.clicked.connect(self._run)
+        self.close_button = QPushButton("×")
+        self.close_button.setObjectName("NoticeClose")
+        self.close_button.setAccessibleName(tr("关闭提示"))
+        self.close_button.setToolTip(tr("关闭提示"))
+        self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_button.clicked.connect(self.dismiss)
+        h.addWidget(self.label, 1)
+        h.addWidget(self.action, 0, Qt.AlignmentFlag.AlignVCenter)
+        h.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.dismiss)
+        self._callback: Callable[[], object] | None = None
+        self.changed: Callable[[], None] = lambda: None
+        self.hide()
+
+    def show_notice(self, text: str, ms: int, warning: bool,
+                    action: tuple[str, Callable[[], object]] | None) -> None:
+        self.label.setText(text)
+        self.setProperty("tone", "warning" if warning else "info")
+        for w in (self, self.label, self.action, self.close_button):
+            w.style().unpolish(w)
+            w.style().polish(w)
+        self._callback = action[1] if action else None
+        self.action.setText(action[0] if action else "")
+        self.action.setVisible(action is not None)
+        self.setAccessibleName(text)
+        self.show()
+        self.changed()
+        if warning:
+            self.timer.stop()
+        else:
+            self.timer.start(ms)
+        QAccessible.updateAccessibility(QAccessibleEvent(self.label, QAccessible.Event.Alert))
+
+    def text(self) -> str:
+        return "" if self.isHidden() else self.label.text()
+
+    def dismiss(self) -> None:
+        self.timer.stop()
+        self._callback = None
+        self.label.setText("")
+        self.hide()
+        self.changed()
+
+    def _run(self) -> None:
+        callback = self._callback
+        self.dismiss()
+        if callback is not None:
+            callback()
+
+
 class _NavIcon(QWidget):
-    """Draw at the active scale and palette, including after appearance changes."""
+    """Draw at the active scale and palette, including after appearance changes.
+    HIG Sidebars: sidebar icons use the accent colour; an unavailable row's
+    icon dims with its text."""
 
     def __init__(self, symbol: str):
         super().__init__()
         self.symbol = symbol
         self.setFixedSize(22, 22)
 
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.EnabledChange:
+            self.update()
+        super().changeEvent(event)
+
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor(theme.current().text), 1.55)
+        t = theme.current()
+        row = self.parentWidget()
+        if not self.isEnabled():
+            colour = t.tertiary
+        elif row is not None and row.property("strong"):
+            colour = t.accent_text        # on the accent fill of a focused, selected row
+        else:
+            colour = t.accent
+        pen = QPen(QColor(colour), 1.55)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)
@@ -144,22 +307,39 @@ class NavRow(QPushButton):
         h.setSpacing(9)
         self.text_label = _label(text, "NavText")
         self.badge = _label("", "NavBadge")
-        h.addWidget(_NavIcon(icon))
+        self.nav_icon = _NavIcon(icon)
+        h.addWidget(self.nav_icon)
         h.addWidget(self.text_label)
         h.addStretch(1)
         h.addWidget(self.badge)
         self.toggled.connect(self._restyle)
         self._restyle()
 
+    # HIG Focus and selection: a list shows keyboard focus as an accent
+    # highlight on the selected row, not as a ring around it.
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._restyle()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._restyle()
+
     def set_count(self, n: int) -> None:
         self.badge.setText(str(n) if n else "")
+        # The badge is part of what a screen reader says for the row.
+        text = self.text_label.text()
+        self.setAccessibleName(trn("{name}，{n} 项待处理", n, name=text) if n else text)
 
     def _restyle(self, *_):
         on = self.isChecked()
-        for w in (self.text_label, self.badge):
+        strong = on and self.hasFocus()
+        for w in (self, self.text_label, self.badge):
             w.setProperty("on", on)
+            w.setProperty("strong", strong)
             w.style().unpolish(w)
             w.style().polish(w)
+        self.nav_icon.update()
 
 
 class MainWindow(StorageActions, QMainWindow):
@@ -195,22 +375,46 @@ class MainWindow(StorageActions, QMainWindow):
         # ---- sidebar: 提醒 and 助手, then the 联系人 group (title, search, tag filter, list)
         self.search = QLineEdit()
         self.search.setObjectName("SearchField")
-        self.search.setPlaceholderText(tr("搜索"))
+        # HIG Search fields: a magnifier, a clear button, and placeholder text
+        # that says what is searched.
+        self.search.setPlaceholderText(tr("搜索联系人"))
+        self.search.setAccessibleName(tr("搜索联系人"))
         self.search.setToolTip(tr("匹配姓名、别名、文件名和正文"))
+        self.search.setAccessibleDescription(self.search.toolTip())
         self.search.setClearButtonEnabled(True)
+        self.search.addAction(QIcon(_GlyphEngine("search")), QLineEdit.ActionPosition.LeadingPosition)
         self.search.textChanged.connect(self._refill_list)
+        self.search.installEventFilter(self)
         self.tag_filter = QComboBox()
         self.tag_filter.setObjectName("TagFilter")
+        self.tag_filter.setAccessibleName(tr("按标签筛选"))
+        self.tag_filter.setToolTip(tr("按标签筛选"))
+        # Scrolling past it must not change the filter.
+        self.tag_filter.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        # As wide as its text, so the caret sits next to it (HIG Pop-up buttons).
+        self.tag_filter.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.tag_filter.installEventFilter(self)
         self.tag_filter.addItem(tr(ALL_TAGS))
         self.tag_filter.currentIndexChanged.connect(self._refill_list)
         self.list = QListWidget()
         self.list.setObjectName("PeopleList")
+        self.list.setAccessibleName(tr("联系人"))
         self.avatars = AvatarStore()
         self.list.setItemDelegate(PersonDelegate(self.list, avatar=self.avatars.image))
         self.list.setMouseTracking(True)
         self.list.setUniformItemSizes(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.currentItemChanged.connect(self._on_select)
+        self.list.installEventFilter(self)
+        # HIG Feedback: say why the list is empty instead of leaving it blank.
+        self.no_match = _label("", "NoMatch")
+        self.no_match.setWordWrap(True)
+        self.no_match.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        nm = QVBoxLayout(self.list.viewport())
+        nm.setContentsMargins(12, 18, 12, 0)
+        nm.addWidget(self.no_match)
+        nm.addStretch(1)
+        self.no_match.hide()
         self.count_label = _label("", "SidebarFooter")
         self.btn_add = QPushButton("+")
         self.btn_add.setObjectName("AddButton")
@@ -234,6 +438,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.nav_assistant.clicked.connect(lambda _=False: self.show_assistant())
 
         left = QWidget()
+        self.sidebar = left
         left.setObjectName("Sidebar")
         left.setMinimumWidth(240)
         left.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -253,17 +458,17 @@ class MainWindow(StorageActions, QMainWindow):
         head.addWidget(self.btn_add)
         ll.addLayout(head)
         ll.addWidget(self.search)
-        ll.addWidget(self.tag_filter)
+        ll.addWidget(self.tag_filter, 0, Qt.AlignmentFlag.AlignLeft)
         ll.addWidget(self.list, 1)
         foot = QHBoxLayout()
         foot.setContentsMargins(8, 0, 0, 0)
-        foot.addWidget(self.count_label)
-        foot.addStretch(1)
-        self.notice_label = _label("", "SidebarFooter")
-        foot.addWidget(self.notice_label)
+        foot.addWidget(self.count_label, 1)
+        self.count_label.setWordWrap(True)
         ll.addLayout(foot)
 
-        # ---- content: external-change bar + person page, or an empty state
+        # ---- content: notices and the external-change bar, then the page
+        self.notice = NoticeBar()
+        self.notice.changed = self._update_banners
         self.ext_bar = QFrame()
         self.ext_bar.setObjectName("Banner")
         eb = QHBoxLayout(self.ext_bar)
@@ -278,6 +483,8 @@ class MainWindow(StorageActions, QMainWindow):
         ext_wrap = QWidget()
         ew = QVBoxLayout(ext_wrap)
         ew.setContentsMargins(28, 14, 28, 0)
+        ew.setSpacing(8)
+        ew.addWidget(self.notice)
         ew.addWidget(self.ext_bar)
 
         self.editor = PersonEditor(confirm_link=lambda url: self.prompter.confirm_link(self, url),
@@ -294,21 +501,69 @@ class MainWindow(StorageActions, QMainWindow):
         self.editor.avatar_clicked.connect(self._avatar_menu)
         self.editor.add_field_requested.connect(self.action_add_field)
 
+        # The welcome page (no library), a library with nobody in it, and
+        # "pick someone".  HIG Writing: blank screens give the next step as a
+        # button, not as a description of where to click.
         self.empty = QWidget()
+        self.empty.setObjectName("EmptyPage")
         ev = QVBoxLayout(self.empty)
+        ev.setContentsMargins(28, 0, 28, 0)
         ev.addStretch(1)
+        self.empty_icon = QLabel()
+        self.empty_icon.setObjectName("EmptyIcon")
+        icon = app_icon()
+        if not icon.isNull():
+            self.empty_icon.setPixmap(icon.pixmap(64, 64))
+        self.empty_icon.setFixedSize(64, 64)
+        self.empty_icon.setScaledContents(True)
+        ev.addWidget(self.empty_icon, 0, Qt.AlignmentFlag.AlignHCenter)
+        ev.addSpacing(12)
         self.empty_title = _label("", "EmptyTitle")
         self.empty_text = _label("", "EmptyText")
-        self.empty_button = QPushButton(tr("打开库…"))
-        self.empty_button.setProperty("primary", True)
-        self.empty_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.empty_button.clicked.connect(self.action_open_library)
-        for w in (self.empty_title, self.empty_text):
+        self.empty_note = _label("", "EmptyNote")
+        for w in (self.empty_title, self.empty_text, self.empty_note):
             w.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            w.setWordWrap(True)
             ev.addWidget(w)
-        ev.addSpacing(10)
-        ev.addWidget(self.empty_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.empty_note.hide()
+        ev.addSpacing(14)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addStretch(1)
+        self.empty_secondary = QPushButton()
+        self.empty_secondary.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.empty_secondary.clicked.connect(lambda: self._empty_actions[1]())
+        self.empty_button = QPushButton()
+        self.empty_button.setProperty("primary", True)
+        self.empty_button.setDefault(True)
+        self.empty_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.empty_button.clicked.connect(lambda: self._empty_actions[0]())
+        # Primary on the trailing side, as in every Forest dialog.
+        row.addWidget(self.empty_secondary)
+        row.addWidget(self.empty_button)
+        row.addStretch(1)
+        ev.addLayout(row)
+        self.empty_link = QPushButton(tr("从加密文件导入…"))
+        self.empty_link.setProperty("flat", True)
+        self.empty_link.setObjectName("EmptyLink")
+        self.empty_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.empty_link.clicked.connect(lambda: self.action_import())
+        ev.addSpacing(4)
+        ev.addWidget(self.empty_link, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.empty_recent_title = _label(tr("最近打开"), "EmptyRecentTitle")
+        self.empty_recent = QWidget()
+        self.empty_recent.setObjectName("EmptyRecent")
+        self.empty_recent.setMaximumWidth(420)
+        self.empty_recent_lay = QVBoxLayout(self.empty_recent)
+        self.empty_recent_lay.setContentsMargins(0, 0, 0, 0)
+        self.empty_recent_lay.setSpacing(2)
+        ev.addSpacing(22)
+        ev.addWidget(self.empty_recent_title, 0, Qt.AlignmentFlag.AlignHCenter)
+        ev.addWidget(self.empty_recent, 0, Qt.AlignmentFlag.AlignHCenter)
         ev.addStretch(2)
+        self._empty_actions: tuple[Callable[[], object], Callable[[], object]] = (lambda: None, lambda: None)
+        self._empty_mode = ""
+        self._missing_note = ""
 
         self.reminders_page = TodayPage()
         self.reminders_page.avatar = self.avatars.image
@@ -348,10 +603,16 @@ class MainWindow(StorageActions, QMainWindow):
         split.setStretchFactor(1, 1)
         split.setSizes([270, 1010])
         self.setCentralWidget(split)
+        self.split = split
         self.statusBar().hide()
-        self._notice_timer = QTimer(self)
-        self._notice_timer.setSingleShot(True)
-        self._notice_timer.timeout.connect(lambda: self.notice_label.setText(""))
+        # View › 隐藏边栏: hidden by the user, or for want of room (HIG Sidebars,
+        # macOS: hide and reveal it as the window resizes).
+        self._sidebar_user_hidden = False
+        self._sidebar_auto_hidden = False
+        self._sidebar_pinned = False
+        # Undo for 移到回收站 (HIG Alerts: no alert for an undoable action).
+        self._trash_undo: tuple[Library, object, str, str] | None = None
+        self._shown_scan_errors: list[tuple[Path, str]] = []
 
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(self._on_dir_changed)
@@ -370,53 +631,146 @@ class MainWindow(StorageActions, QMainWindow):
         self._update_title()
 
     # ---------------------------------------------------------------- menu
-    def _build_menu(self) -> None:
-        m = self.menuBar().addMenu(tr("库"))
-        self.act_open = QAction(tr("打开库…"), self)
-        self.act_open.setShortcut(QKeySequence.StandardKey.Open)
-        self.act_open.triggered.connect(self.action_open_library)
-        m.addAction(self.act_open)
-        self.storage_menu(m)
-        self.recent_menu = m.addMenu(tr("最近的库"))
-        m.addSeparator()
-        self.act_export = QAction(tr("加密导出…"), self)
-        self.act_export.triggered.connect(self.action_export)
-        m.addAction(self.act_export)
-        self.act_import = QAction(tr("从加密文件导入…"), self)
-        self.act_import.triggered.connect(self.action_import)
-        m.addAction(self.act_import)
-        self.act_import_contacts = QAction(tr("导入通讯录（vCard / CSV）…"), self)
-        self.act_import_contacts.triggered.connect(self.action_import_contacts)
-        m.addAction(self.act_import_contacts)
-        m.addSeparator()
-        # The contact list already has a + button; retain its keyboard route.
-        self.act_new = QAction(tr("新建人物…"), self)
-        self.act_new.setShortcut(QKeySequence.StandardKey.New)
-        self.act_new.triggered.connect(self.action_new_person)
-        self.addAction(self.act_new)
-        self.act_save = QAction(tr("保存"), self)
-        self.act_save.setShortcut(QKeySequence.StandardKey.Save)
-        self.act_save.triggered.connect(self.save_current)
-        self.act_reload = QAction(tr("从磁盘重新加载"), self)
-        self.act_reload.triggered.connect(self.reload_current)
-        m.addAction(self.act_save)
-        m.addAction(self.act_reload)
-        self.act_bin = m.addAction(tr("回收站…"), self.open_trash)
-        m.addSeparator()
-        quit_ = QAction(tr("退出"), self)
-        quit_.setShortcut(QKeySequence.StandardKey.Quit)
-        quit_.triggered.connect(self.close)
-        m.addAction(quit_)
+    def _action(self, text: str, slot, keys=(), menu: QMenu | None = None, tip: str = "") -> QAction:
+        a = QAction(text, self)
+        a.triggered.connect(lambda _=False: slot())
+        if keys:
+            a.setShortcuts(list(keys))
+        if tip:
+            a.setStatusTip(tip)
+        if menu is not None:
+            menu.addAction(a)
+        return a
 
-        # Keep Ctrl+R on the window without adding a redundant View menu.
-        self.act_reminders = QAction(tr("今天"), self)
-        self.act_reminders.setShortcut(QKeySequence("Ctrl+R"))
-        self.act_reminders.triggered.connect(lambda _=False: self.show_reminders())
-        self.addAction(self.act_reminders)
-        # 设置: the machine room.  本地模型 lives here, not in the sidebar.
-        s = self.menuBar().addMenu(tr("设置"))
+    def _build_menu(self) -> None:
+        """HIG The menu bar: every command is in a menu, with its shortcut,
+        in the standard order: 库 (File), 编辑, 显示, 联系人, 设置, 窗口, 帮助."""
+        bar = self.menuBar()
+        m = bar.addMenu(tr("库"))
+        m.setToolTipsVisible(True)
+        self.act_new = self._action(tr("新建联系人…"), self.action_new_person,
+                                    _keys(QKeySequence.StandardKey.New, "Ctrl+N"), m)
+        # StorageActions builds 新建库/加密库, 复制, 锁定, 修改密码 and 导出明文;
+        # they are placed here in groups (HIG Menus: related commands together).
+        held = QMenu(self)
+        self.storage_menu(held)
+        self._storage_holder = held
+        special = {self.act_convert, *self.private_actions}
+        for a in held.actions():
+            if a not in special and not a.isSeparator():
+                m.addAction(a)
+        m.addSeparator()
+        self.act_open = self._action(tr("打开库…"), self.action_open_library,
+                                     _keys(QKeySequence.StandardKey.Open, "Ctrl+O"), m)
+        self.recent_menu = m.addMenu(tr("最近打开"))
+        self.recent_menu.setToolTipsVisible(True)
+        m.addSeparator()
+        self.act_import_contacts = self._action(tr("导入通讯录…"), self.action_import_contacts, menu=m)
+        self.act_import = self._action(tr("从加密文件导入…"), self.action_import, menu=m)
+        self.act_export = self._action(tr("加密导出…"), self.action_export, menu=m)
+        lock, change_password, export_plain = self.private_actions
+        m.addAction(export_plain)
+        m.addSeparator()
+        m.addAction(self.act_convert)
+        m.addAction(lock)
+        m.addAction(change_password)
+        m.addSeparator()
+        self.act_bin = self._action(tr("回收站…"), self.open_trash, menu=m)
+        m.addSeparator()
+        # ---- Settings (settings-model area): the one 设置… command.  The lead
+        # points open_settings() at the Settings window; HIG Keyboards: Ctrl+,.
+        self.act_settings = self._action(tr("设置…"), self.open_settings,
+                                         _keys(QKeySequence.StandardKey.Preferences, "Ctrl+,"), m)
+        self.act_settings.setMenuRole(QAction.MenuRole.PreferencesRole)
+        m.addSeparator()
+        self.act_quit = self._action(tr("退出 Forest"), self.close,
+                                     _keys(QKeySequence.StandardKey.Quit, "Ctrl+Q"), m)
+        self.act_quit.setMenuRole(QAction.MenuRole.QuitRole)
+
+        self._build_edit_menu(bar.addMenu(tr("编辑")))
+        self._build_view_menu(bar.addMenu(tr("显示")))
+        self._build_contact_menu(bar.addMenu(tr("联系人")))
+        self._build_settings_menu(bar.addMenu(tr("设置")))
+        self._build_window_menu(bar.addMenu(tr("窗口")))
+        h = bar.addMenu(tr("帮助"))
+        self.act_about = self._action(tr("关于 Forest"), self.action_about, menu=h)
+        self.act_about.setMenuRole(QAction.MenuRole.AboutRole)
+        self._rebuild_recent()
+        self._update_actions()
+
+    def _build_edit_menu(self, e: QMenu) -> None:
+        """Undo, Cut, Copy, Paste and Select All act on the focused text field
+        (HIG The menu bar, Edit menu).  A field handles its own keys first, so
+        these shortcuts only act where no field takes them."""
+        self.edit_menu = e
+        self.act_undo = self._action(tr("撤销"), lambda: self._edit("undo"),
+                                     _keys(QKeySequence.StandardKey.Undo, "Ctrl+Z"), e)
+        self.act_redo = self._action(tr("重做"), lambda: self._edit("redo"),
+                                     _keys(QKeySequence.StandardKey.Redo, "Ctrl+Shift+Z"), e)
+        e.addSeparator()
+        self.act_cut = self._action(tr("剪切"), lambda: self._edit("cut"),
+                                    _keys(QKeySequence.StandardKey.Cut, "Ctrl+X"), e)
+        self.act_copy = self._action(tr("拷贝"), lambda: self._edit("copy"),
+                                     _keys(QKeySequence.StandardKey.Copy, "Ctrl+C"), e)
+        self.act_paste = self._action(tr("粘贴"), lambda: self._edit("paste"),
+                                      _keys(QKeySequence.StandardKey.Paste, "Ctrl+V"), e)
+        self.act_select_all = self._action(tr("全选"), lambda: self._edit("selectAll"),
+                                           _keys(QKeySequence.StandardKey.SelectAll, "Ctrl+A"), e)
+        e.addSeparator()
+        self.act_find = self._action(tr("查找联系人"), self.focus_search,
+                                     _keys(QKeySequence.StandardKey.Find, "Ctrl+F"), e)
+        self.edit_actions = {"undo": self.act_undo, "redo": self.act_redo, "cut": self.act_cut,
+                             "copy": self.act_copy, "paste": self.act_paste,
+                             "selectAll": self.act_select_all}
+        e.aboutToShow.connect(self._update_edit_actions)
+        e.aboutToHide.connect(self._enable_edit_actions)
+
+    def _build_view_menu(self, v: QMenu) -> None:
+        """HIG: provide a View menu; the pages, with Ctrl+1/2/3 and Ctrl+R."""
+        self.view_menu = v
+        group = QActionGroup(self)
+        group.setExclusionPolicy(QActionGroup.ExclusionPolicy.ExclusiveOptional)
+        self.act_reminders = self._action(tr("今天"), self.show_reminders,
+                                          [QKeySequence("Ctrl+1"), QKeySequence("Ctrl+R")], v)
+        self.act_capture = self._action(tr("速记"), self.show_capture, [QKeySequence("Ctrl+2")], v)
+        self.act_assistant = self._action(tr("助手"), self.show_assistant, [QKeySequence("Ctrl+3")], v)
+        for a in (self.act_reminders, self.act_capture, self.act_assistant):
+            a.setCheckable(True)
+            group.addAction(a)
+        v.addSeparator()
+        self.act_sidebar = self._action(tr("隐藏边栏"), self.toggle_sidebar,
+                                        [QKeySequence("Ctrl+Alt+S")], v)
+        self.act_next_pane = self._action(tr("移到下一个区域"), lambda: self.focus_next_pane(True),
+                                          [QKeySequence("F6")], v)
+        self.act_prev_pane = self._action(tr("移到上一个区域"), lambda: self.focus_next_pane(False),
+                                          [QKeySequence("Shift+F6")], v)
+        v.addSeparator()
+        self.act_fullscreen = self._action(tr("进入全屏幕"), self.toggle_fullscreen,
+                                           _keys(QKeySequence.StandardKey.FullScreen, "F11"), v)
+        v.aboutToShow.connect(self._update_view_actions)
+
+    def _build_contact_menu(self, c: QMenu) -> None:
+        """The open contact's commands, also on its page (HIG The menu bar:
+        list commands even when they are available elsewhere)."""
+        self.contact_menu = c
+        self.act_save = self._action(tr("保存"), self.save_current,
+                                     _keys(QKeySequence.StandardKey.Save, "Ctrl+S"), c)
+        self.act_reload = self._action(tr("还原为已存版本"), self.reload_current, menu=c)
+        c.addSeparator()
+        self.act_log_contact = self._action(tr("记一次互动…"), self.action_contact, menu=c)
+        self.act_log_exchange = self._action(tr("记一次往来…"), self.action_exchange, menu=c)
+        self.act_add_field = self._action(tr("添加资料…"), self.action_add_field, menu=c)
+        c.addSeparator()
+        self.act_choose_avatar = self._action(tr("更换头像…"), self.action_choose_avatar, menu=c)
+        self.act_remove_avatar = self._action(tr("移除头像…"), self.action_remove_avatar, menu=c)
+        c.addSeparator()
+        self.act_trash = self._action(tr("移到回收站"), self.move_to_trash, menu=c)
+        c.aboutToShow.connect(self._update_actions)
+
+    def _build_settings_menu(self, s: QMenu) -> None:
+        # 设置 (settings-model area): the machine room.  本地模型 lives here,
+        # not in the sidebar.  Ctrl+, now belongs to 库 › 设置….
         self.act_model = QAction(tr("本地模型…"), self)
-        self.act_model.setShortcut(QKeySequence("Ctrl+,"))
         self.act_model.triggered.connect(lambda _=False: self.show_model())
         s.addAction(self.act_model)
         self.act_reminder_settings = QAction(tr("提醒设置…"), self)
@@ -455,16 +809,81 @@ class MainWindow(StorageActions, QMainWindow):
         self.act_uninstall = QAction(tr("卸载 forest…"), self)
         self.act_uninstall.triggered.connect(self.action_uninstall)
         s.addAction(self.act_uninstall)
-        self._rebuild_recent()
-        self._update_actions()
+
+    def _build_window_menu(self, w: QMenu) -> None:
+        """HIG: a Window menu even for an app with one window."""
+        self.window_menu = w
+        self.act_minimize = self._action(tr("最小化"), self.showMinimized, [QKeySequence("Ctrl+M")], w)
+        self.act_zoom = self._action(tr("缩放"), self._toggle_maximized, menu=w)
+        w.addSeparator()
+        self.act_main_window = self._action("Forest", self._bring_to_front, menu=w)
+        self.act_main_window.setCheckable(True)
+        w.aboutToShow.connect(lambda: self.act_main_window.setChecked(self.isActiveWindow()))
+
+    # ---- Settings hook (settings-model area) -----------------------------
+    def open_settings(self, pane: str | None = None) -> None:
+        """库 › 设置… (Ctrl+,): the one Settings window (HIG Settings), made on
+        first use and raised after that.  Without it, the 本地模型 page."""
+        try:
+            from .settings_window import SettingsWindow
+        except ImportError:
+            self.show_model()
+            return
+        win = getattr(self, "_settings_window", None)
+        if win is None:
+            win = self._settings_window = SettingsWindow(self)
+        win.open(pane)
+
+    def action_about(self) -> None:
+        self.prompter.info(self, tr("关于 Forest"), tr(
+            "Forest {version}\n\n记住身边的人：联系、往来和答应过的事。笔记只存在你自己的电脑上。\n\n"
+            "按 GNU Affero 通用公共许可证第 3 版（AGPL-3.0）发布。", version=__version__))
 
     def _rebuild_recent(self) -> None:
+        """HIG Open Recent: folder names people recognise (the path is in the
+        tooltip), and 清除菜单 at the end."""
         self.recent_menu.clear()
-        for path in self.settings.recent_libraries:
-            a = QAction(path, self)
-            a.triggered.connect(lambda _=False, path=path: self.open_library(path))
+        paths = list(self.settings.recent_libraries)
+        for path, label in zip(paths, recent_labels(paths)):
+            a = QAction(label, self)
+            a.setToolTip(path)
+            a.setStatusTip(path)
+            a.triggered.connect(lambda _=False, path=path: self.open_recent(path))
             self.recent_menu.addAction(a)
-        self.recent_menu.setEnabled(bool(self.settings.recent_libraries))
+        if paths:
+            self.recent_menu.addSeparator()
+            self.act_clear_recent = self._action(tr("清除菜单"), self.clear_recent, menu=self.recent_menu)
+        self.recent_menu.setEnabled(bool(paths))
+        self._fill_recent_rows()
+
+    def clear_recent(self) -> None:
+        current = str(self.library.root) if self.library is not None else ""
+        self.settings.recent_libraries = [current] if current else []
+        self._save_settings()
+        self._rebuild_recent()
+
+    def open_recent(self, path: str) -> bool:
+        """A recent library that has gone away (a USB stick not plugged in, a
+        moved folder): say so and offer to take it off the list."""
+        if Path(path).exists():
+            return self.open_library(path)
+        name = Path(path).name or path
+        choice = self.ask_choice(tr("找不到「{name}」", name=name), tr(
+            "这个库可能在没有插上的 U 盘里，或者文件夹已经移走了。\n\n{where}", where=_breakable(Path(path))), [
+            ("cancel", tr("取消"), ""), ("forget", tr("从列表中移除"), ""),
+            ("other", tr("选择其他库…"), "primary")])
+        if choice == "forget":
+            self.settings.forget_library(path)
+            self._save_settings()
+            self._rebuild_recent()
+            self._update_content()
+        elif choice == "other":
+            self.action_open_library()
+        return False
+
+    def ask_choice(self, title: str, text: str, choices: list[tuple[str, str, str]]) -> str:
+        """A question with named answers (tests replace this)."""
+        return ChoiceDialog(self, title, text, choices).exec_choice()
 
     def _update_actions(self) -> None:
         has_lib = self.library is not None
@@ -480,10 +899,220 @@ class MainWindow(StorageActions, QMainWindow):
         self.act_import_contacts.setEnabled(has_lib)
         self.act_save.setEnabled(editable)
         self.act_reload.setEnabled(has_person)
-        self.act_reminders.setEnabled(has_lib)
+        for a in (self.act_log_contact, self.act_log_exchange, self.act_add_field,
+                  self.act_choose_avatar, self.act_trash):
+            a.setEnabled(editable)
+        self.act_remove_avatar.setEnabled(editable and self.avatars.has(self.current.stem))
+        for a in (self.act_reminders, self.act_capture, self.act_assistant):
+            a.setEnabled(has_lib)
         self.nav_reminders.setEnabled(has_lib)
         self.nav_capture.setEnabled(has_lib)
         self.nav_assistant.setEnabled(has_lib)
+        # HIG Focus and selection: an unavailable item appears inactive.
+        for w in (self.btn_add, self.search, self.tag_filter, self.list):
+            w.setEnabled(has_lib)
+        self.act_find.setEnabled(has_lib)
+
+    # ----------------------------------------------------------- edit menu
+    def _edit_target(self):
+        w = self.focusWidget()
+        if isinstance(w, QAbstractSpinBox):
+            w = w.findChild(QLineEdit)
+        elif isinstance(w, QComboBox) and w.isEditable():
+            w = w.lineEdit()
+        return w if isinstance(w, (QLineEdit, QTextEdit, QPlainTextEdit)) else None
+
+    def _edit_state(self) -> dict[str, bool]:
+        w = self._edit_target()
+        state = dict.fromkeys(("undo", "redo", "cut", "copy", "paste", "selectAll"), False)
+        if w is None:
+            state["undo"] = self._page_undo() is not None
+            return state
+        clip = QApplication.clipboard().mimeData()
+        can_paste = clip is not None and clip.hasText()
+        if isinstance(w, QLineEdit):
+            # A password field never hands its text out (no sensitive copies).
+            secret = w.echoMode() != QLineEdit.EchoMode.Normal
+            writable = not w.isReadOnly()
+            state.update(undo=writable and w.isUndoAvailable(), redo=writable and w.isRedoAvailable(),
+                         cut=writable and not secret and w.hasSelectedText(),
+                         copy=not secret and w.hasSelectedText(), paste=writable and can_paste,
+                         selectAll=bool(w.text()))
+        else:
+            writable = not w.isReadOnly()
+            doc = w.document()
+            has_sel = w.textCursor().hasSelection()
+            state.update(undo=writable and doc.isUndoAvailable(), redo=writable and doc.isRedoAvailable(),
+                         cut=writable and has_sel, copy=has_sel, paste=writable and w.canPaste(),
+                         selectAll=not doc.isEmpty())
+        return state
+
+    def _update_edit_actions(self) -> None:
+        for key, on in self._edit_state().items():
+            self.edit_actions[key].setEnabled(on)
+
+    def _enable_edit_actions(self) -> None:
+        """After the menu closes the keys work again everywhere; _edit()
+        checks each time whether there is anything to act on."""
+        for a in self.edit_actions.values():
+            a.setEnabled(True)
+
+    def _page_undo(self) -> Callable[[], object] | None:
+        """撤销 outside a text field: the last delete on the open person's
+        page, the last move to the Trash, or the last change made on 今天."""
+        editor_undo = getattr(self.editor, "can_undo", None)
+        if (self.content.currentWidget() is self.editor and editor_undo is not None
+                and editor_undo()):
+            return self.editor.undo
+        if self._trash_undo is not None and self._trash_undo[0] is self.library:
+            return self.undo_trash
+        if self._today_undo is not None and self.content.currentWidget() is self.reminders_page:
+            return self.undo_today
+        return None
+
+    def _edit(self, command: str) -> None:
+        w = self._edit_target()
+        if w is None:
+            undo = self._page_undo() if command == "undo" else None
+            if undo is not None:
+                undo()
+            return
+        if not self._edit_state().get(command):
+            return
+        getattr(w, command)()
+
+    def focus_search(self) -> None:
+        """编辑 › 查找联系人 (Ctrl+F): the search field, its text selected."""
+        if self.library is None:
+            return
+        if self.sidebar.isHidden():
+            self._set_sidebar(True, by_user=True)
+        self.search.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.search.selectAll()
+
+    # ----------------------------------------------------------- view menu
+    def _update_view_actions(self) -> None:
+        self.act_sidebar.setText(tr("显示边栏") if self.sidebar.isHidden() else tr("隐藏边栏"))
+        self.act_fullscreen.setText(tr("退出全屏幕") if self.isFullScreen() else tr("进入全屏幕"))
+
+    def toggle_sidebar(self) -> None:
+        self._set_sidebar(self.sidebar.isHidden(), by_user=True)
+
+    def _set_sidebar(self, show: bool, by_user: bool = False) -> None:
+        if by_user:
+            self._sidebar_user_hidden = not show
+            self._sidebar_auto_hidden = False
+            # Shown by hand in a narrow window: keep it until the window widens.
+            self._sidebar_pinned = show and self.width() < SIDEBAR_EXPAND
+        focus = self.focusWidget()
+        if not show and focus is not None and self.sidebar.isAncestorOf(focus):
+            self.focus_content()
+        self.sidebar.setVisible(show)
+        self._update_view_actions()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        w = event.size().width()
+        if w >= SIDEBAR_EXPAND:
+            self._sidebar_pinned = False
+            if self._sidebar_auto_hidden:
+                self._sidebar_auto_hidden = False
+                self._set_sidebar(True)
+        elif (w < SIDEBAR_COLLAPSE and not self.sidebar.isHidden() and not self._sidebar_pinned
+              and not self._sidebar_user_hidden):
+            self._sidebar_auto_hidden = True
+            self._set_sidebar(False)
+
+    def toggle_fullscreen(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+        self._update_view_actions()
+
+    def _toggle_maximized(self) -> None:
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def _bring_to_front(self) -> None:
+        if self.isMinimized():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    # ---------------------------------------------------- keyboard: panes
+    def _first_focusable(self, root: QWidget) -> QWidget | None:
+        w = root.nextInFocusChain()
+        for _ in range(2000):
+            if w is root or w is None:
+                break
+            if (root.isAncestorOf(w) and w.isVisibleTo(self) and w.isEnabled()
+                    and w.focusPolicy() & Qt.FocusPolicy.TabFocus):
+                return w
+            w = w.nextInFocusChain()
+        return None
+
+    def focus_content(self) -> bool:
+        """Move keyboard focus into the page beside the sidebar."""
+        target = self._first_focusable(self.content.currentWidget())
+        if target is None:
+            return False
+        target.setFocus(Qt.FocusReason.OtherFocusReason)
+        return True
+
+    def focus_sidebar(self) -> bool:
+        if self.sidebar.isHidden():
+            return False
+        if self.list.currentItem() is not None:
+            target = self.list
+        else:
+            target = next((n for n in (self.nav_reminders, self.nav_capture, self.nav_assistant)
+                           if n.isChecked() and n.isEnabled()), None)
+            target = target or (self.search if self.search.isEnabled() else None)
+        if target is None:
+            return False
+        target.setFocus(Qt.FocusReason.OtherFocusReason)
+        return True
+
+    def focus_next_pane(self, forward: bool = True) -> None:
+        """F6 / Shift+F6, the Linux and Windows way to move between a
+        window's areas (HIG Focus and selection: Tab-like moves between
+        focus groups such as the sidebar)."""
+        focus = self.focusWidget()
+        in_sidebar = focus is not None and self.sidebar.isAncestorOf(focus)
+        del forward              # two areas: either direction moves to the other one
+        if in_sidebar or self.sidebar.isHidden():
+            if not self.focus_content():
+                self.focus_sidebar()
+        elif not self.focus_sidebar():
+            self.focus_content()
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.KeyPress:
+            key = event.key()
+            plain = event.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier)
+            if obj is self.search and plain:
+                if key == Qt.Key.Key_Escape:
+                    if self.search.text():
+                        self.search.clear()
+                    else:
+                        self.list.setFocus(Qt.FocusReason.OtherFocusReason)
+                    return True
+                if key in (Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.list.count():
+                    self.list.setFocus(Qt.FocusReason.OtherFocusReason)
+                    if self.list.currentItem() is None:
+                        self.list.setCurrentRow(0)
+                    return True
+            if obj is self.list and plain and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                if self.current is not None:
+                    self.focus_content()
+                    return True
+        elif event.type() == QEvent.Type.Wheel and obj is self.tag_filter and not self.tag_filter.hasFocus():
+            event.ignore()
+            return True
+        return super().eventFilter(obj, event)
 
     def action_add_field(self) -> None:
         """「添加资料」: ask for a name and a value, add it under 其他."""
@@ -510,6 +1139,9 @@ class MainWindow(StorageActions, QMainWindow):
     def _update_content(self) -> None:
         capture = self.current is None and self.view == "capture" and self.library is not None
         self.nav_capture.setChecked(capture)
+        self.act_capture.setChecked(capture)
+        self.act_reminders.setChecked(False)
+        self.act_assistant.setChecked(False)
         if capture:
             self.nav_reminders.setChecked(False)
             self.nav_assistant.setChecked(False)
@@ -520,42 +1152,107 @@ class MainWindow(StorageActions, QMainWindow):
             self.nav_assistant.setChecked(False)
             self.content.setCurrentWidget(self.editor)
             return
-        self.nav_assistant.setChecked(self.view == "assistant" and self.library is not None)
+        assistant = self.view == "assistant" and self.library is not None
+        self.nav_assistant.setChecked(assistant)
+        self.act_assistant.setChecked(assistant)
         if self.view == "model":
             self.nav_reminders.setChecked(False)
             self.content.setCurrentWidget(self.model_page)
             return
-        if self.view == "assistant" and self.library is not None:
+        if assistant:
             self.nav_reminders.setChecked(False)
             self.content.setCurrentWidget(self.assistant_page)
             return
-        showing = self.library is not None and self.view == "reminders" and self.reminders is not None
-        self.nav_reminders.setChecked(showing)
-        if showing:
+        on_today = self.library is not None and self.view == "reminders"
+        self.nav_reminders.setChecked(on_today)
+        self.act_reminders.setChecked(on_today)
+        # A library with nobody in it opens on its own first step rather
+        # than on a page of zeros (HIG Writing: blank screens).
+        if on_today and self.reminders is not None and self.people:
             self.content.setCurrentWidget(self.reminders_page)
             return
-        self.content.setCurrentWidget(self.empty)
         if self.library is None:
-            self.empty_title.setText(tr("欢迎使用 forest"))
-            self.empty_text.setText(tr("打开你的笔记库，就能看到里面的每一个人。"))
-            self.empty_button.setVisible(True)
+            self._show_empty("welcome")
         elif not self.people:
+            self._show_empty("no-people")
+        else:
+            self._show_empty("pick")
+
+    def _show_empty(self, mode: str) -> None:
+        changed = self._empty_mode != mode or self.content.currentWidget() is not self.empty
+        self._empty_mode = mode
+        welcome, no_people = mode == "welcome", mode == "no-people"
+        self.empty_icon.setVisible(welcome and self.empty_icon.pixmap() is not None
+                                   and not self.empty_icon.pixmap().isNull())
+        self.empty_link.setVisible(welcome)
+        self.empty_note.setText(self._missing_note if welcome else "")
+        self.empty_note.setVisible(welcome and bool(self._missing_note))
+        if welcome:
+            self.empty_title.setText(tr("欢迎使用 Forest"))
+            self.empty_text.setText(tr("新建一个库开始记录，或打开已有的库。"))
+            self.empty_button.setText(tr("新建库…"))
+            self.empty_secondary.setText(tr("打开库…"))
+            self._empty_actions = (lambda: self.new_library(False), self.action_open_library)
+        elif no_people:
             self.empty_title.setText(tr("这个库里还没有人"))
-            self.empty_text.setText(tr("点左上角的 + 新建第一位联系人。"))
-            self.empty_button.setVisible(False)
+            self.empty_text.setText(tr("新建第一位联系人，或导入从手机、邮箱导出的通讯录。"))
+            self.empty_button.setText(tr("新建联系人…"))
+            self.empty_secondary.setText(tr("导入通讯录…"))
+            self._empty_actions = (self.action_new_person, self.action_import_contacts)
         else:
             self.empty_title.setText(tr("选择一位联系人"))
             self.empty_text.setText(trn("库里共有 {n} 人。", len(self.people)))
-            self.empty_button.setVisible(False)
+        for b in (self.empty_button, self.empty_secondary):
+            b.setVisible(welcome or no_people)
+        self._fill_recent_rows()
+        self.content.setCurrentWidget(self.empty)
+        if changed and (welcome or no_people):
+            # HIG Focus: start on the page's main step, not on a control
+            # that does nothing yet.
+            self.empty_button.setFocus(Qt.FocusReason.OtherFocusReason)
 
-    def notify(self, text: str, ms: int = 5000) -> None:
-        """A short, quiet notice at the bottom of the sidebar."""
-        self.notice_label.setText(text)
-        self._notice_timer.start(ms)
+    def _fill_recent_rows(self) -> None:
+        """The welcome page lists up to five recent libraries (name over its
+        folder), so a returning user opens one with a click."""
+        while self.empty_recent_lay.count():
+            w = self.empty_recent_lay.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        paths = list(self.settings.recent_libraries)[:5] if self._empty_mode == "welcome" else []
+        for path in paths:
+            row = QPushButton()
+            row.setObjectName("RecentRow")
+            row.setProperty("flat", True)
+            row.setCursor(Qt.CursorShape.PointingHandCursor)
+            row.setToolTip(path)
+            name = Path(path).name or path
+            where = _home_short(Path(path).parent)
+            row.setAccessibleName(tr("打开「{name}」", name=name))
+            row.setAccessibleDescription(where)
+            lay = QVBoxLayout(row)
+            lay.setContentsMargins(12, 5, 12, 5)
+            lay.setSpacing(0)
+            lay.addWidget(_label(name, "RecentName"))
+            lay.addWidget(_label(where, "Hint"))
+            row.setMinimumHeight(row.sizeHint().height() + 34)
+            row.clicked.connect(lambda _=False, path=path: self.open_recent(path))
+            self.empty_recent_lay.addWidget(row)
+        self.empty_recent.setVisible(bool(paths))
+        self.empty_recent_title.setVisible(bool(paths))
+
+    def notify(self, text: str, ms: int = 5000, *, warning: bool = False,
+               action: tuple[str, Callable[[], object]] | None = None) -> None:
+        """A notice at the top of the content pane.  Plain status goes after
+        ``ms``; a warning (data or privacy at stake) stays until it is closed.
+        ``action`` is a (label, callback) button such as 撤销."""
+        self.notice.show_notice(text, ms, warning, action)
+
+    def _update_banners(self) -> None:
+        self.ext_wrap.setVisible(not self.ext_bar.isHidden() or not self.notice.isHidden())
 
     def _show_ext(self, on: bool) -> None:
         self.ext_bar.setVisible(on)
-        self.ext_wrap.setVisible(on)
+        self._update_banners()
 
     def _save_settings(self) -> bool:
         if self._uninstalled:
@@ -563,7 +1260,7 @@ class MainWindow(StorageActions, QMainWindow):
         try:
             settings_mod.save(self.settings, self.settings_path)
         except OSError:
-            self.notify(tr("设置没能保存"), 8000)
+            self.notify(tr("设置没能保存"), 8000, warning=True)
             return False
         return True
 
@@ -574,7 +1271,15 @@ class MainWindow(StorageActions, QMainWindow):
         if path:
             self.open_library(path)
 
-    def open_library(self, path: str | Path) -> bool:
+    def open_library(self, path: str | Path, at_launch: bool = False) -> bool:
+        """Open a library.  ``at_launch``: the one remembered from last time,
+        which may be on a USB stick that is not plugged in; then the welcome
+        page says so instead of an alert before any window (HIG Launching)."""
+        if at_launch and not Path(path).expanduser().exists():
+            self._missing_note = tr("找不到库「{name}」，可能是 U 盘没有插上，或者文件夹已经移走了。",
+                                    name=Path(path).name or str(path))
+            self._update_content()
+            return False
         if not self._confirm_leave():
             return False
         lib = Library.for_choice(path)
@@ -583,9 +1288,34 @@ class MainWindow(StorageActions, QMainWindow):
             if lib is None:
                 return False
         if not lib.is_library():
-            self.prompter.info(self, tr("不是库目录"), not_a_library_text(lib))
-            return False
+            return self._not_a_library(lib)
         return self.activate_library(lib)
+
+    def _not_a_library(self, lib: Library) -> bool:
+        """Explain why the folder can't be opened and offer the next step
+        (HIG Feedback); an empty folder can become a new library at once."""
+        root = lib.root
+        empty = root.is_dir() and not root.is_symlink() and not any(root.iterdir())
+        choices = [("cancel", tr("取消"), "")]
+        if empty:
+            choices.append(("create", tr("在这里新建库"), ""))
+        choices.append(("other", tr("选择其他文件夹…"), "primary"))
+        choice = self.ask_choice(tr("不是库目录"), not_a_library_text(lib), choices)
+        if choice == "create":
+            return self._create_library_at(root)
+        if choice == "other":
+            self.action_open_library()
+        return False
+
+    def _create_library_at(self, dest: Path) -> bool:
+        """新建库 in a folder the user already chose (empty, not a link)."""
+        try:
+            vaultcrypt.check_destination(dest)
+            (dest / "people").mkdir(mode=0o700)
+        except (OSError, ValueError, vaultcrypt.VaultError):
+            self.prompter.info(self, tr("无法创建库"), tr("请使用独立空目录，检查权限、空间、隐藏文件、链接和加密支持。原库未删除。"))
+            return False
+        return self.activate_library(Library(dest))
 
     def activate_library(self, lib):
         if batch.pending(lib):
@@ -598,6 +1328,11 @@ class MainWindow(StorageActions, QMainWindow):
                 return False
         self.capture_page.reset()
         self._today_undo = None
+        self._trash_undo = None
+        self._missing_note = ""
+        self._shown_scan_errors = []
+        if self.library is not None:
+            self.notice.dismiss()      # a notice may name someone from the last library
         self.reminders_page.hide_undo()
         if self.library and self.library.encrypted and self.library is not lib:
             self.library.lock()
@@ -615,7 +1350,7 @@ class MainWindow(StorageActions, QMainWindow):
         try:
             trash.expire(lib)
         except OSError:
-            self.notify(tr("回收站清理未完成，请检查权限或重新打开库。"), 15000)
+            self.notify(tr("回收站清理未完成，请检查权限或重新打开库。"), 15000, warning=True)
         self.current = None
         self.view = "reminders"
         self.editor.set_person(None)
@@ -644,8 +1379,15 @@ class MainWindow(StorageActions, QMainWindow):
             fresh[self.current.stem] = self.current      # keep unsaved edits
         self.people = fresh
         self.scan_errors = result.errors
+        if result.errors and result.errors != self._shown_scan_errors:
+            # The list of files is in a dialog the keyboard can reach, not
+            # only in a tooltip.
+            self.notify(trn("{n} 个文件无法打开。", len(result.errors)), warning=True,
+                        action=(tr("显示文件"), self.show_scan_errors))
+        self._shown_scan_errors = list(result.errors)
         if result.has_temporary_files:
-            self.notify(tr("发现未清理的保存临时文件，可能含有未保存的笔记。请检查 people/.forest-*.tmp。"), 15000)
+            self.notify(tr("发现未清理的保存临时文件，可能含有未保存的笔记。请检查 people/.forest-*.tmp。"), 15000,
+                        warning=True)
         self._refill_tags()
         self._refill_list()
         self.assistant_page.set_people(self.people)
@@ -686,7 +1428,9 @@ class MainWindow(StorageActions, QMainWindow):
                 item = QListWidgetItem(p.name)
                 item.setData(STEM_ROLE, p.stem)
                 item.setData(DETAIL_ROLE, detail_line(p))
-                item.setToolTip("<qt>" + escape(f"{p.stem}.md") + "</qt>")
+                # The full name and detail, which the row may cut short.
+                tip = "\n".join(x for x in (p.name, detail_line(p).strip()) if x)
+                item.setToolTip("<qt>" + escape(tip).replace("\n", "<br>") + "</qt>")
                 self.list.addItem(item)
                 if self.current is not None and p.stem == self.current.stem:
                     self.list.setCurrentItem(item)
@@ -694,12 +1438,23 @@ class MainWindow(StorageActions, QMainWindow):
             self._switching = False
         text = trn("{shown} / {n} 人", len(self.people), shown=len(shown)) if len(shown) != len(self.people) \
             else trn("{n} 人", len(self.people))
+        if self.selected_tag():
+            text += tr(" · 标签 {tag}", tag=self.selected_tag())
         if self.scan_errors:
             text += trn("，{n} 个文件无法打开", len(self.scan_errors))
             self.count_label.setToolTip("<qt>" + escape("\n".join(tr("{name}（{kind}）", name=p.name, kind=kind) for p, kind in self.scan_errors)) + "</qt>")
         else:
             self.count_label.setToolTip("")
         self.count_label.setText(text)
+        query = self.search.text().strip()
+        if self.people and not shown:
+            self.no_match.setText(tr("没有匹配“{q}”的联系人", q=query) if query
+                                  else tr("没有带这个标签的联系人"))
+        self.no_match.setVisible(bool(self.people) and not shown)
+
+    def show_scan_errors(self) -> None:
+        lines = "\n".join(tr("{name}（{kind}）", name=p.name, kind=kind) for p, kind in self.scan_errors)
+        self.prompter.info(self, tr("有文件无法打开"), lines or tr("现在没有打不开的文件。"))
 
     # ----------------------------------------------------------- selection
     def select(self, stem: str) -> bool:
@@ -985,6 +1740,55 @@ class MainWindow(StorageActions, QMainWindow):
         self.tag_filter.setCurrentIndex(0)
         self._refill_list()
         self.select(person.stem)
+
+    # ---------------------------------------------------------------- trash
+    def move_to_trash(self) -> bool:
+        """移到回收站 at once, with 撤销 in the notice (HIG Alerts: avoid alerts
+        for common, undoable actions).  Unsaved edits are saved first, so the
+        note in the Trash is the one on screen."""
+        person = self.current
+        if person is None or self.library is None or person.read_only_reason:
+            return False
+        if self.editor.has_changes() and not self.save_current():
+            return False
+        if self.current is not person:
+            return False
+        lib = self.library
+        try:
+            entry = lib.trash(person)
+        except OSError:
+            self.prompter.info(self, tr("移动失败"), tr("请检查文件是否变化、目录权限和回收站。不会改用永久删除。"))
+            return False
+        self.current = None
+        self.editor.set_person(None)
+        self._watch_current()
+        self._show_ext(False)
+        self.assistant_page.reset()
+        self.rescan()
+        self._trash_undo = (lib, entry, person.stem, person.name)
+        self.notify(tr("已将「{name}」移到回收站。", name=person.name), 10000,
+                    action=(tr("撤销"), self.undo_trash))
+        return True
+
+    def undo_trash(self) -> bool:
+        """Put the last note moved to the Trash back and open it."""
+        undo, self._trash_undo = self._trash_undo, None
+        if undo is None or undo[0] is not self.library:
+            return False
+        lib, entry, stem, name = undo
+        try:
+            lib.remove_entry(entry, restore=True)
+        except FileExistsError:
+            self.prompter.info(self, tr("未恢复"), tr("已有同名笔记。请先处理冲突，回收站中的版本仍保留。"))
+            return False
+        except OSError:
+            self.prompter.info(self, tr("未恢复"), tr("请打开「回收站…」恢复，或检查目录权限。"))
+            return False
+        self.avatars.forget(stem)
+        self.rescan()
+        self.open_person(stem)
+        self.notify(tr("已恢复「{name}」", name=name), 4000)
+        return True
 
     # ------------------------------------------------------------ reminders
     def _check_calendar_day(self) -> None:

@@ -1,0 +1,309 @@
+"""The Settings window and its 本地模型 pane against Apple's HIG (Settings,
+Feedback, Progress indicators, Pop-up buttons, Disclosure controls,
+Accessibility): behaviour and layout relations, no pixel values.
+
+All data is fictional (tests/fixtures/library and made-up model files)."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QWidget  # noqa: E402
+
+from forest.gui import model_page as mp  # noqa: E402
+from forest.gui.llm_control import Status  # noqa: E402
+from forest.gui.settings_window import PANES, SettingsWindow  # noqa: E402
+from forest.llm.presets import PRESETS  # noqa: E402
+from test_gui import app, lib, model_env, wait_for, win  # noqa: E402,F401
+
+
+@pytest.fixture()
+def sw(win, app):
+    w = SettingsWindow(win)
+    yield w
+    w.close()
+    w.deleteLater()
+    app.processEvents()
+
+
+def saved(win) -> dict:
+    return json.loads(win.settings_path.read_text())
+
+
+def chain(start: QWidget, n: int) -> list[QWidget]:
+    out, w = [], start
+    for _ in range(n):
+        w = w.nextInFocusChain()
+        out.append(w)
+    return out
+
+
+# ------------------------------------------------------------- the window
+def test_one_window_with_a_pane_bar(sw, win, app):
+    """A separate window, not a page of the main window and not a dialog;
+    no minimize or maximize; the title names the pane on show."""
+    assert sw.isWindow() and not isinstance(sw, QtWidgets.QDialog)
+    flags = sw.windowFlags()
+    assert not flags & Qt.WindowType.WindowMinimizeButtonHint
+    assert not flags & Qt.WindowType.WindowMaximizeButtonHint
+    assert flags & Qt.WindowType.WindowCloseButtonHint
+    assert [b.text() for b in sw.buttons.values()] == ["通用", "提醒", "本地模型"]
+    assert [k for k, _t, _s in PANES] == list(sw.buttons)
+    for key, b in sw.buttons.items():
+        b.click()
+        assert sw.pane == key and sw.stack.currentWidget() is sw.panes[key]
+        assert sw.windowTitle() == b.text()
+        assert [x.isChecked() for x in sw.buttons.values()].count(True) == 1 and b.isChecked()
+    # opening it leaves the open person and the main window's page alone
+    assert win.open_person("alex-morgan")
+    page = win.content.currentWidget()
+    sw.open("model")
+    assert win.current is not None and win.content.currentWidget() is page
+
+
+def test_model_questions_come_up_over_the_window(sw, win, app):
+    assert win.models.parent_widget() is win
+    sw.open("model")
+    assert win.models.parent_widget() is sw
+    sw.close()
+    assert win.models.parent_widget() is win
+
+
+def test_opens_on_the_pane_used_last(sw, app):
+    sw.open("reminders")
+    sw.close()
+    assert not sw.isVisible()
+    sw.open()
+    assert sw.pane == "reminders" and sw.windowTitle() == "提醒"
+
+
+def test_esc_and_ctrl_w_close(sw, app):
+    for key, mod in ((Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier),
+                     (Qt.Key.Key_W, Qt.KeyboardModifier.ControlModifier)):
+        sw.open("general")
+        assert wait_for(app, sw.isVisible, 2)
+        sw.general.language.setFocus()
+        QTest.keyClick(sw.general.language, key, mod)
+        assert wait_for(app, lambda: not sw.isVisible(), 2), key
+
+
+def test_tab_from_the_pane_bar_into_the_pane(sw, app):
+    sw.open("general")
+    buttons = list(sw.buttons.values())
+    assert chain(buttons[0], 2) == buttons[1:]
+    sw.open("reminders")
+    assert sw.reminders.due.hasFocus() or sw.focusWidget() is sw.reminders.due
+
+
+def test_window_takes_the_size_of_its_pane(sw, app):
+    sw.open("general")
+    small = sw.height()
+    sw.open("model")
+    assert sw.height() > small
+
+
+# ------------------------------------------------------- changes at once
+def test_general_changes_apply_at_once(sw, win, app):
+    """No OK or Cancel: a choice is used and saved when it is made."""
+    sw.open("general")
+    assert not [b for b in sw.findChildren(QtWidgets.QPushButton) if b.text() in ("好", "取消", "保存")]
+    g = sw.general
+    i = g.font.findData("wenkai")
+    g.font.setCurrentIndex(i)
+    g.font.activated.emit(i)
+    assert win.settings.chinese_font == "wenkai" and saved(win)["chinese_font"] == "wenkai"
+    i = g.language.findData("en")
+    g.language.setCurrentIndex(i)
+    g.language.activated.emit(i)
+    assert win.settings.ui_language == "en" and saved(win)["ui_language"] == "en"
+    assert win.prompter.asked[-1][0] == "language_restart"
+    assert g.language.accessibleName() == "界面语言" and g.font.accessibleName() == "中文字体"
+    assert sw.reminders.due.accessibleName() == "提前列出"
+    # each language is named in itself
+    assert [g.language.itemText(k) for k in range(1, 3)] == ["中文", "English"]
+
+
+def test_app_menu_row_only_in_an_appimage(win, app, tmp_path):
+    win.appimage = None
+    w = SettingsWindow(win)
+    assert w.general.menu_card.isHidden()
+    w.deleteLater()
+    win.appimage = tmp_path / "Forest.AppImage"
+    w = SettingsWindow(win)
+    assert not w.general.menu_card.isHidden()
+    w.deleteLater()
+
+
+def test_reminder_days_apply_without_a_dialog(sw, win, app):
+    sw.open("reminders")
+    due = sw.reminders.due
+    assert due.value() == win.settings.due_days and due.minimum() >= 1
+    due.setFocus()
+    QTest.keyClick(due, Qt.Key.Key_Up)
+    assert wait_for(app, lambda: win.settings.due_days == 8, 3)
+    assert saved(win)["due_days"] == 8
+    due.setValue(30)
+    sw.close()                       # a pending change is not lost on close
+    assert win.settings.due_days == 30
+    assert win.prompter.asked == []
+
+
+# ------------------------------------------------------------ model pane
+def test_model_pane_has_no_title_of_its_own(sw, app):
+    page = sw.model
+    sw.open("model")
+    assert not page.title.isVisibleTo(page) and not hasattr(page, "eyebrow")
+    assert page.subtitle.isVisibleTo(page)
+
+
+def test_advanced_options_closed_until_asked(sw, app):
+    page = sw.model
+    sw.open("model")
+    assert not page.options_box.isVisibleTo(page) and not page.advanced.isChecked()
+    page.advanced.click()
+    assert page.options_box.isVisibleTo(page)
+    assert page.advanced.arrowType() == Qt.ArrowType.DownArrow
+
+
+def test_start_says_why_it_cannot_run_before_the_click(win, app):
+    page = win.model_page
+    assert not win.models.current_model().present
+    assert not page.btn_start.isEnabled()
+    assert PRESETS[0].label in page.hint.text() and page.hint_row.isVisibleTo(page)
+    # nothing that is not ready can be asked: the test card is hidden
+    assert not page.test_card.isVisibleTo(page)
+
+
+def test_status_words_carry_the_state(win, app):
+    page, ctl = win.model_page, win.models
+    ctl._set(Status("verifying", "正在核对模型文件…", progress=42))
+    assert page.state.text().endswith("42%") and not page.pill.isVisibleTo(page)
+    assert page.verify_bar.isVisibleTo(page) and page.verify_bar.maximum() == 100
+    ctl._set(Status("loading", "正在加载模型…"))
+    # still moving while loading (indeterminate)
+    assert page.verify_bar.isVisibleTo(page) and page.verify_bar.maximum() == 0
+    ctl._set(Status("ready", "就绪"))
+    assert page.test_card.isVisibleTo(page) and not page.verify_bar.isVisibleTo(page)
+    page.test_a.setText("旧的回答")
+    ctl._set(Status("exited", "模型意外停止了"))
+    assert page.pill.isVisibleTo(page) and page.pill.text() == "出错"
+    assert page.test_a.text() == "" and not page.test_card.isVisibleTo(page)
+    ctl._set(Status("idle", "未启动"))
+
+
+def test_files_put_in_the_folder_show_up(win, app):
+    ctl, page = win.models, win.model_page
+    ctl.store.dir.mkdir(parents=True, exist_ok=True)
+    ctl.check_folder()
+    assert "mine.gguf" not in page.rows
+    (ctl.store.dir / "mine.gguf").write_bytes(b"x")
+    # the folder is watched; looking again on show covers places it can't be
+    assert wait_for(app, lambda: "mine.gguf" in page.rows, 3) or (ctl.check_folder() and "mine.gguf" in page.rows)
+    assert "尚未信任" in page.rows["mine.gguf"].detail.text()
+    assert not ctl.check_folder()       # nothing new: no rebuild
+
+
+def test_show_folder_opens_only_the_local_folder(win, app, monkeypatch):
+    opened = []
+    monkeypatch.setattr(mp.QDesktopServices, "openUrl", lambda url: opened.append(url) or True)
+    assert win.model_page.show_folder()
+    assert opened and opened[0].isLocalFile() and opened[0].toLocalFile() == str(win.models.store.dir)
+
+
+def test_stopping_a_download_asks_first(win, app, monkeypatch):
+    ctl, page = win.models, win.model_page
+    name = PRESETS[0].filename
+    ev = threading.Event()
+    ctl._downloads[name] = ev
+    ctl.models_changed.emit()
+    row = page.rows[name]
+    assert row.action.text() == "取消" and row.bar.accessibleName() == "下载进度"
+    page._on_download_progress(name, 10, 1000) if hasattr(page, "_on_download_progress") else None
+    answers = iter([False, True])
+    asked = []
+    monkeypatch.setattr(mp, "confirm_stop_download", lambda parent, label, done: asked.append(label) or next(answers))
+    row.action.click()
+    assert asked and not ev.is_set()        # 继续下载
+    page.rows[name].action.click()
+    assert ev.is_set()                      # 停止下载
+    ctl._downloads.pop(name)
+
+
+def test_download_error_stays_in_its_row(win, app):
+    ctl, page = win.models, win.model_page
+    name = PRESETS[1].filename
+    ctl._downloads[name] = threading.Event()
+    ctl.download_finished.emit(name, "下载失败（URLError）")
+    row = page.rows[name]
+    assert "下载失败" in row.error.text() and not row.error.isHidden()
+    assert row.error.property("tone") == "error"
+    assert row.action.text() == "重试"
+    assert "下载失败" in row.radio.accessibleDescription()
+    # a cancel is not an error
+    ctl._downloads[name] = threading.Event()
+    ctl.download_finished.emit(name, "已取消")
+    assert page.rows[name].error.isHidden() and page.rows[name].action.text() == "下载"
+
+
+def test_rows_are_named_and_tab_follows_the_page(win, app):
+    page = win.model_page
+    rows = list(page.rows.values())
+    for row in rows:
+        assert row.radio.accessibleName() and row.radio.accessibleName() in row.title.text()
+    assert page.server_path.accessibleName() and page.verify_bar.accessibleName()
+    assert page.ctx.accessibleName() == "上下文长度" and page.kv.accessibleName()
+    # down the page: the model rows, then the folder, then 高级选项
+    first = rows[0].radio
+    order = chain(page.btn_test, 40)
+    assert order.index(first) < order.index(page.btn_folder) < order.index(page.advanced)
+    assert order.index(page.advanced) < order.index(page.backend.buttons[0]) < order.index(page.ctx)
+
+
+def test_program_path_is_kept_and_checked(win, app, tmp_path):
+    page = win.model_page
+    page.server_path.setVisible(True)
+    page.server_path.setText("/opt/llama/bin/server")
+    page.server_path.editingFinished.emit()
+    assert page.server_path.text() == "/opt/llama/bin/server"
+    assert page.server_path.property("invalid") is True and "完整路径" in page.path_error.text()
+    missing = tmp_path / "nowhere" / "llama-server"
+    page.server_path.setText(str(missing))
+    page.server_path.editingFinished.emit()
+    assert "不存在或不能运行" in page.path_error.text()
+    exe = tmp_path / "llama-server"
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    page.server_path.setText(str(exe))
+    page.server_path.editingFinished.emit()
+    assert win.settings.server_path == str(exe) and page.path_error.isHidden()
+    assert page.server_path.property("invalid") is False
+
+
+def test_trust_mismatch_is_said_in_the_row(win, app, model_env):
+    ctl, add = model_env
+    add("new.gguf", b"abc", trust=False)
+    page = win.model_page
+    win.prompter.queue("trust_model", "0" * 64)
+    page.rows["new.gguf"].action.click()
+    assert wait_for(app, lambda: "SHA-256" in page.rows["new.gguf"].error.text())
+    assert ctl.store.get("new.gguf").expected is None
+
+
+def test_strings_have_english(app):
+    from forest import i18n
+    from forest.i18n.en import EN
+    for key in ("通用", "提醒", "本地模型", "界面语言", "中文字体", "高级选项", "上下文长度", "显示文件夹",
+                "试问一句", "重新启动模型", "停止下载 {label}？", "继续下载", "停止下载", "出错",
+                "模型意外停止了", "尚未信任", "下载进度", "{reason}。可以再试一次。", "重试"):
+        assert key in EN, key
+    with i18n.language_as(i18n.EN_):
+        assert i18n.tr("高级选项") == "Advanced Options"

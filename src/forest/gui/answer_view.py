@@ -23,6 +23,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QFrame, QSizePolicy
 
+from ..i18n import tr
 from .preview import SafeBrowser
 
 # Redraw at most this often while the answer streams in (milliseconds).
@@ -42,9 +43,18 @@ class AnswerView(SafeBrowser):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # Keyboard users reach the answer with Tab, select with Shift+arrows
+        # and move between its links with Tab (HIG Accessibility: let people
+        # use the keyboard alone).  It stays read-only.
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
-                                     | Qt.TextInteractionFlag.LinksAccessibleByMouse)
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+                                     | Qt.TextInteractionFlag.TextSelectableByKeyboard
+                                     | Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                     | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(tr("回答"))
+        # Optional display-only rewrite of the answer (the page turns cited
+        # file names into people's names); markdown() keeps the model's text.
+        self.rewrite: Callable[[str], str] | None = None
         self.viewport().setAutoFillBackground(False)
         self.document().setDocumentMargin(0)
         self.document().setIndentWidth(24)    # lists and quotes; Qt's 40 px is wide
@@ -95,7 +105,8 @@ class AnswerView(SafeBrowser):
             # The same document every time (a new one per redraw would pile
             # up); it has no base URL and SafeBrowser has no root, so every
             # image stays blank.
-            self.document().setMarkdown(self._source, MARKDOWN)
+            text = self.rewrite(self._source) if self.rewrite else self._source
+            self.document().setMarkdown(text, MARKDOWN)
             self._style()
         self._fit()
 

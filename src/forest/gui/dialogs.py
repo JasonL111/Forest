@@ -2,7 +2,9 @@
 
 Every dialog has the same shape: a bold title, one line of explanation, the
 fields in a rounded card, and the buttons at the bottom right with the main
-action last and highlighted.
+action last and highlighted (HIG Alerts: the default button on the trailing
+side, Cancel beside it and never the default; a destructive button is red and
+never the default).
 """
 
 from __future__ import annotations
@@ -11,9 +13,9 @@ from html import escape
 
 import datetime as dt
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+    QAbstractButton, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -24,8 +26,18 @@ from ..vault.body import EXCHANGE_TYPES
 from ..vault.naming import is_valid_stem, suggest_stem
 from . import avatars, pickers
 from . import exchanges as X
-from .editor import _Card, _hairline, label_width
 from .widgets import ChevronCombo, DateEdit, Stepper
+
+
+def _editor():
+    # Imported on use: editor imports important_dates, which builds on the
+    # dialogs here, so a top-level import would be circular.
+    from . import editor
+    return editor
+
+
+def _card():
+    return _editor()._Card()
 
 
 def _label(text: str, name: str) -> QLabel:
@@ -37,8 +49,26 @@ def _label(text: str, name: str) -> QLabel:
     return lab
 
 
+BUTTON_MIN_WIDTH = 84
+
+
+class _Button(QPushButton):
+    """A dialog button at least 84 px wide that never gets narrower than its
+    own text, so a long English label is not cut off (HIG Buttons: a button
+    clearly communicates its purpose)."""
+
+    def sizeHint(self) -> QSize:
+        s = super().sizeHint()
+        return QSize(max(BUTTON_MIN_WIDTH, s.width()), s.height())
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+
 class _Shell(QDialog):
     """Title, text, a body and a row of buttons."""
+
+    fit_height = True       # False for a dialog whose list should keep its room
 
     def __init__(self, parent: QWidget | None, title: str, text: str = "", width: int = 420):
         super().__init__(parent)
@@ -47,9 +77,12 @@ class _Shell(QDialog):
         self.v = QVBoxLayout(self)
         self.v.setContentsMargins(24, 22, 24, 20)
         self.v.setSpacing(10)
-        self.v.addWidget(_label(title, "DialogTitle"))
+        self.title_label = _label(title, "DialogTitle")
+        self.v.addWidget(self.title_label)
+        self.text_label = None
         if text:
-            self.v.addWidget(_label(text, "DialogText"))
+            self.text_label = _label(text, "DialogText")
+            self.v.addWidget(self.text_label)
         self.body = QVBoxLayout()
         self.body.setSpacing(8)
         self.v.addLayout(self.body)
@@ -64,16 +97,26 @@ class _Shell(QDialog):
         # The first size comes from the size hint, before wrapped text knows its final width;
         # grow to fit, so the last line isn't cut off.
         lay = self.layout()
+        # setMinimumWidth() above stops Qt from applying the layout's own
+        # minimum, so a row of long (English) button labels could be squeezed
+        # and cut off; widen to the layout's minimum instead.
+        if lay is not None and lay.minimumSize().width() > self.minimumWidth():
+            self.setMinimumWidth(lay.minimumSize().width())
         if lay is not None and lay.hasHeightForWidth():
             need = lay.totalHeightForWidth(self.width())
-            if need > self.height():
+            # ... and shrink when the hint was taken at a narrower width, so no
+            # gap opens between the title and the text.
+            if need > self.height() or (self.fit_height and need < self.height()):
                 self.resize(self.width(), need)
 
-    def add_button(self, text: str, slot, primary: bool = False, danger: bool = False) -> QPushButton:
-        b = QPushButton(text)
-        b.setMinimumWidth(84)
+    def add_button(self, text: str, slot, primary: bool = False, danger: bool = False,
+                   leading: bool = False) -> QPushButton:
+        """Add a button to the row.  ``primary`` makes it the default (Return)
+        and highlighted; ``danger`` paints it red and it is never the default;
+        ``leading`` puts it on the far left, apart from the others."""
+        b = _Button(text)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
-        if primary:
+        if primary and not danger:
             b.setProperty("primary", True)
             b.setDefault(True)
         else:
@@ -81,41 +124,151 @@ class _Shell(QDialog):
         if danger:
             b.setProperty("danger", True)
         b.clicked.connect(slot)
-        self.buttons.addWidget(b)
+        if leading:
+            self.buttons.insertWidget(self._stretch_index(), b)
+        else:
+            self.buttons.addWidget(b)
         return b
+
+    def _stretch_index(self) -> int:
+        lay = self.buttons
+        for i in range(lay.count()):
+            if lay.itemAt(i).spacerItem() is not None:
+                return i
+        return 0
+
+    def button_row(self) -> list[QAbstractButton]:
+        """The visible buttons, left to right."""
+        out = []
+        for i in range(self.buttons.count()):
+            w = self.buttons.itemAt(i).widget()
+            if isinstance(w, QAbstractButton) and not w.isHidden():
+                out.append(w)
+        return out
+
+
+def _input_of(field: QWidget) -> QWidget:
+    """The part of a field that takes typing."""
+    if isinstance(field, QComboBox) and field.isEditable() and field.lineEdit() is not None:
+        return field.lineEdit()
+    return _editor().focus_target(field)
+
+
+def mark_invalid(field: QWidget, message: str) -> None:
+    """Draw ``field`` with the error border and tell assistive tech why
+    (HIG Writing: show errors right next to the field).  The mark goes away
+    as soon as the field is edited."""
+    target = _input_of(field)
+    target.setProperty("invalid", True)
+    target.setAccessibleDescription(message)
+    target.style().unpolish(target)
+    target.style().polish(target)
+    if isinstance(target, QLineEdit):
+        if not target.property("_clears_invalid"):
+            target.setProperty("_clears_invalid", True)
+            target.textEdited.connect(lambda _t, w=target: clear_invalid(w))
+        target.selectAll()
+    target.setFocus(Qt.FocusReason.OtherFocusReason)
+
+
+def clear_invalid(field: QWidget) -> None:
+    target = _input_of(field)
+    if not target.property("invalid"):
+        return
+    # A DateEdit keeps its own mark for a malformed date; leave that one.
+    owner = target.parentWidget()
+    if isinstance(owner, DateEdit) and not owner.is_valid():
+        target.setAccessibleDescription("")
+        return
+    target.setProperty("invalid", False)
+    target.setAccessibleDescription("")
+    target.style().unpolish(target)
+    target.style().polish(target)
 
 
 class _FormDialog(_Shell):
-    def __init__(self, parent: QWidget | None, title: str, text: str = "", action: str = tr("完成")):
+    """A form: fields in a card, an error line under it, Cancel and the
+    action.  ``validate`` returns "" or a message; it names the field at
+    fault with ``self.fail(field, message)``, which is then marked and
+    focused.  Tab goes through the fields in the order they are shown, then
+    any extra controls, then Cancel and the action."""
+
+    def __init__(self, parent: QWidget | None, title: str, text: str = "", action: str | None = None):
         super().__init__(parent, title, text)
-        self.card = _Card()
+        self.card = _card()
         self.body.addWidget(self.card)
         self.error = _label("", "DialogError")
+        self.error.setProperty("tone", "error")
         self.error.setVisible(False)
         self.body.addWidget(self.error)
+        self.fields: list[QWidget] = []      # in the order they are shown
+        self.extra_focus: list[QWidget] = []  # after the fields, before the buttons
+        self._bad: QWidget | None = None
         self.cancel_button = self.add_button(tr("取消"), self.reject)
-        self.ok_button = self.add_button(action, self._try_accept, primary=True)
+        self.ok_button = self.add_button(action if action is not None else tr("完成"), self._try_accept,
+                                         primary=True)
 
     def add_row(self, label: str, widget: QWidget) -> None:
         self.card.add_row(label, widget)
+        self.fields.append(widget)
 
     def validate(self) -> str:
         return ""
 
+    def fail(self, field: QWidget | None, message: str) -> str:
+        """For ``validate``: name the field a message is about."""
+        self._bad = field
+        return message
+
+    def show_error(self, message: str, field: QWidget | None = None) -> None:
+        self.error.setText(message)
+        self.error.setVisible(bool(message))
+        if field is not None and message:
+            mark_invalid(field, message)
+            target = _input_of(field)
+            if isinstance(target, QLineEdit) and not target.property("_clears_error"):
+                target.setProperty("_clears_error", True)
+                target.textEdited.connect(lambda _t: self.show_error(""))
+
     def _try_accept(self) -> None:
+        for f in self.fields:
+            clear_invalid(f)
+        self._bad = None
         msg = self.validate()
         if msg:
-            self.error.setText(msg)
-            self.error.setVisible(True)
+            self.show_error(msg, self._bad)
         else:
+            self.error.setVisible(False)
             self.accept()
+
+    def tab_chain(self) -> list[QWidget]:
+        chain: list[QWidget] = []
+        for w in self.fields:
+            inner = _input_of(w) if not isinstance(w, QComboBox) else w
+            chain.append(inner)
+            for attr in ("button",):            # DateEdit's calendar, a path row's 选择…
+                extra = getattr(w, attr, None)
+                if isinstance(extra, QWidget) and extra is not inner:
+                    chain.append(extra)
+        chain += self.extra_focus
+        chain += [b for b in self.button_row() if b not in chain]
+        return chain
+
+    def apply_tab_order(self) -> None:
+        chain = [w for w in self.tab_chain() if w.focusPolicy() != Qt.FocusPolicy.NoFocus]
+        for a, b in zip(chain, chain[1:]):
+            QWidget.setTabOrder(a, b)
+
+    def showEvent(self, event) -> None:
+        self.apply_tab_order()
+        super().showEvent(event)
 
 
 class ContactDialog(_FormDialog):
     """Log a contact. The date defaults to today and can be changed."""
 
     def __init__(self, parent, today: dt.date, occasion: str = "", name: str = ""):
-        super().__init__(parent, tr("记一次和 {name} 的互动", name=name) if name else tr("记一次互动"),
+        super().__init__(parent, tr("记一次和 {name} 的联系", name=name) if name else tr("记一次联系"),
                          tr("会写在「往来记录」最上面，并把上次联系改成这一天。"), tr("记下"))
         self.date = DateEdit(self)
         self.date.setText(today.isoformat())
@@ -130,7 +283,7 @@ class ContactDialog(_FormDialog):
 
     def validate(self) -> str:
         if not self.date.text().strip() or not self.date.is_valid():
-            return tr("日期要写成 YYYY-MM-DD")
+            return self.fail(self.date, tr("日期要写成 YYYY-MM-DD"))
         return ""
 
     def values(self):
@@ -138,10 +291,13 @@ class ContactDialog(_FormDialog):
 
 
 class PostponeDialog(_FormDialog):
-    """推迟提醒 › 选日期…: the day to be reminded (or the new due date)."""
+    """推迟提醒 › 选日期…: the day to be reminded (or the new due date).
+    The action button repeats the title's verb ("Remind Me Later", "Change
+    Due Date") unless ``action`` names it."""
 
-    def __init__(self, parent, title: str, text: str, start: dt.date, earliest: dt.date):
-        super().__init__(parent, title, text, tr("推迟"))
+    def __init__(self, parent, title: str, text: str, start: dt.date, earliest: dt.date,
+                 action: str | None = None):
+        super().__init__(parent, title, text, action or title)
         self.earliest = earliest
         self.date = DateEdit(self)
         self.date.setText(start.isoformat())
@@ -151,9 +307,9 @@ class PostponeDialog(_FormDialog):
 
     def validate(self) -> str:
         if not self.date.text().strip() or not self.date.is_valid():
-            return tr("日期要写成 YYYY-MM-DD")
+            return self.fail(self.date, tr("日期要写成 YYYY-MM-DD"))
         if dt.date.fromisoformat(self.date.text().strip()) < self.earliest:
-            return tr("要选 {date} 或更晚的日子", date=self.earliest.isoformat())
+            return self.fail(self.date, tr("要选 {date} 或更晚的日子", date=self.earliest.isoformat()))
         return ""
 
     def values(self) -> dt.date:
@@ -169,8 +325,8 @@ class MailDialog(_FormDialog):
             text = tr("{who}没有邮箱。可以在这里填，也可以留空，到邮件程序里再填。", who=who)
         else:
             text = trn("{who}有 {n} 个邮箱，选一个或者改写。", len(addresses), who=who)
-        super().__init__(parent, tr("准备发送"), tr("{lead}forest 不会自己发出去，在邮件程序里检查后再发。", lead=text),
-                         tr("打开邮件程序"))
+        super().__init__(parent, tr("准备发送"), tr("{lead}Forest 不会自己发出去，在邮件程序里检查后再发。", lead=text),
+                         tr("打开邮件程序…"))
         self.setMinimumWidth(480)
         self.to = ChevronCombo(self)
         self.to.setEditable(True)
@@ -189,7 +345,7 @@ class MailDialog(_FormDialog):
     def validate(self) -> str:
         _good, bad = mail.parse_addresses(self.to.currentText())
         if bad:
-            return tr("这个地址看起来不对：{address}", address=bad[0][:60])
+            return self.fail(self.to, tr("这个地址看起来不对：{address}", address=bad[0][:60]))
         return ""
 
     def values(self):
@@ -198,15 +354,16 @@ class MailDialog(_FormDialog):
 
 class ReminderSettingsDialog(_FormDialog):
     def __init__(self, parent, due_days: int):
-        super().__init__(parent, tr("提醒设置"), tr("只影响「提醒」里怎么列，不改任何文件。"), tr("完成"))
+        super().__init__(parent, tr("提醒设置"), tr("只影响「今天」里怎么列，不改任何文件。"), tr("保存"))
         self.due = Stepper(self)
         self.due.setRange(0, 365)
         self.due.setValue(due_days)
         self.due.setSuffix(tr(" 天"))
-        self.add_row(tr("提前提醒"), self.due)
-        tip = _label(tr("下次联系在几天之内就列出来。多久没联系要提醒，在每个人资料里的「联系频率」设置。"), "Hint")
-        tip.setContentsMargins(18, 0, 0, 0)
+        self.add_row(tr("提前列出"), self.due)
+        tip = _label(tr("下次联系和待办截止日期在这么多天之内，就列在「即将到来」。联系频率在每个人的资料里设置。"),
+                     "Hint")
         self.body.insertWidget(1, tip)
+        self.due.setFocus()
 
     def values(self) -> int:
         return self.due.value()
@@ -246,20 +403,21 @@ class ExchangeDialog(_FormDialog):
         av.setContentsMargins(0, 0, 0, 0)
         av.setSpacing(0)
         sep = QHBoxLayout()
-        sep.setContentsMargins(18 + label_width() + 12, 0, 0, 0)
-        sep.addWidget(_hairline())
+        sep.setContentsMargins(18 + _editor().label_width() + 12, 0, 0, 0)
+        sep.addWidget(_editor()._hairline())
         av.addLayout(sep)
         row = QHBoxLayout()
         row.setContentsMargins(18, 5, 14, 5)
         row.setSpacing(12)
         lab = _label(tr("金额"), "FieldLabel")
         lab.setWordWrap(False)
-        lab.setFixedWidth(label_width())
+        lab.setFixedWidth(_editor().label_width())
         lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(lab)
         row.addWidget(self.amount, 1)
         av.addLayout(row)
         self.card.lay.addWidget(self.amount_row)
+        self.fields.append(self.amount)
         self.add_row(tr("备注"), self.note)
         self.amount_button = QPushButton(tr("＋ 金额"))
         self.amount_button.setObjectName("ShowAmount")
@@ -267,7 +425,9 @@ class ExchangeDialog(_FormDialog):
         self.amount_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.amount_button.setToolTip(tr("金额可以不记"))
         self.amount_button.clicked.connect(self.show_amount)
+        self.amount_button.setAutoDefault(False)
         self.buttons.insertWidget(0, self.amount_button)
+        self.extra_focus.append(self.amount_button)
         if current is not None:
             self.item.setText(current.item)
             self.occasion.setText(current.occasion)
@@ -290,9 +450,9 @@ class ExchangeDialog(_FormDialog):
 
     def validate(self) -> str:
         if not self.date.text().strip() or not self.date.is_valid():
-            return tr("日期要写成 YYYY-MM-DD")
+            return self.fail(self.date, tr("日期要写成 YYYY-MM-DD"))
         if not self.item.text().strip():
-            return tr("请填写内容")
+            return self.fail(self.item, tr("请填写内容"))
         return ""
 
     def values(self):
@@ -324,12 +484,12 @@ class NewPersonDialog(_FormDialog):
 
     def validate(self) -> str:
         if not self.name.text().strip():
-            return tr("请填写姓名")
+            return self.fail(self.name, tr("请填写姓名"))
         stem = self.stem.text().strip()
         if not is_valid_stem(stem):
-            return tr("文件名只能用小写字母、数字和连字符，比如 xiao-wang")
+            return self.fail(self.stem, tr("文件名只能用小写字母、数字和连字符，比如 xiao-wang"))
         if self._exists(stem):
-            return tr("这个文件名已经有人用了")
+            return self.fail(self.stem, tr("这个文件名已经有人用了"))
         return ""
 
     def values(self):
@@ -353,7 +513,7 @@ class AddFieldDialog(_FormDialog):
         self.name.setFocus()
 
     def validate(self) -> str:
-        return self._check(self.name.text())
+        return self.fail(self.name, self._check(self.name.text()))
 
     def values(self):
         return self.name.text().strip(), self.value.text().strip()
@@ -372,15 +532,16 @@ class TrustDialog(_FormDialog):
 
     def __init__(self, parent, name: str, size: int):
         super().__init__(parent, tr("信任「{name}」？", name=name),
-                         tr("这个文件（{size}）不是预设模型。forest 会算出它的 SHA-256 记下来，以后每次启动都核对，文件变了就拒绝加载。下载页面上有官方的 SHA-256 的话，贴在下面比对。模型可以读取选中的笔记，请检查草稿再发送。", size=human_size(size)), tr("信任"))
+                         tr("这个文件（{size}）不是预设模型。Forest 会算出它的 SHA-256 记下来，以后每次启动都核对，文件变了就拒绝加载。下载页面上有官方的 SHA-256 的话，贴在下面比对。模型可以读取选中的笔记，请检查草稿再发送。", size=human_size(size)), tr("信任"))
         self.official = QLineEdit(self)
         self.official.setPlaceholderText(tr("可以留空"))
         self.add_row("SHA-256", self.official)
+        self.official.setFocus()
 
     def validate(self) -> str:
         v = self.official.text().strip()
         if v and not (len(v) == 64 and all(c in "0123456789abcdefABCDEF" for c in v)):
-            return tr("SHA-256 是 64 位十六进制，或者留空")
+            return self.fail(self.official, tr("SHA-256 是 64 位十六进制，或者留空"))
         return ""
 
     def values(self) -> str:
@@ -388,16 +549,21 @@ class TrustDialog(_FormDialog):
 
 
 class ChoiceDialog(_Shell):
-    """A question with named answers.  ``exec_choice`` returns the chosen key."""
+    """A question with named answers.  ``exec_choice`` returns the chosen key.
+
+    choices: (key, label, kind), shown left to right.  kind is "" (plain),
+    "primary" (highlighted, the default for Return), "danger" (red, never the
+    default) or "aside" (plain, alone on the leading side).  The "cancel"
+    answer is never the default (HIG Alerts); Esc always answers "cancel"."""
 
     def __init__(self, parent, title: str, text: str, choices: list[tuple[str, str, str]]):
-        # choices: (key, label, kind) with kind "" / "primary" / "danger"; shown left to right
         super().__init__(parent, title, text, width=440)
         self.choice = "cancel"
         self.button_for: dict[str, QPushButton] = {}
         for key, label, kind in choices:
             b = self.add_button(label, lambda _=False, k=key: self._pick(k),
-                                primary=kind == "primary", danger=kind == "danger")
+                                primary=kind == "primary" and key != "cancel", danger=kind == "danger",
+                                leading=kind == "aside")
             self.button_for[key] = b
 
     def _pick(self, key: str) -> None:
@@ -413,20 +579,20 @@ class UninstallDialog(_Shell):
     """List what forest put on this machine; remove it only on 卸载."""
 
     def __init__(self, parent, items, keep: list[tuple[str, str]]):
-        super().__init__(parent, tr("卸载 forest？"),
-                         tr("下面是 forest 在这台电脑上放的东西。点「卸载」会把它们一起删掉，"
-                         "删掉的模型要重新下载才能再用。删完 forest 会退出。"), width=640)
-        card = _Card()
+        super().__init__(parent, tr("卸载 Forest？"),
+                         tr("下面这些会一起删除。删掉的模型要重新下载才能再用，删完 Forest 会退出。"),
+                         width=640)
+        card = _card()
         for it in items:
             card.add_row(it.label, _item_label(it))
         self.body.addWidget(card)
         self.body.addSpacing(4)
         self.body.addWidget(_label(tr("不会动"), "CardTitle"))
-        kept = _Card()
+        kept = _card()
         for label, text in keep:
             kept.add_row(label, _label(text, "ReminderDetail"))
         self.body.addWidget(kept)
-        self.add_button(tr("取消"), self.reject, primary=True)
+        self.cancel_button = self.add_button(tr("取消"), self.reject)
         self.remove_button = self.add_button(tr("卸载"), self.accept, danger=True)
 
 
@@ -451,13 +617,18 @@ class CropDialog(_Shell):
     """Pick the round part of a photo to use as an avatar."""
 
     def __init__(self, parent, image):
-        super().__init__(parent, tr("调整头像"), tr("拖动照片调整位置，用滚轮或滑块缩放，圆圈里就是头像。"))
+        super().__init__(parent, tr("调整头像"),
+                         tr("拖动或用方向键调整位置，用滚轮、＋/－或滑块缩放。圆圈里就是头像。"))
         self.view = avatars.CropView(image, self)
         self.body.addWidget(self.view, 0, Qt.AlignmentFlag.AlignHCenter)
         self.slider = avatars.zoom_slider(self.view)
         self.body.addWidget(self.slider)
-        self.add_button(tr("取消"), self.reject)
-        self.add_button(tr("用作头像"), self.accept, primary=True)
+        self.cancel_button = self.add_button(tr("取消"), self.reject)
+        self.ok_button = self.add_button(tr("用作头像"), self.accept, primary=True)
+        QWidget.setTabOrder(self.view, self.slider)
+        QWidget.setTabOrder(self.slider, self.cancel_button)
+        QWidget.setTabOrder(self.cancel_button, self.ok_button)
+        self.view.setFocus()
 
     def result_image(self):
         return avatars.render(self.view.image, self.view.square())
@@ -477,7 +648,7 @@ class Prompter:
             choices = [("cancel", tr("取消"), ""), ("copy", tr("另存为副本"), "primary")]
         else:
             text = tr("这个文件在别处被修改过。为了不覆盖那边的修改，没有保存。")
-            choices = [("reload", tr("放弃我的修改"), "danger"), ("diff", tr("查看差异"), ""),
+            choices = [("diff", tr("查看差异…"), "aside"), ("reload", tr("放弃修改"), "danger"),
                        ("cancel", tr("取消"), ""), ("copy", tr("另存为副本"), "primary")]
         return ChoiceDialog(parent, tr("「{name}」在别处被改过", name=name), text, choices).exec_choice()
 
@@ -502,8 +673,9 @@ class Prompter:
         dlg = ContactDialog(parent, today, occasion, name)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
-    def postpone(self, parent, title: str, text: str, start: dt.date, earliest: dt.date):
-        dlg = PostponeDialog(parent, title, text, start, earliest)
+    def postpone(self, parent, title: str, text: str, start: dt.date, earliest: dt.date,
+                 action: str | None = None):
+        dlg = PostponeDialog(parent, title, text, start, earliest, action)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def prepare_mail(self, parent, addresses: list[str], subject: str, name: str = ""):
@@ -539,20 +711,20 @@ class Prompter:
         for Enter and Escape alike."""
         with i18n.language_as(lang):
             if can_restart:
-                dlg = ChoiceDialog(parent, tr("现在重启 forest 吗？"),
-                                   tr("新的界面语言要在 forest 重新打开后生效。重启和平常退出一样："
+                dlg = ChoiceDialog(parent, tr("现在重启 Forest 吗？"),
+                                   tr("新的界面语言要在 Forest 重新打开后生效。重启和平常退出一样："
                                       "没保存的修改会先问你，正在运行的模型会停下，加密的库会锁上。"),
                                    [("restart", tr("现在重启"), ""), ("later", tr("稍后"), "primary")])
             else:
-                dlg = ChoiceDialog(parent, tr("重新打开 forest 后换语言"),
-                                   tr("这次没法自动重启。保存好修改，退出 forest 再打开，就是新的界面语言了。"),
+                dlg = ChoiceDialog(parent, tr("重新打开 Forest 后换语言"),
+                                   tr("这次没法自动重启。保存好修改，退出 Forest 再打开，就是新的界面语言了。"),
                                    [("later", tr("好"), "primary")])
         return "restart" if dlg.exec_choice() == "restart" and can_restart else "later"
 
     def language_restart_failed(self, parent, lang: str) -> None:
         with i18n.language_as(lang):
-            dlg = ChoiceDialog(parent, tr("没能重新打开 forest"),
-                               tr("forest 已经退出，新的界面语言也保存好了。请再手动打开一次。"),
+            dlg = ChoiceDialog(parent, tr("没能重新打开 Forest"),
+                               tr("Forest 已经退出，新的界面语言也保存好了。请再手动打开一次。"),
                                [("ok", tr("好"), "primary")])
         dlg.exec_choice()
 
@@ -568,7 +740,7 @@ class Prompter:
 
     def delete_model(self, parent, label: str, name: str, size: int, running: bool) -> bool:
         if label != name:
-            text = tr("会从模型文件夹里删掉 {name}，腾出 {size}。以后要用，再点「下载」就行。", name=name, size=human_size(size))
+            text = tr("会从模型文件夹里删掉 {name}，腾出 {size}。以后要用，可以重新下载。", name=name, size=human_size(size))
         else:
             text = (tr("会从模型文件夹里删掉你放进去的这个文件，腾出 {size}，记录的哈希也一起去掉。文件直接删除，不进回收站。", size=human_size(size)))
         if running:

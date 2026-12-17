@@ -51,6 +51,7 @@ def test_chips_wrap_without_hiding_input(app):
 def test_model_switch_keyboard_focus_and_state(win, app):
     win.show_model()
     win.show()
+    win.model_page.advanced.setChecked(True)     # 省显存 is under 高级选项
     toggle = win.model_page.kv
     toggle.setFocus()
     app.processEvents()

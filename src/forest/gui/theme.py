@@ -607,16 +607,110 @@ QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text}; border: 1p
 /* hig:dialogs */
 /* end hig:dialogs */
 /* hig:main-window */
+/* sidebar: a focused, selected nav row is an accent highlight, like the
+   contact list (HIG Focus and selection: "use a highlight in a list") */
+QPushButton#NavRow[strong="true"] {{ background: {t.accent}; border: 2px solid {t.accent}; }}
+#NavText[strong="true"], #NavBadge[strong="true"] {{ color: {t.accent_text}; }}
+/* unavailable items appear inactive (HIG Focus and selection) */
+#NavText:disabled, #NavBadge:disabled {{ color: {t.tertiary}; }}
+QPushButton#AddButton:disabled {{ color: {t.tertiary}; background: transparent; }}
+#SearchField:disabled {{ color: {t.tertiary}; background: transparent; }}
+/* the tag filter reads as a pop-up button: a field behind it on hover and
+   focus, the caret next to its text (HIG Pop-up buttons) */
+#TagFilter {{ border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; }}
+#TagFilter:hover {{ background: {t.field}; color: {t.text}; }}
+#TagFilter:disabled {{ color: {t.tertiary}; background: transparent; }}
+#TagFilter::drop-down {{ border: none; width: 18px; }}
+#NoMatch {{ color: {t.secondary}; font-size: 13px; background: transparent; }}
+/* notices at the top of the content pane (HIG Sidebars, Feedback) */
+#NoticeBar {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px; }}
+#NoticeBar[tone="warning"] {{ background: {t.warn_bg}; border: 1px solid transparent; }}
+#NoticeText {{ color: {t.text}; background: transparent; font-size: 13px; }}
+#NoticeBar[tone="warning"] #NoticeText {{ color: {t.warn_text}; }}
+QPushButton#NoticeAction {{ background: transparent; border: 1px solid {t.border}; color: {t.text};
+                            border-radius: 7px; padding: 3px 11px; min-height: 18px; font-size: 13px; }}
+#NoticeBar[tone="warning"] QPushButton#NoticeAction {{ border-color: {t.warn_text}; color: {t.warn_text}; }}
+QPushButton#NoticeAction:hover {{ background: {t.field}; }}
+QPushButton#NoticeAction:focus {{ border: 2px solid {t.focus_ring}; padding: 2px 10px; }}
+QPushButton#NoticeClose {{ background: transparent; border: 1px solid transparent; color: {t.secondary};
+                           border-radius: 7px; padding: 0; min-width: 26px; min-height: 26px; font-size: 16px; }}
+#NoticeBar[tone="warning"] QPushButton#NoticeClose {{ color: {t.warn_text}; }}
+QPushButton#NoticeClose:hover {{ background: {t.field}; }}
+QPushButton#NoticeClose:focus {{ border: 2px solid {t.focus_ring}; padding: 0; }}
+/* welcome and empty-library pages (HIG Writing: blank screens) */
+#EmptyTitle {{ color: {t.text}; }}
+#EmptyNote {{ background: {t.warn_bg}; color: {t.warn_text}; border-radius: 8px; padding: 8px 12px;
+              font-size: 13px; }}
+#EmptyRecentTitle {{ color: {t.secondary}; font-size: 12px; font-weight: 600; }}
+QPushButton#RecentRow {{ background: transparent; border: 2px solid transparent; border-radius: 8px;
+                         padding: 0; text-align: left; min-width: 300px; }}
+QPushButton#RecentRow:hover {{ background: {t.field}; }}
+QPushButton#RecentRow:focus {{ border: 2px solid {t.focus_ring}; padding: 0; }}
+#RecentName {{ color: {t.text}; font-size: 13px; font-weight: 600; background: transparent; }}
+QPushButton#RecentRow #Hint {{ background: transparent; }}
 /* end hig:main-window */
 /* hig:today */
+/* Today: section counts quieter than their heading (HIG Typography) */
+#SectionCount {{ color: {t.secondary}; font-size: 17px; font-weight: 400; }}
+/* rows: highlight under the pointer (HIG Lists and tables: feedback) */
+#ReminderRow {{ background: transparent; border-radius: 8px; }}
+#ReminderRow:hover {{ background: {t.field}; }}
+#ReminderRow QToolButton#RowMenu:hover {{ background: {t.chip}; }}
+/* row actions: quiet by default; the accent only for what is due now
+   (HIG Buttons: one or two prominent buttons per view).  The dark tint is
+   lighter so the accent label keeps 4.5:1 (HIG Accessibility). */
+QPushButton#RowAction {{ background: {t.chip}; color: {t.text}; border: 1px solid transparent;
+                         border-radius: 12px; padding: 3px 12px; min-height: 18px; font-size: 13px;
+                         font-weight: 500; }}
+QPushButton#RowAction:hover {{ background: {_mix(t.chip, t.text, 0.07)}; }}
+QPushButton#RowAction[prominent="true"] {{ background: {_mix(t.card, t.accent, 0.16) if t.dark else t.accent_soft};
+                                           color: {t.accent}; font-weight: 600; }}
+QPushButton#RowAction[prominent="true"]:hover {{ background: {_mix(t.card, t.accent, 0.2) if t.dark else _mix(t.accent_soft, t.accent, 0.08)}; }}
+QPushButton#RowAction:focus {{ border: 2px solid {t.focus_ring}; padding: 2px 11px; }}
 /* end hig:today */
 /* hig:person */
+/* person page: the avatar draws its own round ring (see editor._AvatarButton) */
+QPushButton#PersonAvatar, QPushButton#PersonAvatar:hover, QPushButton#PersonAvatar:focus {{
+    border: none; padding: 0; background: transparent; }}
+/* the calendar button is a drawn icon now; keep it square */
+QToolButton#CalendarButton {{ padding: 0; min-width: 26px; }}
+/* ID rules outrank the shared QToolButton:focus, so these two name their
+   ring themselves (HIG Focus and selection) */
+QToolButton#CalendarButton:focus {{ border: 2px solid {t.focus_ring}; padding: 0; }}
+QToolButton#RowMenu:focus {{ border: 2px solid {t.focus_ring}; padding: 0 4px; }}
 /* end hig:person */
 /* hig:settings-model */
+/* Settings window (HIG Settings): the window colour, a fixed pane bar on
+   top with the shown pane marked, a hairline under it */
+#SettingsWindow {{ background: {t.window}; }}
+#SettingsToolbar {{ background: {t.sidebar}; }}
+#SettingsToolbarLine {{ background: {t.hairline}; }}
+QToolButton#SettingsPaneButton {{ background: transparent; border: 2px solid transparent; border-radius: 8px;
+    color: {t.secondary}; padding: 4px 10px; font-size: 12px; min-width: 64px; }}
+QToolButton#SettingsPaneButton:hover {{ background: {t.field}; }}
+QToolButton#SettingsPaneButton:checked {{ background: {t.chip}; color: {t.accent}; font-weight: 600; }}
+QToolButton#SettingsPaneButton:focus {{ border: 2px solid {t.focus_ring}; }}
+/* Local Model pane, Advanced Options: a disclosure triangle with its label */
+QToolButton#Disclosure {{ background: transparent; border: 2px solid transparent; border-radius: 6px;
+    color: {t.text}; font-weight: 600; padding: 2px 6px 2px 2px; }}
+QToolButton#Disclosure:hover {{ background: {t.field}; }}
+QToolButton#Disclosure:focus {{ border: 2px solid {t.focus_ring}; }}
+/* a model row's error, next to the row it is about (HIG Feedback) */
+#ReminderDetail[tone="error"] {{ color: {t.danger}; }}
 /* end hig:settings-model */
 /* hig:assistant-capture */
+/* Assistant and Capture: failures in the error tone, not the status grey
+   (HIG Feedback: show when a command can't be carried out) */
+QLabel#CaptureStatus[tone="error"] {{ color: {t.danger}; }}
 /* end hig:assistant-capture */
 /* hig:import */
+QTableWidget#ImportTable:focus {{ border: 2px solid {t.focus_ring}; }}
+QTableWidget#ImportTable::item:selected {{ background: {t.selection}; color: {t.text}; }}
+QTableWidget#ImportTable QComboBox:focus {{ border: 2px solid {t.focus_ring}; padding: 1px 25px 1px 7px; }}
+QComboBox#ImportBulk:focus {{ border: 2px solid {t.focus_ring}; padding: 3px 25px 3px 9px; }}
+#ImportStatus {{ color: {t.text}; }}
+QProgressBar#ImportProgress {{ background: {t.field}; border: none; border-radius: 3px; }}
+QProgressBar#ImportProgress::chunk {{ background: {t.accent}; border-radius: 3px; }}
 /* end hig:import */
 """
     if chinese == "wenkai" or scale != 1.0:

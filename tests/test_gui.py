@@ -931,7 +931,8 @@ def test_reminders_is_the_home_page(win):
     # Only what is for today counts: 陈雨's 下次联系 was four days ago.
     assert win.nav_reminders.badge.text() == "1"
     assert win.reminders_page.section_titles() == [
-        "今天  1", "即将到来  2", "待办事项  5", "好久不见  0", "最近互动  0", "随手记录"]
+        "今天要联系", "即将到来", "待办事项", "好久不见", "随手记录"]
+    assert [win.reminders_page.section_count(t) for t in ("今天要联系", "即将到来", "待办事项")] == [1, 2, 5]
     first = win.reminders_page.rows[0]
     assert first.stem == "chen-yu" and first.pill.text() == "过期 4 天"
     assert first.detail.text() == "春节后问候"
@@ -967,8 +968,8 @@ def test_reminder_settings_are_saved(win, tmp_path):
     assert [c.person.stem for c in win.reminders.contacts] == ["chen-yu"]
     # Within 3 days: Lena (in 3 days), not Alex (in 5).
     assert [u.person.stem for u in win.reminders.upcoming] == ["lena-fischer"]
-    assert win.reminders_page.section_titles()[1] == "即将到来  1"
-    assert "下次联系提前 3 天列出" in win.reminders_page.subtitle.text()
+    assert win.reminders_page.section_count("即将到来") == 1
+    assert "约好的联系提前 3 天列在这里。" in [n.text() for n in win.reminders_page.findChildren(QtWidgets.QLabel, "Hint")]
     saved = json.loads((tmp_path / "cfg" / "settings.json").read_text())
     assert saved["due_days"] == 3 and "stale_days" not in saved
 
@@ -1001,8 +1002,8 @@ def test_contact_every_in_profile(win, lib):
     # Last contact 2026-11-20 + 30 days = 2026-12-20, 75 days ago.
     assert [(c.person.stem, c.kind, c.days, c.every) for c in win.reminders.quiet] == [
         ("wang-xiao", "cycle", -75, 30)]
-    assert "好久不见  1" in win.reminders_page.section_titles()
-    row = next(r for r in win.reminders_page.rows if r.stem == "wang-xiao" and r.pill.text() == "超出 75 天")
+    assert win.reminders_page.section_count("好久不见") == 1
+    row = next(r for r in win.reminders_page.rows if r.stem == "wang-xiao" and r.pill.text() == "过期 75 天")
     assert row.detail.text() == "上次联系 2026-11-20 · 每 30 天联系一次"
 
     # Emptying it turns the reminder off again.
@@ -1032,7 +1033,7 @@ def test_contact_every_written_by_hand(win, lib):
                                  "name: Lena Fischer\ncontact_every: 2 weeks  # 实习期间", 1), encoding="utf-8")
     win.rescan()
     win.refresh_reminders()
-    assert "资料写法不对  1" in win.reminders_page.section_titles()
+    assert win.reminders_page.section_count("资料写法不对") == 1
     row = next(r for r in win.reminders_page.rows
                if r.stem == "lena-fischer" and r.detail.text().startswith("联系频率"))
     assert row.detail.text() == "联系频率要写成 1 到 3650 之间的天数"
@@ -1503,7 +1504,9 @@ def test_model_page_lists_presets(win, app):
     assert len(page.rows) == 3
     assert all("未下载" in r.detail.text() for r in page.rows.values())
     assert all(r.action.text() == "下载" for r in page.rows.values())
-    page.btn_start.click()
+    # 启动 can only fail here, so it is off and says why before the click.
+    assert not page.btn_start.isEnabled() and "先下载" in page.hint.text()
+    win.models.start()
     assert win.models.status.phase == "failed" and "还没有模型文件" in page.state.text()
     assert win.show_reminders() and win.content.currentWidget() is not win.model_page
 
@@ -1518,7 +1521,7 @@ def test_model_start_in_sandbox_test_line_and_stop(win, app, model_env):
     assert ctl.settings.model == "mine.gguf"
     page.btn_start.click()
     assert wait_for(app, lambda: ctl.status.phase == "ready"), (ctl.status, ctl.server.tail())
-    assert page.pill.text() == "就绪"
+    assert page.state.text() == "就绪" and not page.pill.isVisible()
     assert "沙箱里" in page.model_label.text()
     assert not page.btn_start.isEnabled() and page.btn_stop.isEnabled()
     page.btn_test.click()
@@ -1526,7 +1529,7 @@ def test_model_start_in_sandbox_test_line_and_stop(win, app, model_env):
     assert page.test_a.text() == "这是一个测试回答。" * 3
     page.btn_stop.click()
     assert wait_for(app, lambda: ctl.status.phase == "idle")
-    assert page.pill.text() == "未启动"
+    assert page.state.text() == "未启动" and not page.test_card.isVisibleTo(page)
     saved = json.loads((win.settings_path).read_text())
     assert saved["model"] == "mine.gguf"
 
@@ -1543,7 +1546,7 @@ def test_sandbox_failure_never_starts_the_model(win, app, model_env, stand_in_bw
         page.btn_start.click()
         assert wait_for(app, lambda: ctl.status.phase == "failed")
         assert ctl.server.proc is None
-        assert page.state.text() == "沙箱建不起来，模型没有启动" and page.pill.text() == "没启动"
+        assert page.state.text() == "沙箱建不起来，模型没有启动" and page.pill.text() == "出错"
         assert "只在沙箱里运行模型" in page.hint.text() and "笔记" in page.hint.text()
         assert page.btn_start.isEnabled()
     assert "uid map" not in page.hint.text() and "bwrap" in page.hint.text()
@@ -1576,8 +1579,8 @@ def test_crash_on_load_offers_restart(win, app, model_env):
     page = win.model_page
     page.btn_start.click()
     assert wait_for(app, lambda: ctl.status.phase == "exited")
-    assert page.btn_start.text() == "重新启动" and "省显存" in page.hint.text()
-    assert page.pill.text() == "已退出"
+    assert page.btn_start.text() == "重新启动模型" and "省显存" in page.hint.text()
+    assert page.pill.text() == "出错"
 
 
 def test_gpu_crash_while_loading_falls_back_to_cpu(win, app, model_env):
@@ -1622,15 +1625,17 @@ def test_trust_custom_model(win, app, model_env):
     win.show_model()
     page = win.model_page
     row = page.rows["new.gguf"]
-    assert "还没记录哈希" in row.detail.text() and row.action.text() == "信任…"
+    assert "尚未信任" in row.detail.text() and row.action.text() == "信任…"
     win.prompter.queue("trust_model", "0" * 64)          # wrong official value
     row.action.click()
-    assert wait_for(app, lambda: ("info", "没有记录") in win.prompter.asked)
+    # what went wrong stays in the file's own row
+    assert wait_for(app, lambda: "不一致" in page.rows["new.gguf"].error.text())
     assert ctl.store.get("new.gguf").expected is None
     win.prompter.queue("trust_model", "")
     page.rows["new.gguf"].action.click()
     assert wait_for(app, lambda: ctl.store.get("new.gguf").expected is not None)
     assert wait_for(app, lambda: "已下载" in page.rows["new.gguf"].detail.text())
+    assert not page.rows["new.gguf"].error.isVisibleTo(page)
 
 
 def test_delete_model_from_its_row(win, app, model_env):
@@ -1740,37 +1745,30 @@ def test_model_options_saved(win, app):
     assert saved["backend"] == "Vulkan0" and saved["ctx"] == 4096 and saved["kv_q8"] is True
     page.server_path.setText("/tmp/not-it")
     page.server_path.editingFinished.emit()
-    assert page.server_path.text() == ""            # still the default (builtin)
+    # kept as typed, with what is wrong next to it; nothing saved
+    assert page.server_path.text() == "/tmp/not-it" and not page.path_error.isHidden()
     assert win.settings.server_path == "builtin"
 
 
-def test_context_steps_only_with_buttons(win, app):
+def test_context_is_a_popup_of_fixed_steps(win, app):
+    """上下文长度 is a pop-up button: every choice can be seen before it is
+    opened (HIG Pop-up buttons), and the arrow keys step through them."""
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from forest.gui.model_page import CTX_STEPS
     win.show_model()
     page = win.model_page
+    assert [page.ctx.itemData(i) for i in range(page.ctx.count())] == list(CTX_STEPS)
+    assert not page.ctx.isEditable()
     page.ctx.setValue(0)
-    assert page.ctx.text() == "按模型默认"
-    assert page.ctx.lineEdit().isReadOnly()
-    page.ctx.stepUp()
-    assert page.ctx.value() == 2048
-    page.ctx.stepBy(2)
-    assert page.ctx.value() == 8192
+    assert page.ctx.currentText() == "按模型默认"
     page.ctx.setFocus()
-    QTest.keyClick(page.ctx, Qt.Key.Key_Up)
-    assert page.ctx.value() == 16384
-    QTest.keyClicks(page.ctx, "5")              # typing does nothing
-    assert page.ctx.value() == 16384
-    page.ctx.stepBy(100)
-    assert page.ctx.value() == CTX_STEPS[-1]
-    page.ctx.stepDown()
-    assert page.ctx.value() == 65536
+    QTest.keyClick(page.ctx, Qt.Key.Key_Down)
+    assert page.ctx.value() == 2048
+    assert json.loads(win.settings_path.read_text())["ctx"] == 2048
     page.ctx.setValue(5000)                     # an older saved value
-    page.ctx.stepDown()
     assert page.ctx.value() == 4096
-    page.ctx.stepBy(-100)
-    assert page.ctx.value() == 0 and page.ctx.text() == "按模型默认"
+    page.ctx.setCurrentIndex(0)
     assert json.loads(win.settings_path.read_text())["ctx"] == 0
 
 
@@ -1787,7 +1785,7 @@ def test_crash_shows_reason_and_copies_log(win, app):
     srv.backend = "ROCm0"
     srv._keep(["0.00.047.326 I srv    load_model: loading model '/models/model.gguf'",
                "0.00.061.473 E llama_model_load: error loading model: boom"])
-    ctl._set(Status("exited", "推理进程已退出", hint=srv.exit_hint()))
+    ctl._set(Status("exited", "模型意外停止了", hint=srv.exit_hint()))
     assert "在加载模型时" in page.hint.text() and "error loading model: boom" in page.hint.text()
     assert page.btn_log.isVisibleTo(page)
     page.btn_log.click()
@@ -2134,8 +2132,10 @@ def test_private_gui(win, app, tmp_path, monkeypatch):
     secret = "unique test password"
     dest = tmp_path / "private"
     dest.mkdir()
-    monkeypatch.setattr(storage, "confirm", lambda *a: True)
-    monkeypatch.setattr(storage, "password", lambda *a: secret)
+    monkeypatch.setattr(storage, "confirm", lambda *a, **k: True)
+    answer = lambda fn: lambda parent, title, text, action, attempt, *a, **k: attempt(fn())  # noqa: E731
+    monkeypatch.setattr(storage, "ask_new_password", answer(lambda: secret))
+    monkeypatch.setattr(storage, "ask_password", answer(lambda: secret))
     monkeypatch.setattr(storage.pickers, "folder", lambda *a: str(dest))
     win.new_library(True, True)
     assert win.library.encrypted
@@ -2149,7 +2149,7 @@ def test_private_gui(win, app, tmp_path, monkeypatch):
         assert not win.library.is_library()
         assert not win.windowHandle().isVisible()
         return secret
-    monkeypatch.setattr(storage, "password", unlock)
+    monkeypatch.setattr(storage, "ask_password", answer(unlock))
     win.idle_lock.screen(True)
     assert win.windowHandle().isVisible()
     assert win.library.is_library()
@@ -2162,7 +2162,7 @@ def test_private_gui(win, app, tmp_path, monkeypatch):
     win.rescan()
     assert "unsaved private text" in win.people["alex-morgan"].body
     assert not (dest / "people").exists()
-    monkeypatch.setattr(storage, "password", lambda *a: secret)
+    monkeypatch.setattr(storage, "ask_password", answer(lambda: secret))
     assert win.open_library(dest)
     assert "unsaved private text" in win.people["alex-morgan"].body
 
@@ -2171,6 +2171,7 @@ def test_lock_dialog_real(win, app, tmp_path, monkeypatch):
     from PySide6.QtCore import QTimer
     from forest.vault import encrypted
     from forest import vaultcrypt as vc
+    from forest.gui.vault_dialogs import UnlockDialog
     monkeypatch.setattr(encrypted, "_derive", lambda p, s: vc._derive_key(p, s, 8192, 1, 1))
     secret = "test password 123"
     win.activate_library(encrypted.PrivateLibrary.create(tmp_path / "new", secret))
@@ -2183,10 +2184,10 @@ def test_lock_dialog_real(win, app, tmp_path, monkeypatch):
     attempts = []
     def respond():
         prompt = app.activeModalWidget()
-        if isinstance(prompt, QtWidgets.QInputDialog):
+        if isinstance(prompt, UnlockDialog):
             attempts.append(win.windowHandle().isVisible())
-            prompt.setTextValue(secret if len(attempts) > 1 else "wrong password")
-            prompt.accept()
+            prompt.password.setText(secret if len(attempts) > 1 else "wrong password")
+            prompt.ok_button.click()                     # a wrong password keeps it open
         if len(attempts) < 2:
             QTimer.singleShot(10, respond)
     QTimer.singleShot(10, respond)
@@ -2550,7 +2551,7 @@ def test_profile_dates_layout_and_live_age(win, lib):
     assert "提前 7 天提醒" in ed.birthday_status.text()
     assert win.save_current()
     assert win.show_reminders()
-    assert "即将到来  3" in win.reminders_page.section_titles()
+    assert win.reminders_page.section_count("即将到来") == 3
     row = next(r for r in win.reminders_page.rows if r.title.text() == "Lena Fischer 的生日")
     assert row.stem == "lena-fischer" and row.pill.text() == "3 天后"
     assert row.detail.text() == "3/8 · 满 20 岁"
@@ -2998,7 +2999,9 @@ def test_capture_navigation_and_review(win, monkeypatch):
         page.input.setPlainText(note)
         assert page.analyze.isEnabled() == ok
     page.input.insertPlainText("a")
-    assert page.input.toPlainText() == "😀"*2000 and "2000" in page.status.text()
+    # Over the limit the text stays, to be shortened; Analyze waits.
+    assert page.input.toPlainText().replace("a", "", 1) == "😀"*2000 and "2000" in page.status.text()
+    assert not page.analyze.isEnabled()
     page.input.setPlainText("Alex likes tea")
     assert win.show_assistant() and win.show_capture()
     assert page.input.toPlainText() == "Alex likes tea"
@@ -3188,7 +3191,8 @@ def test_capture_compact_composer_before_review(win, app, monkeypatch):
     page.finished(page.stop, None, ([Match("Alex", [], "new")], ""))
     assert not page.review.isHidden()
     page.input.insertPlainText("!")
-    assert page.review.isHidden() and not page.cards
+    # An edit keeps the review (and any edits in it) and says it is stale.
+    assert not page.review.isHidden() and page.cards and page.status.text()
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])

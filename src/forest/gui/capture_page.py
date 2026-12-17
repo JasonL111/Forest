@@ -6,13 +6,14 @@ from dataclasses import replace
 from datetime import date
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QWidget,
     QHBoxLayout,
     QVBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QComboBox,
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..capture import plain
-from ..i18n import tr
+from ..i18n import tr, tr_noop
 from ..llm.capture import Session, Capacity, InvalidResponse, identity
 from ..vault import batch
 from ..llm import client
@@ -30,6 +31,22 @@ from .labels import field_label
 from .theme import VALUE_INSET
 from .exchanges import type_label
 from .storage import confirm
+
+
+LIMIT = 2000
+# Status lines that report a failure; set_status shows them in the error
+# tone (HIG Feedback: show when a command can't be carried out).
+ERRORS = (
+    tr_noop("超过 2000 字，请缩短后再整理。"),
+    tr_noop("有资料无法读取，请检查资料库。"),
+    tr_noop("请在模型管理中检查模型。"),
+    tr_noop("模型返回的内容无法核对，请重试或简化原文。"),
+    tr_noop("模型连接异常，请检查模型状态后重试。"),
+    tr_noop("上下文不足，请缩短输入或调整模型。"),
+    tr_noop("整理失败，请重试。"),
+    tr_noop("模型已停止，整理未完成。请重新启动模型后再试。"),
+    tr_noop("归档失败，请检查资料库并重新整理。"),
+)
 
 
 def label(text):
@@ -56,6 +73,14 @@ def caption(text, style="Hint"):
     w = label(text)
     w.setObjectName(style)
     return w
+
+
+def tone(widget, error):
+    """Show a label in the error tone, or back in its own."""
+    if bool(widget.property("tone")) != error:
+        widget.setProperty("tone", "error" if error else None)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
 
 
 def link(layout, text, action):
@@ -302,6 +327,7 @@ class Card(QFrame):
 class CapturePage(QWidget):
     result = Signal(object, object, object)
     referenced = Signal(object, str)
+    step = Signal(object, int, int)
 
     def __init__(self, win):
         super().__init__()
@@ -328,39 +354,63 @@ class CapturePage(QWidget):
         self.top_space = QWidget()
         left.addWidget(self.top_space, 3)
         heading = line(left)
-        heading.addWidget(caption(tr("速记"), "CaptureHeading"))
+        # The same page-title style as the other destinations (HIG
+        # Typography: the same level looks the same everywhere).
+        heading.addWidget(caption(tr("速记"), "Display"))
         heading.addStretch()
-        link(heading, tr("清空"), self.reset)
+        self.clear_button = link(heading, tr("清空"), self.clear_text)
+        # Where the text goes, before anything is sent (HIG Privacy).
+        left.addWidget(caption(tr("由本机模型整理，原文不会保存。确认前不会修改资料。"), "Subtitle"))
         self.input = QPlainTextEdit()
         self.input.setObjectName("CaptureInput")
         self.input.setAccessibleName(tr("速记"))
+        self.input.setTabChangesFocus(True)        # Tab moves on; it never traps the keyboard
         self.input.setPlaceholderText(
             tr("今天发生了什么？记下你遇见的人、聊过的事，或者任何值得记住的细节。")
         )
         self.input.setMinimumHeight(116)
         left.addWidget(self.input, 6)
         meta = line(left)
-        self.model = caption(self.models.status.text)
+        self.model = caption(self.model_text(self.models.status))
         meta.addWidget(self.model, 1)
         self.counter = caption("")
         meta.addWidget(self.counter)
+        status_row = line(left)
+        status_row.setSpacing(8)
+        # A moving indicator while the model works (HIG Progress indicators).
+        self.busy_bar = QProgressBar()
+        self.busy_bar.setObjectName("ThinProgress")
+        self.busy_bar.setRange(0, 0)
+        self.busy_bar.setTextVisible(False)
+        self.busy_bar.setFixedWidth(64)
+        self.busy_bar.setAccessibleName(tr("正在整理…"))
+        self.busy_bar.hide()
+        status_row.addWidget(self.busy_bar, 0, Qt.AlignmentFlag.AlignVCenter)
         self.status = caption("", "CaptureStatus")
-        left.addWidget(self.status)
+        status_row.addWidget(self.status, 1)
+        # A disclosure above the list it opens (HIG Disclosure controls).
+        row = line(left)
+        self.ref_button = link(row, "", self.refs_toggle)
+        self.ref_button.setCheckable(True)
+        row.addStretch()
         self.refs = QPlainTextEdit()
         self.refs.setObjectName("CaptureRefs")
         self.refs.setReadOnly(True)
         self.refs.setMaximumHeight(100)
+        self.refs.setAccessibleName(tr("用于匹配的资料"))
         self.refs.hide()
         left.addWidget(self.refs)
         row = line(left)
         row.setSpacing(4)
         link(row, tr("模型管理"), win.show_model)
-        self.ref_button = link(row, tr("引用资料"), self.refs_toggle)
-        self.ref_button.setCheckable(True)
         row.addStretch()
         self.analyze = button(row, tr("智能整理"), self.start)
         self.analyze.setProperty("primary", True)
         self.cancel = button(row, tr("取消"), self.invalidate)
+        # Esc stops a run, like Cancel (HIG Keyboards); only while one runs.
+        self.esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.cancel.click,
+                             context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.esc.setEnabled(False)
         left.addStretch(4)
         row = line(right)
         row.addWidget(caption(tr("归档建议"), "CaptureHeading"))
@@ -382,34 +432,80 @@ class CapturePage(QWidget):
         self.models.status_changed.connect(self.model_changed)
         self.result.connect(self.finished)
         self.referenced.connect(self.reference)
+        self.step.connect(self.show_step)
         self.invalidate()
 
-    def set_status(self, text):
+    def set_status(self, text, error=None):
+        if error is None:
+            error = text in {tr(e) for e in ERRORS}
         self.status.setText(text)
         self.status.setVisible(bool(text))
+        tone(self.status, error)
+
+    def model_text(self, status):
+        return tr("模型：{status}", status=status.text)
 
     def refs_toggle(self):
         self.refs.setVisible(self.ref_button.isChecked())
+        self.ref_label()
+
+    def ref_label(self):
+        arrow = "▾" if self.ref_button.isChecked() else "▸"
+        self.ref_button.setText(arrow + " " + tr("用于匹配的资料"))
+
+    def count_text(self):
+        n = len(self.input.toPlainText())
+        self.counter.setText(f"{n} / {LIMIT}")
+        tone(self.counter, n > LIMIT)
+        return n
 
     def input_changed(self):
         text = self.input.toPlainText()
-        if len(text) > 2000:
-            self.input.blockSignals(True)
-            try:
-                self.input.setPlainText(self.accepted_text)
-                self.input.moveCursor(self.input.textCursor().MoveOperation.End)
-            finally:
-                self.input.blockSignals(False)
-            self.invalidate()
-            self.set_status(tr("超过 2000 字，请缩短后再整理。"))
-            return
         self.accepted_text = text
-        self.invalidate()
+        if self.stop or self.waiting:
+            # Not typed (the box is read-only while busy): a reset or a
+            # programmatic change cancels the run.
+            self.invalidate()
+        elif self.cards:
+            # Keep the review and its edits; say it no longer matches.
+            self.count_text()
+            self.busy(False)
+            self.set_status(tr("原文已修改。重新整理后建议才会更新。"))
+        else:
+            self.invalidate()
+        if len(text) > LIMIT:
+            # Keep the text so it can be shortened (HIG Entering data).
+            self.set_status(tr("超过 2000 字，请缩短后再整理。"))
 
     def reset(self):
+        """Privacy wipe (lock, another library, after saving): no undo."""
         self.input.clear()
         self.input.document().clearUndoRedoStacks()
         self.invalidate()
+
+    def clear_text(self):
+        """The Clear button: one undo step brings the text back (HIG Undo
+        and redo).  Review edits can't come back, so ask first then."""
+        if self.cards and not confirm(
+            self,
+            tr("清空速记？"),
+            tr("原文和归档建议都会清掉，建议里的修改无法恢复。"),
+            tr("清空"),
+            destructive=True,
+        ):
+            return
+        had = bool(self.input.toPlainText())
+        cursor = QTextCursor(self.input.document())
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.removeSelectedText()
+        self.invalidate()
+        self.input.setFocus()
+        if had:
+            self.set_status(tr("已清空。按 Ctrl+Z 可恢复原文。"))
+
+    def show_step(self, stop, done, total):
+        if stop is self.stop and total > 1:
+            self.set_status(tr("正在核对 {done} / {total} 人", done=done, total=total))
 
     def invalidate(self):
         if self.stop:
@@ -431,17 +527,22 @@ class CapturePage(QWidget):
         self.top_space.show()
         self.composer.setMaximumWidth(610)
         self.input.setMaximumHeight(268)
-        n = len(self.input.toPlainText())
-        self.counter.setText(f"{n} / 2000")
+        self.count_text()
         self.set_status("")
+        self.ref_label()
         self.busy(False)
 
     def busy(self, value):
         self.cancel.setVisible(value)
         self.analyze.setVisible(not value)
         self.scroll.setEnabled(not value)
+        # Typing can't cancel a run by accident; Cancel and Esc stop it.
+        self.input.setReadOnly(value)
+        self.busy_bar.setVisible(value)
+        self.esc.setEnabled(value)
         text = self.input.toPlainText()
-        self.analyze.setEnabled(not value and bool(text.strip()) and len(text) <= 2000)
+        self.analyze.setEnabled(not value and bool(text.strip()) and len(text) <= LIMIT)
+        self.clear_button.setEnabled(not value and (bool(text) or bool(self.cards)))
         if value:
             self.set_status(tr("正在整理…"))
         self.summary()
@@ -499,8 +600,12 @@ class CapturePage(QWidget):
                     data = session.detail(match)
                 else:
                     data = session.discover()
+                    total = sum(1 for m in data if m.target)
+                    done = 0
                     for m in data:
                         if m.target:
+                            done += 1
+                            self.step.emit(stop, done, total)
                             try:
                                 m.changes = session.detail(m)
                             except InvalidResponse:
@@ -515,23 +620,23 @@ class CapturePage(QWidget):
             except Capacity:
                 data, error = None, tr("上下文不足，请缩短输入或调整模型。")
             except Exception:
-                data, error = None, tr("整理失败")
+                data, error = None, tr("整理失败，请重试。")
             if not stop.is_set():
                 self.result.emit(stop, card, (data, error))
 
         threading.Thread(target=work, daemon=True).start()
 
     def model_changed(self, status):
-        self.model.setText(status.text)
+        self.model.setText(self.model_text(status))
         if self.stop and status.phase != "ready":
             self.invalidate()
-            self.set_status(tr("整理失败"))
+            self.set_status(tr("模型已停止，整理未完成。请重新启动模型后再试。"))
         if self.waiting and status.phase in ("ready", "failed", "idle", "exited"):
             self.waiting = False
             if status.phase == "ready":
                 self.run(self.pending)
             else:
-                self.set_status(tr("整理失败"))
+                self.set_status(tr("模型已停止，整理未完成。请重新启动模型后再试。"))
                 self.busy(False)
 
     def reference(self, stop, key):

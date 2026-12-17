@@ -30,6 +30,9 @@ class SafeBrowser(QTextBrowser):
         self._root = root or base_dir
         # Documents cache resources. Never carry them across libraries.
         doc = QTextDocument(self)
+        # Keep the margin the page set, so the text doesn't touch the card's
+        # edge (HIG Layout: content keeps its margins).
+        doc.setDocumentMargin(self.document().documentMargin())
         self.setDocument(doc)
         if base_dir is not None:
             doc.setBaseUrl(QUrl.fromLocalFile(str(base_dir) + "/"))

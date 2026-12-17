@@ -51,14 +51,14 @@ def main(argv: list[str] | None = None) -> int:
     pinned = fixed_today()
     win = MainWindow(s, today=(lambda: pinned) if pinned else dt.date.today)
     if not all(hardening.values()):
-        win.notify(tr("没能完全关闭核心转储"), 15000)
+        win.notify(tr("没能完全关闭核心转储"), 15000, warning=True)
     elif not ptrace_restricted():
-        win.notify(tr("无法确认系统限制了进程调试，同一账号下的程序可能读取模型内存。"), 15000)
+        win.notify(tr("无法确认系统限制了进程调试，同一账号下的程序可能读取模型内存。"), 15000, warning=True)
     elif pinned:
         win.notify(tr("「今天」固定为 {date}", date=pinned.isoformat()), 15000)
     target = argv[1] if len(argv) > 1 else s.library
     if target:
-        win.open_library(target)
+        win.open_library(target, at_launch=len(argv) <= 1)
     win.show()
     code = app.exec()
     if win.restart_command:
