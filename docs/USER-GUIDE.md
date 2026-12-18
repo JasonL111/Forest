@@ -247,12 +247,11 @@ PYTHONPATH=src python3 -B -m forest.vault.check ~/你的库目录
 
 ## 字体
 
-界面的字母和数字使用 JetBrains Mono，中文默认使用思源黑体，缺字时回退到系统字体。「设置 › 中文字体」可以在思源黑体和大一号的霞鹜文楷之间切换，立即生效，下次打开时沿用。已保存的字体选择不变。AppImage 和 Flatpak 自带这三款字体（都是 SIL OFL 授权），不需要另外安装。
+界面的字母和数字使用 JetBrains Mono，中文使用思源黑体，缺字时回退到系统字体。AppImage 和 Flatpak 自带这两款字体（都是 SIL OFL 授权），不需要另外安装。
 
 从源码运行时用系统里装的字体，哪个没装就跳过哪个：
 
 - JetBrains Mono：`sudo zypper install jetbrains-mono-fonts`
-- 霞鹜文楷：从 [LxgwWenKai 的发布页](https://github.com/lxgw/LxgwWenKai/releases) 下载 `.ttf`，复制到 `~/.local/share/fonts/`，然后运行 `fc-cache -f ~/.local/share/fonts`
 - 思源黑体：从 [source-han-sans 的发布页](https://github.com/adobe-fonts/source-han-sans/releases) 下载，或者装发行版里的 Noto Sans CJK SC（同一套字形）
 
 ## 添加到应用菜单

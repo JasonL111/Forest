@@ -522,7 +522,7 @@ def import_library(src: str | os.PathLike, dest: str | os.PathLike, passphrase: 
 def main(argv: list[str] | None = None) -> int:
     """python3 -m forest.vaultcrypt export LIB OUT | import FILE DEST | check FILE
 
-    The passphrase is always read from the terminal without echo, never
+    The password is always read from the terminal without echo, never
     from the command line or the environment.
     """
     import argparse
@@ -531,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
 
     use_saved_setting()
     ap = argparse.ArgumentParser(prog="python3 -m forest.vaultcrypt",
-                                 description=tr("forest 加密导出和导入"))
+                                 description=tr("Forest 加密导出和导入"))
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("export", help=tr("把库加密导出成一个文件"))
     e.add_argument("library")
@@ -545,36 +545,36 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.cmd == "export":
-            p1 = getpass.getpass(tr("口令（至少 12 个字符）："))
+            p1 = getpass.getpass(tr("密码（至少 12 个字符）："))
             if len(p1) < MIN_PASSPHRASE:
-                print(tr("口令太短，至少 12 个字符。"), file=sys.stderr)
+                print(tr("密码太短，至少 12 个字符。"), file=sys.stderr)
                 return 2
             if len(set(p1)) == 1:
-                print(tr("口令只有一种字符，容易被猜到。建议使用多个无关的词。"), file=sys.stderr)
+                print(tr("密码只有一种字符，容易被猜到。建议使用多个无关的词。"), file=sys.stderr)
             if getpass.getpass(tr("再输一次：")) != p1:
-                print(tr("两次输入的口令不一样。"), file=sys.stderr)
+                print(tr("两次输入的密码不一样。"), file=sys.stderr)
                 return 2
             r = export_library(args.library, args.out, p1)
             print(tr("已导出：{people} 人，共 {files} 个文件，{size} 字节 → {path}", people=r.people, files=r.files, size=r.size, path=r.path))
             if r.skipped:
                 print(tr("没有导出的隐藏文件或链接：{n} 个", n=len(r.skipped)))
-            print(tr("已读回核对：能用这个口令解开。"))
+            print(tr("已读回核对：能用这个密码解开。"))
         elif args.cmd == "import":
             dest = check_destination(args.dest)
-            r = import_library(args.file, dest, getpass.getpass(tr("口令：")))
+            r = import_library(args.file, dest, getpass.getpass(tr("密码：")))
             print(tr("已导入：{people} 人，共 {files} 个文件 → {root}", people=r.people, files=r.files, root=r.root))
         else:
-            names = inspect(args.file, getpass.getpass(tr("口令：")))
+            names = inspect(args.file, getpass.getpass(tr("密码：")))
             people = sum(1 for n in names if n.startswith(PEOPLE + "/") and n.endswith(".md"))
-            print(tr("口令正确，文件完好：{people} 人，共 {files} 个文件。", people=people, files=len(names)))
+            print(tr("密码正确，文件完好：{people} 人，共 {files} 个文件。", people=people, files=len(names)))
     except PassphraseTooShort:
-        print(tr("口令太短，至少 12 个字符。"), file=sys.stderr)
+        print(tr("密码太短，至少 12 个字符。"), file=sys.stderr)
         return 2
     except WrongPassphraseOrDamaged:
-        print(tr("解不开：口令不对，或者文件被改动过、损坏了。"), file=sys.stderr)
+        print(tr("解不开：密码不对，或者文件被改动过、损坏了。"), file=sys.stderr)
         return 1
     except NotAnExport:
-        print(tr("这不是 forest 的加密导出文件。"), file=sys.stderr)
+        print(tr("这不是 Forest 的加密导出文件。"), file=sys.stderr)
         return 1
     except DestinationNotEmpty:
         print(tr("目标目录已存在且不是空的。导入只会解到一个新的空目录，不会覆盖已有的库。"),

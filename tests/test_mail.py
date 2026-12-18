@@ -95,7 +95,7 @@ def test_fits_measures_the_encoded_link():
 
 # ------------------------------------------------------------------ portal
 QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
-from PySide6.QtCore import ClassInfo, QObject, QTimer, Slot  # noqa: E402
+from PySide6.QtCore import ClassInfo, QCoreApplication, QEvent, QObject, QTimer, Slot  # noqa: E402
 from PySide6.QtDBus import (QDBusAbstractAdaptor, QDBusConnection, QDBusMessage,  # noqa: E402
                             QDBusObjectPath)
 
@@ -148,6 +148,11 @@ def portal_bus():
 
 
 def _run(app, m, *args):
+    # Windows that earlier tests left to deleteLater() would otherwise be
+    # destroyed inside app.exec() below; closing the last one quits the loop
+    # at once, before the portal answers.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
     res = []
     m.finished.connect(lambda ok, how: (res.append((ok, how)), app.quit()))
     m.compose(*args)

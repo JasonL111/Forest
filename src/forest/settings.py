@@ -17,7 +17,7 @@ from .vault.library import atomic_replace
 
 MAX_RECENT = 8
 DEFAULT_CHINESE_FONT = "sourcehan"
-CHINESE_FONTS = ("sourcehan", "wenkai")      # the keys of gui.theme.CHINESE_FONTS
+CHINESE_FONTS = ("sourcehan",)             # the keys of gui.theme.CHINESE_FONTS
 FILE_NAME = "settings.json"
 UI_LANGUAGES = ("", "zh", "en")             # "" = follow the system (forest.i18n)
 
@@ -35,7 +35,7 @@ class Settings:
     server_path: str = "builtin"     # the bundle's own llama-server (outside a bundle: /usr/bin/llama-server), or a path
     # assistant (stage 5): the language drafts are written in
     draft_language: str = "English"
-    # 设置 › 中文字体: "wenkai" (霞鹜文楷) or "sourcehan" (思源黑体)
+    # Chinese font: "sourcehan" (思源黑体); an older "wenkai" falls back to it
     chinese_font: str = DEFAULT_CHINESE_FONT
     # 设置 › 界面语言: "" follows the system, or "zh" / "en" (applies on restart)
     ui_language: str = ""

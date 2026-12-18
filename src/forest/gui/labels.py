@@ -74,7 +74,7 @@ PLACEHOLDERS = {"email": tr_noop("添加邮箱…"), "phone": tr_noop("添加号
 BAD_HINTS = {"email": tr_noop("要像 name@example.com"), "phone": tr_noop("至少要有 3 位数字")}
 
 # 「添加资料」
-ADD_FIELD = tr_noop("＋ 添加资料")
+ADD_FIELD = tr_noop("＋ 添加资料…")
 ADD_FIELD_TITLE = tr_noop("添加资料")
 ADD_FIELD_TEXT = tr_noop("新的一项会加在「其他」最下面。名称可以写中文，比如「微信」或「爱吃的菜」。")
 ADD_FIELD_NAME, ADD_FIELD_VALUE = tr_noop("名称"), tr_noop("内容")

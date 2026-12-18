@@ -22,7 +22,7 @@ Layout inside the image (the AppDir; mounted read-only while forest runs):
     python/               CPython 3.13 with PySide6, PyYAML, cryptography
     llama/                llama-server (Vulkan) and its ggml libraries
     libexec/bwrap         bubblewrap, used only when the system has none
-    fonts/                JetBrains Mono, LXGW WenKai, Source Han Sans CN (SIL OFL)
+    fonts/                JetBrains Mono, Source Han Sans CN (SIL OFL)
     licenses/             licences of everything above
     BUNDLE.json           what went in
     MANIFEST.sha256       SHA-256 of every file, for `sha256sum -c`
@@ -190,18 +190,14 @@ def copy_app(stage: Path, work: Path, site: Path) -> None:
     (site / "forest.pth").write_text("../../../../src\n")
 
 
-# Chinese fonts: the files build.sh checked (packaging/sources.txt), and the
-# weights forest uses from Source Han Sans' archive.
-WENKAI = ("LXGWWenKai-Regular.ttf", "LXGWWenKai-Medium.ttf")
+# Chinese font: the archive build.sh checked (packaging/sources.txt), and the
+# weights forest uses from it.
 SOURCE_HAN = ("SourceHanSansCN-Regular.otf", "SourceHanSansCN-Medium.otf", "SourceHanSansCN-Bold.otf")
 
 
 def copy_chinese_fonts(stage: Path, fonts: Path) -> None:
     import zipfile
     out, lic = stage / "fonts", stage / "licenses"
-    for name in WENKAI:
-        shutil.copy2(fonts / name, out / name)
-    shutil.copy2(fonts / "LXGWWenKai-OFL.txt", lic / "LXGWWenKai.txt")
     with zipfile.ZipFile(fonts / "19_SourceHanSansCN.zip") as z:
         for name in SOURCE_HAN:
             (out / name).write_bytes(z.read(f"SubsetOTF/CN/{name}"))

@@ -34,14 +34,14 @@ def add_front(path, line):
 
 
 def test_rows_offer_their_actions(win):
-    r = row(win, "今天", "chen-yu")
-    assert r.button.text() == "记录联系"
+    r = row(win, "今天要联系", "chen-yu")
+    assert r.button.text() == "记一次联系…"
     assert menu_texts(r) == ["推迟提醒", "忽略本次", "查看资料"]
     snooze = r.menu.actions()[0].menu()
     assert [a.text() for a in snooze.actions() if not a.isSeparator()] == [
-        "明天（3/6）", "3 天后（3/8）", "一周后（3/12）", "一个月后（4/4）", "选日期…"]
+        "明天（3/6）", "3 天以后（3/8）", "一周后（3/12）", "一个月后（4/4）", "选日期…"]
     task = row(win, "待办事项", "chen-yu", "寄一份病虫害识别的论文清单")
-    assert task.button.text() == "标记完成" and menu_texts(task) == ["推迟提醒", "标为已取消", "查看资料"]
+    assert task.button.text() == "标记完成" and menu_texts(task) == ["设截止日期", "标为已取消", "查看资料"]
     assert task.detail.text() == "我答应 陈雨"
     plan = row(win, "即将到来", "alex-morgan")
     later = [a.text() for a in plan.menu.actions()[0].menu().actions() if not a.isSeparator()]
@@ -52,7 +52,7 @@ def test_rows_offer_their_actions(win):
 def test_snooze_writes_next_contact_and_can_be_undone(win, lib):
     path = lib / "people" / "chen-yu.md"
     before = path.read_bytes()
-    row(win, "今天", "chen-yu").trigger(tv.SNOOZE, dt.date(2027, 3, 8))
+    row(win, "今天要联系", "chen-yu").trigger(tv.SNOOZE, dt.date(2027, 3, 8))
     assert diff_lines(before, path.read_bytes()) == ["-next_contact: 2027-03-01", "+next_contact: 2027-03-08"]
     assert win.current is None and win.content.currentWidget() is win.reminders_page
     assert [c.person.stem for c in win.reminders.contacts] == []
@@ -68,7 +68,7 @@ def test_snooze_writes_next_contact_and_can_be_undone(win, lib):
 def test_snooze_to_a_chosen_day(win, lib):
     path = lib / "people" / "chen-yu.md"
     win.prompter.queue("postpone", dt.date(2027, 4, 1))
-    row(win, "今天", "chen-yu").trigger(tv.SNOOZE, None)
+    row(win, "今天要联系", "chen-yu").trigger(tv.SNOOZE, None)
     assert win.prompter.asked[-1] == ("postpone", dt.date(2027, 3, 6), dt.date(2027, 3, 6))
     assert "next_contact: 2027-04-01" in path.read_text(encoding="utf-8")
     # Cancelling the dialog writes nothing.
@@ -81,17 +81,17 @@ def test_log_contact_in_place(win, lib):
     path = lib / "people" / "chen-yu.md"
     before = path.read_bytes()
     win.prompter.queue("contact", (TODAY, "微信", "拜了晚年"))
-    row(win, "今天", "chen-yu").button.click()
+    row(win, "今天要联系", "chen-yu").button.click()
     assert win.prompter.contact_name == "陈雨"
     assert diff_lines(before, path.read_bytes()) == [
         "-last_contact: 2026-12-28", "-next_contact: 2027-03-01", "-next_reason: 春节后问候",
         "+last_contact: 2027-03-05", "+next_contact:", "+next_reason:",
         "+- 2027-03-05 微信 拜了晚年"]
     assert win.current is None
-    assert win.reminders_page.section_titles()[0] == "今天  0"
+    assert "今天要联系" not in win.reminders_page.section_titles()     # nothing left in it
     recent = row(win, "最近互动", "chen-yu")
     assert recent.detail.text() == "微信 拜了晚年" and recent.pill.text() == "今天"
-    assert recent.button is None and menu_texts(recent) == ["记录联系", "记一次往来", "查看资料"]
+    assert recent.button is None and menu_texts(recent) == ["记一次联系…", "记一次往来…", "查看资料"]
 
 
 def test_skip_plans_the_next_round(win, lib):
@@ -99,7 +99,7 @@ def test_skip_plans_the_next_round(win, lib):
     add_front(path, "contact_every: 30")
     win.rescan()
     r = row(win, "好久不见", "wang-xiao")
-    assert r.pill.text() == "超出 75 天"
+    assert r.pill.text() == "过期 75 天"
     before = path.read_bytes()
     r.trigger(tv.SKIP)
     assert diff_lines(before, path.read_bytes()) == ["-next_contact:", "+next_contact: 2027-04-04"]
@@ -121,7 +121,7 @@ def test_tasks_done_and_postponed(win, lib):
     row(win, "待办事项", "chen-yu", "寄一份病虫害识别的论文清单").button.click()
     assert diff_lines(before, path.read_bytes()) == ["-- [ ] 寄一份病虫害识别的论文清单",
                                                      "+- [x] 寄一份病虫害识别的论文清单"]
-    assert win.reminders_page.section_titles()[2] == "待办事项  4"
+    assert win.reminders_page.section_count("待办事项") == 4
     before = path.read_bytes()
     row(win, "待办事项", "chen-yu", "春节后发问候").trigger(tv.SNOOZE, dt.date(2027, 3, 6))
     assert diff_lines(before, path.read_bytes()) == ["-- [ ] 春节后发问候", "+- [ ] 春节后发问候（截止 2027-03-06）"]
@@ -137,7 +137,7 @@ def test_tasks_done_and_postponed(win, lib):
         "-- [ ] 春节后发问候（截止 2027-03-12，原定 2027-03-06）",
         "+- [-] 春节后发问候（截止 2027-03-12，原定 2027-03-06）"]
     assert win.reminders_page.undo_label.text() == "「春节后发问候」已取消"
-    assert win.reminders_page.section_titles()[2] == "待办事项  3"
+    assert win.reminders_page.section_count("待办事项") == 3
 
 
 def test_their_promises_are_listed_too(win, lib):
@@ -158,7 +158,7 @@ def test_birthday_done_and_contact(win, lib):
     add_front(path2, "birthday: 1988-03-07")
     win.rescan()
     r = row(win, "即将到来", "lena-fischer", "Lena Fischer 的生日")
-    assert r.button.text() == "标记完成" and menu_texts(r) == ["记录联系", "记一次往来", "忽略本次", "查看资料"]
+    assert r.button.text() == "标记完成" and menu_texts(r) == ["记一次联系…", "记一次往来…", "忽略本次", "查看资料"]
     before = path.read_bytes()
     r.button.click()
     assert diff_lines(before, path.read_bytes()) == ["+dates_done: [2027-03-08 生日]"]
@@ -236,7 +236,7 @@ def test_quick_note(win, lib):
 
 def test_undo_is_refused_after_another_change(win, lib):
     path = lib / "people" / "chen-yu.md"
-    row(win, "今天", "chen-yu").trigger(tv.SNOOZE, dt.date(2027, 3, 8))
+    row(win, "今天要联系", "chen-yu").trigger(tv.SNOOZE, dt.date(2027, 3, 8))
     path.write_text(path.read_text(encoding="utf-8") + "\n手改了一行\n", encoding="utf-8")
     after = path.read_bytes()
     assert not win.undo_today()
@@ -259,8 +259,9 @@ def test_stale_task_is_not_changed(win, lib):
 def test_read_only_people_can_only_be_opened(win):
     win.people["chen-yu"].read_only_reason = "test"
     win.refresh_reminders()
-    r = row(win, "今天", "chen-yu")
-    assert r.button is None and menu_texts(r) == ["查看资料"]
+    r = row(win, "今天要联系", "chen-yu")
+    # Nothing to do but open it: a 查看资料 button, no one-item ⋯ menu.
+    assert r.main_action == tv.OPEN and r.menu_button.isHidden() and menu_texts(r) == ["查看资料"]
     assert not win.today_action(tv.SKIP, win.reminders.contacts[0])
 
 
@@ -278,10 +279,11 @@ def test_today_in_english(app, lib, tmp_path, monkeypatch):
         assert w.open_library(lib)
         assert w.nav_reminders.text_label.text() == "Today"
         assert w.reminders_page.section_titles() == [
-            "Today  1", "Coming up  2", "To do  5", "Long time no see  0", "Recently in touch  0", "Quick note"]
+            "Get in Touch Today", "Coming Up", "To-Do", "Long Time No See", "Quick Note"]
+        assert [w.reminders_page.section_count(t) for t in ("Get in Touch Today", "Coming Up", "To-Do")] == [1, 2, 5]
         r = w.reminders_page.rows[0]
-        assert r.button.text() == "Log contact"
-        assert menu_texts(r) == ["Remind me later", "Skip this time", "View profile"]
+        assert r.button.text() == "Log Contact…"
+        assert menu_texts(r) == ["Remind Me Later", "Skip This Time", "View Profile"]
     finally:
         w.close()
         w.deleteLater()

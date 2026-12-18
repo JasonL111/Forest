@@ -1,15 +1,15 @@
-"""Small input widgets: tag chips, a date field that may be empty, a switch
-and a combo box with its own chevron."""
+"""Small input widgets: tag chips, a date field that may be empty, a switch,
+a combo box with its own chevron and a number field with a stepper."""
 
 from __future__ import annotations
 
 import datetime as dt
 import re
 
-from PySide6.QtCore import QDate, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QDate, QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox,
+    QCheckBox, QComboBox, QSpinBox, QStyle, QStyleOptionSpinBox,
     QCalendarWidget, QDialog, QHBoxLayout, QLabel, QLineEdit, QToolButton, QVBoxLayout,
     QWidget, QDialogButtonBox, QSizePolicy, QLayout,
 )
@@ -73,10 +73,22 @@ class ChipLayout(QHBoxLayout):
         return y + height
 
 
+class _Chip(QToolButton):
+    """A tag chip.  Only its × takes a mouse click, so a click on the text
+    can't remove the tag by accident; from the keyboard, Space removes the
+    focused chip, which announces itself as 「移除…」."""
+
+    def hitButton(self, pos) -> bool:
+        cross = self.fontMetrics().horizontalAdvance("×") + 16
+        return self.rect().contains(pos) and pos.x() >= self.width() - cross
+
+
 class TagEdit(QWidget):
-    """Removable chips plus an input box.  Enter or a comma adds a tag."""
+    """Removable chips plus an input box.  Enter or a comma adds a tag;
+    Backspace in the empty box removes the last one."""
 
     changed = Signal()
+    removed = Signal(str, int)        # the tag, where it stood (for an undo)
 
     def __init__(self, parent=None, placeholder: str = tr("输入后回车添加"), chip_inset: int = 0):
         super().__init__(parent)
@@ -94,6 +106,7 @@ class TagEdit(QWidget):
         self.input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.input.returnPressed.connect(self._commit_input)
         self.input.textEdited.connect(self._on_edited)
+        self.input.installEventFilter(self)
         self._layout.addWidget(self.input)
 
     def values(self) -> list[str]:
@@ -114,9 +127,26 @@ class TagEdit(QWidget):
 
     def remove(self, text: str) -> None:
         if text in self._values:
+            index = self._values.index(text)
             self._values.remove(text)
             self._rebuild()
             self.changed.emit()
+            self.removed.emit(text, index)
+
+    def insert(self, index: int, text: str) -> None:
+        """Put a tag back where it was (an undo)."""
+        if text and text not in self._values:
+            self._values.insert(max(0, min(index, len(self._values))), text)
+            self._rebuild()
+            self.changed.emit()
+
+    def eventFilter(self, obj, event) -> bool:
+        if (obj is self.input and event.type() == QEvent.Type.KeyPress
+                and event.key() == Qt.Key.Key_Backspace and not self.input.text()
+                and not self.input.isReadOnly() and self._values):
+            self.remove(self._values[-1])
+            return True
+        return super().eventFilter(obj, event)
 
     def chips(self) -> list[QToolButton]:
         return [w for w in self.findChildren(QToolButton) if w.property("chip") is not None]
@@ -148,15 +178,51 @@ class TagEdit(QWidget):
             self._layout.removeWidget(c)
             c.deleteLater()
         for i, v in enumerate(self._values):
-            b = QToolButton(self)
+            b = _Chip(self)
             b.setText(f"{v}  ×")
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setProperty("chip", v)
-            b.setToolTip(tr("点击删除"))
+            b.setToolTip(tr("移除「{tag}」", tag=v))
+            b.setAccessibleName(tr("移除「{tag}」", tag=v))
             b.setAutoRaise(False)
             b.clicked.connect(lambda _=False, v=v: self.remove(v))
             self._layout.insertWidget(i, b)
         self._layout.setContentsMargins(self._chip_inset if self._values else 0, 0, 0, 0)
+
+
+class _CalendarButton(QToolButton):
+    """The date field's calendar button: a small drawn calendar, named
+    「选择日期…」 for screen readers and in its tooltip (HIG Buttons: an icon
+    button needs a label people can find)."""
+
+    def sizeHint(self):
+        h = max(26, self.fontMetrics().height() + 10)
+        return QSize(h + 4, h)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        from . import theme
+        t = theme.current()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor(t.text if self.isEnabled() else t.tertiary)
+        pen = QPen(color, 1.4)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        c = QRectF(self.rect()).center()
+        box = QRectF(c.x() - 7, c.y() - 6, 14, 13)
+        p.drawRoundedRect(box, 2.5, 2.5)
+        p.drawLine(QPointF(box.left(), box.top() + 4), QPointF(box.right(), box.top() + 4))
+        for x in (box.left() + 4, box.right() - 4):
+            p.drawLine(QPointF(x, box.top() - 2), QPointF(x, box.top() + 1.5))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        for row in (0, 1):
+            for col in range(3):
+                p.drawEllipse(QPointF(box.left() + 3.5 + col * 3.5, box.top() + 7 + row * 3.2), 0.9, 0.9)
+        p.end()
 
 
 class DateEdit(QWidget):
@@ -171,9 +237,10 @@ class DateEdit(QWidget):
         self.line = QLineEdit(self)
         self.line.setPlaceholderText("YYYY-MM-DD")
         self.line.textEdited.connect(self._on_edited)
-        self.button = QToolButton(self)
+        self.button = _CalendarButton(self)
         self.button.setObjectName("CalendarButton")
-        self.button.setText(tr("日历"))
+        self.button.setToolTip(tr("选择日期…"))
+        self.button.setAccessibleName(tr("选择日期…"))
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.button.clicked.connect(self.pick)
         lay.addWidget(self.line)
@@ -352,4 +419,34 @@ class ChevronCombo(QComboBox):
         p.setPen(pen)
         x, y = self.width() - 15.0, self.height() / 2.0
         p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
+        p.end()
+
+
+class Stepper(QSpinBox):
+    """A number field with a small up/down stepper (HIG Steppers: a stepper
+    sits beside a field that shows its value).  The theme hides Qt's own
+    arrows, which the styled field would draw broken, so the chevrons are
+    drawn here, dimmed at either end of the range."""
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        from . import theme
+        t = theme.current()
+        opt = QStyleOptionSpinBox()
+        self.initStyleOption(opt)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        enabled = self.stepEnabled()
+        for sub, up, flag in ((QStyle.SubControl.SC_SpinBoxUp, True, QSpinBox.StepEnabledFlag.StepUpEnabled),
+                              (QStyle.SubControl.SC_SpinBoxDown, False, QSpinBox.StepEnabledFlag.StepDownEnabled)):
+            r = self.style().subControlRect(QStyle.ComplexControl.CC_SpinBox, opt, sub, self)
+            on = self.isEnabled() and bool(enabled & flag)
+            pen = QPen(QColor(t.secondary if on else t.border), 1.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            x = r.center().x() - 2.0
+            y = r.bottom() - 2.0 if up else r.top() + 2.0
+            d = -1 if up else 1
+            p.drawPolyline([QPointF(x - 3.5, y), QPointF(x, y + 3 * d), QPointF(x + 3.5, y)])
         p.end()

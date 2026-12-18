@@ -24,9 +24,18 @@ def test_narrow_task_picker_preserves_question(win, app):
     win.show_assistant()
     win.show()
     page = win.assistant_page
+    # Below 860 px the sidebar hides by itself, so a 640 px window gives the
+    # page its full width and the segmented picker still fits.
     win.resize(640, 640)
     app.processEvents()
-    assert page.compact_task.isVisible()
+    assert win.sidebar.isHidden() and page.task_row.isVisible()
+    assert page.task.width() >= page.task.sizeHint().width()          # not squeezed
+    # With the sidebar shown again (显示 › 显示边栏) the page is narrow and
+    # the picker switches to the pop-up.
+    win.act_sidebar.trigger()
+    app.processEvents()
+    assert not win.sidebar.isHidden()
+    assert page.compact_task.isVisible() and not page.task_row.isVisible()
     page.compact_task.activated.emit(1)
     page.question.setPlainText("Keep this text")
     win.resize(1400, 800)
@@ -49,8 +58,8 @@ def test_chips_wrap_without_hiding_input(app):
 
 
 def test_model_switch_keyboard_focus_and_state(win, app):
-    win.show_model()
-    win.show()
+    win.show_model()                             # the Settings window, in front
+    win.model_page.advanced.setChecked(True)     # 省显存 is under 高级选项
     toggle = win.model_page.kv
     toggle.setFocus()
     app.processEvents()
@@ -62,4 +71,4 @@ def test_model_switch_keyboard_focus_and_state(win, app):
     toggle.setFocus()
     QTest.keyClick(toggle, Qt.Key.Key_Space)
     assert toggle.isChecked() != before
-    win.hide()
+    win.settings_window().close()

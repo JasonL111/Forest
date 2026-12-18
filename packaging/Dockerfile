@@ -99,8 +99,7 @@ COPY --from=runtime /out/licenses /parts/runtime-licenses
 COPY packaging/assemble.py packaging/launcher.sh packaging/sources.txt /work/packaging/
 # the wheels and fonts build.sh downloaded and checked against packaging/sources.txt
 COPY packaging/cache/*.whl /wheels/
-COPY packaging/cache/LXGWWenKai-Regular.ttf packaging/cache/LXGWWenKai-Medium.ttf \
-     packaging/cache/LXGWWenKai-OFL.txt packaging/cache/19_SourceHanSansCN.zip /fonts/
+COPY packaging/cache/19_SourceHanSansCN.zip /fonts/
 COPY src/ /work/src/
 COPY data/ /work/data/
 COPY LICENSE /work/LICENSE

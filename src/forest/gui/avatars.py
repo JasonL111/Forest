@@ -190,11 +190,17 @@ class AvatarStore:
 
 # ------------------------------------------------------------------ crop
 class CropView(QWidget):
-    """The photo behind a round window.  Drag to move, wheel or slider to zoom."""
+    """The photo behind a round window.  Drag or the arrow keys move it (Shift
+    for bigger steps); the wheel, + and - or the slider zoom.  It takes
+    keyboard focus and draws the focus ring around the circle (HIG
+    Accessibility: everything works from the keyboard alone)."""
 
     changed = Signal()
     VIEW = 260          # diameter of the round window, in pixels
     MAX_ZOOM = 8.0
+    STEP = 4            # arrow key, in screen pixels
+    BIG_STEP = 20       # Shift + arrow
+    ZOOM_STEP = 1.15    # one wheel notch, or + / -
 
     def __init__(self, image: QImage, parent=None):
         super().__init__(parent)
@@ -205,7 +211,10 @@ class CropView(QWidget):
         self._drag: QPointF | None = None
         self.setFixedSize(self.VIEW + 40, self.VIEW + 40)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.setToolTip(tr("拖动调整位置，滚轮缩放"))
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setToolTip(tr("拖动或用方向键调整位置，滚轮或＋/－缩放"))
+        self.setAccessibleName(tr("头像范围"))
+        self.setAccessibleDescription(tr("方向键移动照片，按住 Shift 移动更多；＋和－缩放。"))
 
     def side(self) -> float:
         return self.base / self.zoom
@@ -256,7 +265,36 @@ class CropView(QWidget):
         p.fillPath(shade.subtracted(hole), QColor(0, 0, 0, 140))
         p.setPen(QPen(QColor(255, 255, 255, 220), 2))
         p.drawEllipse(win)
+        if self.hasFocus():
+            from . import theme
+            p.setPen(QPen(QColor(theme.current().focus_ring), 3))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(win.adjusted(-4, -4, 4, 4))
         p.end()
+
+    def focusInEvent(self, event) -> None:
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event) -> None:
+        super().focusOutEvent(event)
+        self.update()
+
+    def keyPressEvent(self, event) -> None:
+        key = event.key()
+        step = self.BIG_STEP if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else self.STEP
+        moves = {Qt.Key.Key_Left: (-step, 0), Qt.Key.Key_Right: (step, 0),
+                 Qt.Key.Key_Up: (0, -step), Qt.Key.Key_Down: (0, step)}
+        if key in moves:
+            self.move_by(*moves[key])
+        elif key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+            self.set_zoom(self.zoom * self.ZOOM_STEP)
+        elif key in (Qt.Key.Key_Minus, Qt.Key.Key_Underscore):
+            self.set_zoom(self.zoom / self.ZOOM_STEP)
+        else:
+            super().keyPressEvent(event)
+            return
+        event.accept()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -276,7 +314,7 @@ class CropView(QWidget):
     def wheelEvent(self, event) -> None:
         steps = event.angleDelta().y() / 120
         if steps:
-            self.set_zoom(self.zoom * (1.15 ** steps))
+            self.set_zoom(self.zoom * (self.ZOOM_STEP ** steps))
 
 
 def zoom_slider(view: CropView) -> QSlider:
@@ -284,6 +322,7 @@ def zoom_slider(view: CropView) -> QSlider:
     s.setRange(100, int(CropView.MAX_ZOOM * 100))
     s.setValue(100)
     s.setToolTip(tr("缩放"))
+    s.setAccessibleName(tr("缩放"))
     s.valueChanged.connect(lambda v: view.set_zoom(v / 100))
 
     def follow():
