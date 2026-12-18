@@ -1,4 +1,4 @@
-"""设置 › 卸载 forest…: only forest's own folders go, nothing else, no symlink is followed."""
+"""库 › 卸载 Forest…: only forest's own folders go, nothing else, no symlink is followed."""
 
 import os
 from pathlib import Path

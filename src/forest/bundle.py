@@ -8,7 +8,7 @@ everything here returns None or nothing.
 
 Adding forest to the application menu is optional (设置 › 添加到应用菜单):
 it writes the same menu entry and icon paths as scripts/install-desktop.sh,
-which 设置 › 卸载 forest… removes again.
+which 库 › 卸载 Forest… removes again.
 """
 
 from __future__ import annotations

@@ -226,7 +226,7 @@ def test_stopping_a_download_asks_first(win, app, monkeypatch):
     ctl.models_changed.emit()
     row = page.rows[name]
     assert row.action.text() == "取消" and row.bar.accessibleName() == "下载进度"
-    page._on_download_progress(name, 10, 1000) if hasattr(page, "_on_download_progress") else None
+    page._on_download_progress(name, 10, 1000)
     answers = iter([False, True])
     asked = []
     monkeypatch.setattr(mp, "confirm_stop_download", lambda parent, label, done: asked.append(label) or next(answers))
@@ -235,6 +235,45 @@ def test_stopping_a_download_asks_first(win, app, monkeypatch):
     page.rows[name].action.click()
     assert ev.is_set()                      # 停止下载
     ctl._downloads.pop(name)
+
+
+def test_stop_download_dialog_keeps_downloading_by_default(win, app):
+    dlg = mp.stop_download_dialog(win, "Gemma", 2 * 1024 ** 3)
+    keep, stop = dlg.button_for["continue"], dlg.button_for["stop"]
+    assert keep.isDefault() and not stop.isDefault() and stop.property("danger")
+    assert "Gemma" in dlg.windowTitle() + "".join(w.text() for w in dlg.findChildren(QtWidgets.QLabel))
+    QTest.keyClick(dlg, Qt.Key.Key_Escape)
+    assert dlg.choice == "cancel"           # Esc does not stop the download
+    dlg.deleteLater()
+
+
+def test_download_row_says_progress_once_and_names_its_bar(win, app):
+    ctl, page = win.models, win.model_page
+    name = PRESETS[0].filename
+    ctl._downloads[name] = threading.Event()
+    ctl.models_changed.emit()
+    row = page.rows[name]
+    page._on_download_progress(name, 512 * 1024 ** 2, 1024 ** 3)
+    # base detail + one download status, not "Downloading · downloading"
+    assert row.detail.text().count("正在下载") == 1 and row.detail.text().startswith(row.base_detail)
+    assert row.bar.value() == 500 and "/" in row.bar.accessibleDescription()
+    page._on_download_progress(name, 10, 0)  # size unknown everywhere: busy bar
+    assert row.done == 10
+    ctl._downloads.pop(name)
+    ctl.models_changed.emit()
+
+
+def test_errors_while_away_come_up_over_a_shown_window(win, app, monkeypatch):
+    ctl, page = win.models, win.model_page
+    shown = []
+    monkeypatch.setattr(ctl.prompter, "info", lambda parent, title, text: shown.append((parent, title)))
+    name = PRESETS[1].filename
+    ctl._downloads[name] = threading.Event()
+    assert page._away()                     # the Settings window is closed
+    ctl.download_finished.emit(name, "下载失败（URLError）")
+    assert shown and shown[0][0] is ctl.parent_widget() and "没能下载" in shown[0][1]
+    ctl.errors.pop(name, None)
+    ctl.models_changed.emit()
 
 
 def test_download_error_stays_in_its_row(win, app):

@@ -65,14 +65,18 @@ def _button(text: str, primary: bool = False, flat: bool = False) -> QPushButton
     return b
 
 
-def confirm_stop_download(parent, label: str, done: int) -> bool:
+def stop_download_dialog(parent, label: str, done: int) -> ChoiceDialog:
     """Stopping a download throws the part already fetched away, so ask
-    first (HIG Progress indicators); 继续下载 is the default."""
+    first (HIG Progress indicators): 继续下载 is the default, Esc keeps
+    downloading too."""
     text = (tr("已下载的 {done} 会删掉，下次要从头下载。", done=human_size(done)) if done > 0
             else tr("下次要从头下载。"))
-    dlg = ChoiceDialog(parent, tr("停止下载 {label}？", label=label), text,
-                       [("stop", tr("停止下载"), "danger"), ("continue", tr("继续下载"), "primary")])
-    return dlg.exec_choice() == "stop"
+    return ChoiceDialog(parent, tr("停止下载 {label}？", label=label), text,
+                        [("stop", tr("停止下载"), "danger"), ("continue", tr("继续下载"), "primary")])
+
+
+def confirm_stop_download(parent, label: str, done: int) -> bool:
+    return stop_download_dialog(parent, label, done).exec_choice() == "stop"
 
 
 class _ModelRow(QFrame):
@@ -184,11 +188,11 @@ class ModelPage(QWidget):
         self.hint.setWordWrap(True)
         self.status_card = _Card()
         self.status_card.add_row(None, top)
-        bar_row = QWidget()
-        br = QHBoxLayout(bar_row)
+        self.bar_row = QWidget()
+        br = QHBoxLayout(self.bar_row)
         br.setContentsMargins(18, 0, 18, 6)
         br.addWidget(self.verify_bar)
-        self.status_card.lay.addWidget(bar_row)
+        self.status_card.lay.addWidget(self.bar_row)
         self.hint_row = QWidget()
         hr = QHBoxLayout(self.hint_row)
         hr.setContentsMargins(18, 0, 18, 8)
@@ -390,7 +394,7 @@ class ModelPage(QWidget):
             detail += tr(" · {backend} · 沙箱里", backend=BACKEND_LABELS.get(self.ctl.server.backend, self.ctl.server.backend))
         self.model_label.setText(detail)
         # Something is going on: keep a bar moving, measured only while checking the file.
-        self.verify_bar.setVisible(st.phase in BUSY_PHASES)
+        self.bar_row.setVisible(st.phase in BUSY_PHASES)
         if st.phase == "verifying":
             self.verify_bar.setRange(0, 100)
             self.verify_bar.setValue(percent)
@@ -665,14 +669,16 @@ class ModelPage(QWidget):
 
     def _on_download_finished(self, name: str, err: str) -> None:
         # The row says what went wrong (models_changed rebuilds it); an
-        # alert only when the page is not there to show it.
+        # alert only when the page is not there to show it, over the
+        # window that is (this page's own window is closed then).
         if err and err != tr("已取消") and self._away():
             m = self.ctl.store.get(name)
-            self.ctl.prompter.info(self, tr("没能下载 {label}", label=m.label), self.ctl.errors.get(name, err))
+            self.ctl.prompter.info(self.ctl.parent_widget(), tr("没能下载 {label}", label=m.label),
+                                   self.ctl.errors.get(name, err))
 
     def _on_trust_finished(self, name: str, err: str) -> None:
         if err and self._away():
-            self.ctl.prompter.info(self, tr("没能信任这个模型"), err)
+            self.ctl.prompter.info(self.ctl.parent_widget(), tr("没能信任这个模型"), err)
 
 
 def permille(done: int, total: int) -> int | None:
