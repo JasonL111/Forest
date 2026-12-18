@@ -250,21 +250,48 @@ def test_uninstall_cancel_is_plain_and_uninstall_red(app):
     dlg.deleteLater()
 
 
-def test_conflict_alert_layout(monkeypatch):
+def _conflict(monkeypatch, reason="changed", diff=None):
     seen = []
     monkeypatch.setattr(ChoiceDialog, "exec_choice", lambda self: seen.append(self) or "cancel")
-    Prompter().conflict(None, "Alex Morgan", "changed")
-    dlg = seen[0]
-    row = _row(dlg)
-    assert row[0] is dlg.button_for["diff"] and row[-1] is dlg.button_for["copy"]
+    Prompter().conflict(None, "Alex Morgan", reason, diff)
+    return seen[0]
+
+
+def test_conflict_alert_has_three_buttons(monkeypatch):
+    dlg = _conflict(monkeypatch)
+    assert _row(dlg) == [dlg.button_for["reload"], dlg.button_for["cancel"], dlg.button_for["copy"]]
     assert dlg.button_for["copy"].isDefault()
     assert dlg.button_for["reload"].property("danger") and not dlg.button_for["reload"].isDefault()
     assert not dlg.button_for["cancel"].isDefault()
-    # 查看差异… stands apart on the leading side, before the stretch
-    lay = dlg.buttons
-    index = {lay.itemAt(i).widget(): i for i in range(lay.count())}
-    stretch = next(i for i in range(lay.count()) if lay.itemAt(i).spacerItem() is not None)
-    assert index[dlg.button_for["diff"]] < stretch < index[dlg.button_for["reload"]]
+    assert not hasattr(dlg, "diff_toggle")      # nothing to show without the differences
+
+
+def test_conflict_alert_shows_the_differences_in_itself(app, monkeypatch, shown):
+    asked = []
+    dlg = shown(_conflict(monkeypatch, diff=lambda: asked.append(1) or "-old\n+new\n"))
+    assert len(_row(dlg)) == 3 and app.focusWidget() is dlg.button_for["copy"]
+    assert not dlg.diff_box.isVisible() and asked == []          # read only when opened
+    closed = dlg.size()
+    dlg.diff_toggle.click()
+    app.processEvents()
+    assert dlg.diff_box.isVisible() and "+new" in dlg.diff_view.toPlainText()
+    assert dlg.diff_view.isReadOnly() and dlg.diff_view.accessibleName()
+    assert dlg.height() > closed.height() and dlg.width() > closed.width()
+    # above the buttons, below the text
+    assert dlg.text_label.geometry().bottom() < dlg.diff_toggle.geometry().top()
+    assert dlg.diff_box.geometry().bottom() < dlg.button_for["copy"].geometry().top()
+    assert _tab_walk(app, dlg.diff_toggle, 5) == [dlg.diff_toggle, dlg.diff_view, *_row(dlg)]
+    dlg.diff_toggle.click()
+    app.processEvents()
+    assert not dlg.diff_box.isVisible() and dlg.size() == closed
+    dlg.diff_toggle.click()
+    assert asked == [1]
+
+
+def test_deleted_file_alert_has_no_differences(monkeypatch):
+    dlg = _conflict(monkeypatch, "deleted", diff=lambda: pytest.fail("asked"))
+    assert _row(dlg) == [dlg.button_for["cancel"], dlg.button_for["copy"]]
+    assert not hasattr(dlg, "diff_toggle")
 
 
 # ------------------------------------------------- 3. labels that fit
@@ -396,6 +423,93 @@ def test_long_english_labels_widen_the_label_column(app, shown):
         assert lab.width() >= lab.fontMetrics().horizontalAdvance(lab.text())
     assert len({lab.width() for lab in labels}) == 1     # one column
     assert dlg.current.geometry().left() > 0
+
+
+# --------------------------------------- 6. errors next to the field
+def test_validation_marks_and_focuses_the_field_at_fault(app, shown):
+    dlg = shown(NewPersonDialog(None, lambda stem: stem == "taken"))
+    dlg.name.setText("Alex Morgan")
+    dlg.stem.setText("taken")
+    dlg.ok_button.click()
+    app.processEvents()
+    assert dlg.isVisible() and _is_invalid(dlg.stem) and not _is_invalid(dlg.name)
+    assert app.focusWidget() is dlg.stem and dlg.stem.selectedText() == "taken"
+    assert dlg.error.isVisible() and dlg.error.text() == "这个文件名已经有人用了"
+    # the message line is right under the card, above the buttons
+    assert dlg.card.geometry().bottom() <= dlg.error.geometry().top() < dlg.ok_button.geometry().top()
+    QTest.keyClicks(dlg.stem, "-2")
+    assert not _is_invalid(dlg.stem) and not dlg.error.isVisible()
+
+
+def test_a_bad_date_marks_the_date_field(app, shown):
+    dlg = shown(ExchangeDialog(None, TODAY))
+    dlg.item.setText("茶叶")
+    dlg.date.setText("2026-02-30")
+    dlg.ok_button.click()
+    app.processEvents()
+    assert dlg.isVisible() and _is_invalid(dlg.date.line) and app.focusWidget() is dlg.date.line
+
+
+# ------------------------------------------- 7. the important-date form
+def test_important_date_dialog_is_a_form_like_the_others(app, shown):
+    from forest.gui.important_dates import DateDialog
+    from forest.gui.widgets import DateEdit
+    dlg = shown(DateDialog(None, TODAY))
+    assert dlg.title_label.text() == "添加重要日期" and dlg.ok_button.text() == "添加"
+    assert _row(dlg) == [dlg.cancel_button, dlg.ok_button] and dlg.ok_button.isDefault()
+    assert isinstance(dlg.day, DateEdit) and isinstance(dlg.lead, QAbstractSpinBox)
+    assert app.focusWidget() is dlg.title
+    dlg.ok_button.click()
+    assert dlg.isVisible() and _is_invalid(dlg.title) and dlg.error.text() == "请填写名称"
+    dlg.title.setText("生日")
+    dlg.day.setText("1990-02-30")
+    dlg.ok_button.click()
+    assert dlg.isVisible() and _is_invalid(dlg.day.line) and not _is_invalid(dlg.title)
+    dlg.day.setText("1990-03-15")
+    dlg.ok_button.click()
+    assert dlg.result() == QDialog.DialogCode.Accepted
+    assert (dlg.entry.title, dlg.entry.date, dlg.entry.repeat) == ("生日", dt.date(1990, 3, 15), "yearly")
+
+
+def test_editing_an_important_date_says_save(app):
+    from forest.gui.important_dates import DateDialog
+    from forest.important_dates import ImportantDate
+    dlg = DateDialog(None, TODAY, ImportantDate("纪念日", dt.date(2020, 5, 1), "once", 0))
+    assert dlg.title_label.text() == "编辑重要日期" and dlg.ok_button.text() == "保存"
+    assert dlg.lead.text() == "当天" and dlg.day.text() == "2020-05-01"
+    dlg.deleteLater()
+
+
+# --------------------------------------- 10. notices instead of alerts
+def test_export_done_is_a_notice_not_an_alert(monkeypatch, tmp_path):
+    monkeypatch.setattr(ChoiceDialog, "exec_choice", lambda self: pytest.fail("alert"))
+    told = []
+
+    class Win:
+        def notify(self, text, ms=5000, **kw):
+            told.append(text)
+
+    VaultPrompter().export_done(Win(), vc.ExportResult(tmp_path / "a.forest", 3, 4, 2048))
+    assert len(told) == 1 and str(tmp_path / "a.forest") in told[0]
+
+
+def test_plain_export_asks_without_a_default_and_its_notice_stays(monkeypatch, tmp_path):
+    seen = _captured(monkeypatch, "ok")
+    monkeypatch.setattr(storage.pickers, "folder", lambda *a: str(tmp_path))
+    told, wrote = [], []
+
+    class Win(QtWidgets.QWidget, storage.StorageActions):
+        editor = type("E", (), {"has_changes": lambda self: False})()
+        library = type("L", (), {"export_plain": lambda self, path: wrote.append(path)})()
+
+        def notify(self, text, ms=5000, **kw):
+            told.append((text, kw))
+
+    win = Win()
+    win.export_plain()
+    ok = seen[0].button_for["ok"]
+    assert not any(b.isDefault() for b in _row(seen[0])) and not ok.property("danger")
+    assert wrote == [tmp_path] and told == [("已导出明文资料，请妥善保管。", {"warning": True})]
 
 
 # ------------------------------------------------------ keyboard path

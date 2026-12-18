@@ -91,10 +91,6 @@ class FakePrompter:
         self.asked.append(("trust_model", name, size))
         return self._next("trust_model")
 
-    def reminder_settings(self, parent, due_days):
-        self.asked.append(("reminder_settings", due_days))
-        return self._next("reminder_settings")
-
     def exchange(self, parent, today, current=None):
         self.asked.append(("exchange", today) if current is None else ("exchange", today, current.raw))
         return self._next("exchange")
@@ -2619,7 +2615,7 @@ def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
         dlg.day.setText(day)
         dlg.repeat.setCurrentIndex(dlg.repeat.findData(repeat))
         dlg.lead.setValue(lead)
-        dlg._accept_date()
+        dlg.ok_button.click()
 
     def add():
         return ed._date_rows.findChild(QtWidgets.QPushButton, "AddImportantDate")

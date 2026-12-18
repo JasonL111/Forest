@@ -239,7 +239,7 @@ class StorageActions:
                               tr("导出明文"), default=False):
             try:
                 self.library.export_plain(Path(folder))
-                self.notify(tr("已导出明文资料，请妥善保管。"))
+                self.notify(tr("已导出明文资料，请妥善保管。"), warning=True)
             except ERRORS:
                 self.prompter.info(self, tr("明文没有全部导出"), tr("文件夹里可能已有部分明文。请检查这个文件夹，必要时删掉它。"))
 

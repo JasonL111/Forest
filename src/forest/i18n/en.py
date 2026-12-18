@@ -170,7 +170,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "场合": "Occasion",
     "内容": "Details",
     "日期要写成 YYYY-MM-DD": "Write the date as YYYY-MM-DD",
-    "提醒设置": "Reminder Settings",
     " 天": " days",
     "提前提醒": "Remind Ahead",
     "记一次往来": "Log an Exchange",
@@ -570,8 +569,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "{name} 的生日": "{name}’s birthday",
     "{date} · 满 {n} 岁": "{date} · turns {n}",
     "{n} 天前": ("{n} day ago", "{n} days ago"),
-    "这些字段在「今天」里被跳过了，请在文本编辑器里改正。":
-        "These fields are skipped on Today; please correct them in a text editor.",
     "选择联系人": "Choose a person",
     "记一次联系": "Log Contact",
     "记一条待办": "Add To-Do",
@@ -1167,7 +1164,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "已清空。按 Ctrl+Z 可恢复原文。": "Cleared. Press Ctrl+Z to bring the text back.",
     "正在核对 {done} / {total} 人": "Checking {done} of {total} people",
     "原文已修改。重新整理后建议才会更新。": "The text changed. Analyze again to update the suggestions.",
-    "清空速记？": "Clear this capture?",
+    "清空速记？": "Clear This Capture?",
     "原文和归档建议都会清掉，建议里的修改无法恢复。": "The text and the suggested changes will be cleared. Your edits to the suggestions can't be undone.",
     # ---- HIG settings-model
     "通用": "General",
@@ -1347,13 +1344,11 @@ EN: dict[str, str | tuple[str, str]] = {
     "{lead}Forest 不会自己发出去，在邮件程序里检查后再发。": "{lead} Forest never sends it itself: check it in your mail app and send it from there.",
     "打开邮件程序…": "Open Mail App…",
     "记一次和 {name} 的联系": "Log Contact with {name}",
-    "只影响「今天」里怎么列，不改任何文件。": "Changes only what Today lists. Your files stay the same.",
     "拖动或用方向键调整位置，用滚轮、＋/－或滑块缩放。圆圈里就是头像。": "Drag or use the arrow keys to position the photo. Zoom with the scroll wheel, + and −, or the slider. The circle shows the photo.",
     "拖动或用方向键调整位置，滚轮或＋/－缩放": "Drag or use the arrow keys to move; scroll or press + and − to zoom",
     "头像范围": "Photo area",
     "方向键移动照片，按住 Shift 移动更多；＋和－缩放。": "Arrow keys move the photo; hold Shift to move farther. + and − zoom.",
     "放弃修改": "Discard Changes",
-    "查看差异…": "Show Differences…",
     "卸载 Forest？": "Uninstall Forest?",
     "下面这些会一起删除。删掉的模型要重新下载才能再用，删完 Forest 会退出。": "These items will be deleted. Deleted models must be downloaded again. Forest quits afterwards.",
     "会从模型文件夹里删掉 {name}，腾出 {size}。以后要用，可以重新下载。": "Deletes {name} from the models folder, freeing {size}. You can download it again later.",
@@ -1369,10 +1364,12 @@ EN: dict[str, str | tuple[str, str]] = {
     "当天": "On the Day",
     "设置加密库密码": "Set a Library Password",
     # ---- hig:dialogs (new strings for this area go here)
+    "显示差异": "Show Differences",
     # ---- end hig:dialogs
     # ---- hig:main-window (new strings for this area go here)
     # ---- end hig:main-window
     # ---- hig:today (new strings for this area go here)
+    "改正之前，「今天」会跳过这些字段。点「查看资料」去改。": "Today skips these fields until they’re fixed. Choose View Profile to correct them.",
     # ---- end hig:today
     # ---- hig:person (new strings for this area go here)
     # ---- end hig:person

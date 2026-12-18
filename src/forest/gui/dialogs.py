@@ -16,7 +16,7 @@ import datetime as dt
 from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtWidgets import (
     QAbstractButton, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget,
+    QPushButton, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .. import i18n
@@ -26,7 +26,7 @@ from ..vault.body import EXCHANGE_TYPES
 from ..vault.naming import is_valid_stem, suggest_stem
 from . import avatars, pickers
 from . import exchanges as X
-from .widgets import ChevronCombo, DateEdit, Stepper
+from .widgets import ChevronCombo, DateEdit
 
 
 def _editor():
@@ -387,23 +387,6 @@ class MailDialog(_FormDialog):
         return mail.parse_addresses(self.to.currentText())[0], " ".join(self.subject.text().split())
 
 
-class ReminderSettingsDialog(_FormDialog):
-    def __init__(self, parent, due_days: int):
-        super().__init__(parent, tr("提醒设置"), tr("只影响「今天」里怎么列，不改任何文件。"), tr("保存"))
-        self.due = Stepper(self)
-        self.due.setRange(0, 365)
-        self.due.setValue(due_days)
-        self.due.setSuffix(tr(" 天"))
-        self.add_row(tr("提前列出"), self.due)
-        tip = _label(tr("下次联系和待办截止日期在这么多天之内，就列在「即将到来」。联系频率在每个人的资料里设置。"),
-                     "Hint")
-        self.body.insertWidget(1, tip)
-        self.due.setFocus()
-
-    def values(self) -> int:
-        return self.due.value()
-
-
 class ExchangeDialog(_FormDialog):
     """Record one exchange, or change one (``current``).  金额 stays out of
     sight until 「＋ 金额」 is clicked, or the entry already has one."""
@@ -611,6 +594,64 @@ class ChoiceDialog(_Shell):
         return self.choice
 
 
+class Disclosure(QToolButton):
+    """A disclosure triangle with its label (HIG Disclosure controls):
+    points right while closed, down while open."""
+
+    def __init__(self, text: str, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("Disclosure")
+        self.setText(text)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.toggled.connect(self._arrow)
+        self._arrow(False)
+
+    def _arrow(self, on: bool) -> None:
+        self.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+
+
+def add_diff_view(dlg: _Shell, diff) -> None:
+    """Put a closed 显示差异 disclosure in an alert, so the differences are
+    read in the alert itself instead of a second window on top of it (HIG
+    Alerts: an accessory view; Sheets: one at a time).  ``diff()`` is asked
+    only when it is first opened."""
+    dlg.diff_toggle = Disclosure(tr("显示差异"), dlg)
+    dlg.diff_box = QWidget(dlg)
+    v = QVBoxLayout(dlg.diff_box)
+    v.setContentsMargins(0, 0, 0, 0)
+    v.setSpacing(6)
+    v.addWidget(_label(tr("以 - 开头的行是磁盘上的版本，以 + 开头的是你这里的版本。"), "Hint"))
+    dlg.diff_view = QPlainTextEdit(dlg.diff_box)
+    dlg.diff_view.setObjectName("DiffView")
+    dlg.diff_view.setReadOnly(True)
+    dlg.diff_view.setTabChangesFocus(True)
+    dlg.diff_view.setAccessibleName(tr("和磁盘上的版本对比"))
+    dlg.diff_view.setMinimumHeight(240)
+    v.addWidget(dlg.diff_view, 1)
+    dlg.diff_box.setVisible(False)
+    dlg.body.addWidget(dlg.diff_toggle, 0, Qt.AlignmentFlag.AlignLeft)
+    dlg.body.addWidget(dlg.diff_box, 1)
+    chain = [dlg.diff_toggle, dlg.diff_view] + dlg.button_row()
+    for a, b in zip(chain, chain[1:]):
+        QWidget.setTabOrder(a, b)
+    closed_width = []
+
+    def toggled(on: bool) -> None:
+        if on and not dlg.diff_view.toPlainText():
+            dlg.diff_view.setPlainText(diff() or tr("（没有差异）"))
+        if on:
+            closed_width[:] = [dlg.width()]
+        dlg.diff_box.setVisible(on)
+        dlg.layout().activate()         # the new minimum height, before resizing
+        width = max(dlg.width(), 720) if on else (closed_width[0] if closed_width else dlg.width())
+        dlg.resize(width, dlg.layout().totalHeightForWidth(width))
+
+    dlg.diff_toggle.toggled.connect(toggled)
+
+
 class UninstallDialog(_Shell):
     """List what forest put on this machine; remove it only on 卸载."""
 
@@ -678,15 +719,22 @@ class Prompter:
                             [("discard", tr("不保存"), "danger"), ("cancel", tr("取消"), ""),
                              ("save", tr("保存"), "primary")]).exec_choice()
 
-    def conflict(self, parent, name: str, reason: str) -> str:
+    def conflict(self, parent, name: str, reason: str, diff=None) -> str:
+        """The file changed or went away on disk: "reload", "copy" or
+        "cancel".  ``diff()`` gives the differences, shown in the alert under
+        a disclosure (HIG Alerts: up to three buttons)."""
         if reason == "deleted":
             text = tr("这个文件已经被删除或改名。为了安全，没有保存。你可以把这里的版本另存为一个新文件。")
             choices = [("cancel", tr("取消"), ""), ("copy", tr("另存为副本"), "primary")]
         else:
             text = tr("这个文件在别处被修改过。为了不覆盖那边的修改，没有保存。")
-            choices = [("diff", tr("查看差异…"), "aside"), ("reload", tr("放弃修改"), "danger"),
-                       ("cancel", tr("取消"), ""), ("copy", tr("另存为副本"), "primary")]
-        return ChoiceDialog(parent, tr("「{name}」在别处被改过", name=name), text, choices).exec_choice()
+            choices = [("reload", tr("放弃修改"), "danger"), ("cancel", tr("取消"), ""),
+                       ("copy", tr("另存为副本"), "primary")]
+        dlg = ChoiceDialog(parent, tr("「{name}」在别处被改过", name=name), text, choices)
+        if diff is not None and reason != "deleted":
+            add_diff_view(dlg, diff)
+            dlg.button_for["copy"].setFocus()
+        return dlg.exec_choice()
 
     def show_diff(self, parent, title: str, text: str) -> None:
         dlg = _Shell(parent, title, tr("以 - 开头的行是磁盘上的版本，以 + 开头的是你这里的版本。"), width=760)
@@ -716,10 +764,6 @@ class Prompter:
 
     def prepare_mail(self, parent, addresses: list[str], subject: str, name: str = ""):
         dlg = MailDialog(parent, addresses, subject, name)
-        return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
-
-    def reminder_settings(self, parent, due_days: int):
-        dlg = ReminderSettingsDialog(parent, due_days)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def exchange(self, parent, today: dt.date, current=None):
