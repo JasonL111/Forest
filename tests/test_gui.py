@@ -54,12 +54,15 @@ class FakePrompter:
         self.asked.append(("unsaved", name))
         return self._next("unsaved", "cancel")
 
-    def conflict(self, parent, name, reason):
+    def conflict(self, parent, name, reason, diff=None):
         self.asked.append(("conflict", name, reason))
+        if diff is not None:
+            self.asked.append(("diff", diff()))
         return self._next("conflict", "cancel")
 
-    def show_diff(self, parent, title, text):
-        self.asked.append(("diff", text))
+    def important_date(self, parent, today, current=None):
+        self.asked.append(("important_date", today) if current is None else ("important_date", today, current))
+        return self._next("important_date")
 
     def confirm_link(self, parent, url):
         self.asked.append(("link", url))
@@ -209,7 +212,7 @@ def test_opening_a_non_library_is_refused(win, tmp_path):
     assert not win.open_library(tmp_path / "empty")
     # It says why and offers the next steps; an empty folder can become a
     # library at once.  Cancel is the answer when nothing is chosen.
-    assert win.prompter.asked[-1] == ("choice", "不是库目录", ["cancel", "create", "other"])
+    assert win.prompter.asked[-1] == ("choice", "不是库目录", ["create", "cancel", "other"])
     text = win.prompter.choice_text.replace("\u200b", "")
     assert "里面有 people 文件夹" in text
     assert str((tmp_path / "empty").resolve()) in text
@@ -761,11 +764,11 @@ def test_conflict_cancel_keeps_both_versions(win, lib):
     win.editor.binding("org").widget.setText("Mine")
     outside = path.read_bytes().replace(b"GIS analyst", b"GIS lead")
     path.write_bytes(outside)
-    win.prompter.queue("conflict", "diff", "cancel")
+    win.prompter.queue("conflict", "cancel")
     assert not win.save_current()
     assert path.read_bytes() == outside
     kinds = win.prompter.kinds()
-    assert kinds.count("conflict") == 2 and "diff" in kinds
+    assert kinds.count("conflict") == 1 and "diff" in kinds
     diff_text = next(a[1] for a in win.prompter.asked if a[0] == "diff")
     assert "+org: Mine" in diff_text and "-role: GIS lead" in diff_text
     assert win.editor.binding("org").widget.text() == "Mine"
@@ -795,6 +798,7 @@ def test_conflict_save_copy(win, lib):
     copies = list((lib / "people").glob("lena-fischer-copy-*.md"))
     assert len(copies) == 1
     assert b"org: Mine" in copies[0].read_bytes()
+    assert "info" not in win.prompter.kinds() and copies[0].name in win.notice.text()
     assert stat.S_IMODE(copies[0].stat().st_mode) == 0o600
 
 
@@ -1488,7 +1492,7 @@ def test_appimage_menu_entry_and_uninstall(win, app, lib, tmp_path, monkeypatch)
     general.load()
     assert not general.menu_card.isHidden() and not general.btn_menu.isHidden()
     general.btn_menu.click()
-    assert win.prompter.asked[-1] == ("info", "已添加到应用菜单") and str(image) in win.prompter.info_text
+    assert "info" not in win.prompter.kinds() and str(image) in win.notice.text()   # a notice, not an alert
     assert f'Exec="{image}"' in entry.read_text()
     assert general.btn_menu.isHidden() and "已在应用菜单" in general.menu_state.text()
     win.prompter.queue("uninstall", True)
@@ -2596,26 +2600,12 @@ def test_profile_values_share_one_column(win, lib, lang):
 
 
 def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
-    from PySide6.QtCore import QTimer
-    from forest.gui.important_dates import DateDialog
     from forest.important_dates import ImportantDate, KEY
 
     assert win.select("lena-fischer")
     ed = win.editor
     path = lib / "people" / "lena-fischer.md"
     before = path.read_bytes()
-
-    def fill(title, day, repeat, lead):
-        dlg = QtWidgets.QApplication.activeModalWidget()
-        if not isinstance(dlg, DateDialog):
-            if dlg:
-                dlg.reject()
-            return
-        dlg.title.setText(title)
-        dlg.day.setText(day)
-        dlg.repeat.setCurrentIndex(dlg.repeat.findData(repeat))
-        dlg.lead.setValue(lead)
-        dlg.ok_button.click()
 
     def add():
         return ed._date_rows.findChild(QtWidgets.QPushButton, "AddImportantDate")
@@ -2625,16 +2615,19 @@ def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
         menu = ed.important_date_menus()[f"更多操作：{title}"].menu()
         return next(a for a in menu.actions() if a.text().rstrip("…") == verb)
 
-    QTimer.singleShot(0, lambda: fill("周年纪念", "2020-03-15", "yearly", 12))
+    anniversary = ImportantDate("周年纪念", dt.date(2020, 3, 15), "yearly", 12)
+    win.prompter.queue("important_date", anniversary)
     add().click()
+    assert win.prompter.asked[-1] == ("important_date", TODAY)
     assert ed.btn_save.isEnabled() and path.read_bytes() == before
     assert win.save_current()
     assert "周年纪念" in path.read_text()
     assert win.show_reminders()
     assert [u.title for u in win.reminders.upcoming if u.kind == "date"] == ["周年纪念"]
     assert win.select("lena-fischer")
-    QTimer.singleShot(0, lambda: fill("年度聚会", "2027-03-05", "once", 0))
+    win.prompter.queue("important_date", ImportantDate("年度聚会", TODAY, "once", 0))
     button("编辑: 周年纪念").trigger()
+    assert win.prompter.asked[-1] == ("important_date", TODAY, anniversary)
     assert ImportantDate.decode(win.current.doc.get(KEY)[0]) == ImportantDate("年度聚会", TODAY, "once", 0)
     assert win.save_current()
     button("删除: 年度聚会").trigger()
@@ -2645,6 +2638,9 @@ def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
     button("删除: 年度聚会").trigger()
     assert win.save_current()
     assert not [u for u in win.reminders.upcoming if u.kind == "date"]
+    win.prompter.queue("important_date", None)          # 取消 changes nothing
+    add().click()
+    assert not ed.btn_save.isEnabled()
 
 
 def test_free_chat_requires_explicit_references_and_forgets_removed_history(win, app, monkeypatch):

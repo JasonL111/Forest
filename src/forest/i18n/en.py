@@ -14,7 +14,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "请先处理未通过校验的人物": "Resolve failed suggestions first",
     "重新整理此人": "Retry this person",
     "模型返回的内容无法核对，请重试或简化原文。": "Could not verify the model response. Retry or simplify the note.",
-    "用于匹配的资料共 {n} 份": "Profiles used for matching — {n}",
+    "用于匹配的资料共 {n} 份": ("{n} profile used for matching", "{n} profiles used for matching"),
     "人物印象": "Personal impressions",
     "近期关注": "Current interests",
     "我能提供的帮助": "How I can help",
@@ -49,8 +49,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "请检查所选内容和日期。": "Check selected values and dates.",
     "归档成功": "Saved successfully",
     "归档失败，请检查资料库并重新整理。": "Save failed. Check the library and analyze again.",
-    "发现未完成的归档。仅在信任此库时恢复原文件并移除该次新增的人物。": "An interrupted save was found. Only if you trust this library, restore previous files and remove contacts created by that save.",
-    "恢复失败，请检查资料库。": "Recovery failed. Check the library.",
     # ---- start-up
     "没能完全关闭核心转储": "Could not fully turn off core dumps",
     "无法确认系统限制了进程调试，同一账号下的程序可能读取模型内存。":
@@ -231,7 +229,6 @@ EN: dict[str, str | tuple[str, str]] = {
         "This file was changed elsewhere. Nothing was saved, so those changes are not overwritten.",
     "以 - 开头的行是磁盘上的版本，以 + 开头的是你这里的版本。":
         "Lines starting with - are the version on disk; lines starting with + are your version here.",
-    "关闭": "Close",
     "目标主机：{host}\n": "Host: {host}\n",
     "选择库目录（里面有 people 文件夹的那个）": "Choose the library folder (the one with the people folder in it)",
     "会从模型文件夹里删掉你放进去的这个文件，腾出 {size}，记录的哈希也一起去掉。文件直接删除，不进回收站。":
@@ -350,16 +347,16 @@ EN: dict[str, str | tuple[str, str]] = {
     "还没有模型文件": "No model file yet",
     "这个模型文件还没有记录哈希": "This model file has no recorded hash yet",
     "模型的隔离环境建不起来，模型没有启动": "The model's isolated environment could not be set up, so the model was not started",
-    "{reason}\nforest 只在沙箱里运行模型；笔记、提醒和导出照常能用。":
-        "{reason}\nforest only runs the model in a sandbox; notes, reminders and export work as usual.",
+    "{reason}\nForest 只在沙箱里运行模型；笔记、提醒和导出照常能用。":
+        "{reason}\nForest only runs the model in a sandbox; notes, reminders and export work as usual.",
     "模型文件和记录的不一致，没有加载": "The model file doesn't match its record, so it was not loaded",
     "就绪": "Ready",
     "{name}：{reason}": "{name}: {reason}",
     "先在下面下载一个模型，或者把 .gguf 文件放进模型文件夹。":
         "Download a model below first, or put a .gguf file in the models folder.",
     "先点它旁边的「信任…」。": "Click “Trust…” next to it first.",
-    "{reason}\nforest 只在隔离环境里运行模型；笔记、提醒和导出照常能用。":
-        "{reason}\nforest only runs the model in an isolated environment; notes, reminders and export work as usual.",
+    "{reason}\nForest 只在隔离环境里运行模型；笔记、提醒和导出照常能用。":
+        "{reason}\nForest only runs the model in an isolated environment; notes, reminders and export work as usual.",
     "文件可能下载不完整或被改过。删掉它重新下载，或者重新信任。":
         "The file may be incompletely downloaded or modified. Delete it and download it again, or trust it again.",
     "没能启动": "Could not start",
@@ -371,8 +368,8 @@ EN: dict[str, str | tuple[str, str]] = {
     "请选择里面有 people 文件夹的那个目录。\n\n{where}": "Please choose the folder that has a people folder in it.\n\n{where}",
     "找不到这个文件夹，可能已经被移走或删掉了。\n\n{where}":
         "This folder can't be found; it may have been moved or deleted.\n\n{where}",
-    "这里的 people 是软链接。为了不读到库以外的文件，forest 只打开真实的 people 文件夹。请把它换成真正的文件夹再打开。\n\n{where}":
-        "The people folder here is a symbolic link. So as never to read files outside the library, forest "
+    "这里的 people 是软链接。为了不读到库以外的文件，Forest 只打开真实的 people 文件夹。请把它换成真正的文件夹再打开。\n\n{where}":
+        "The people folder here is a symbolic link. So as never to read files outside the library, Forest "
         "only opens a real people folder. Please replace it with a real folder and open it again.\n\n{where}",
     "这里的 people 不是文件夹。\n\n{where}": "The people here is not a folder.\n\n{where}",
     "匹配姓名、别名、文件名和正文": "Matches names, aliases, file names and note text",
@@ -382,15 +379,15 @@ EN: dict[str, str | tuple[str, str]] = {
     "重新加载": "Reload",
     "打开库…": "Open Library…",
     "库": "Library",
-    "加密导出…": "Encrypted Export…",
-    "从加密文件导入…": "Import from Encrypted File…",
+    "导出加密副本…": "Export Encrypted Copy…",
+    "导入加密副本…": "Import Encrypted Copy…",
     "退出": "Quit",
     "回收站…": "Trash…",
     "设置": "Settings",
     "提醒设置…": "Reminder Settings…",
-    "跟随系统": "System default",
-    "界面语言已经是这个了。": "forest is already in this language.",
-    "下次启动 forest 时换成新的界面语言。": "The new language takes effect the next time forest starts.",
+    "跟随系统": "System Default",
+    "界面语言已经是这个了。": "Forest is already in this language.",
+    "下次启动 Forest 时换成新的界面语言。": "The new language takes effect the next time Forest starts.",
     "现在重启": "Restart Now",
     "稍后": "Later",
     "中文字体": "Chinese font",
@@ -398,11 +395,9 @@ EN: dict[str, str | tuple[str, str]] = {
     "{shown} / {n} 人": ("{shown} of {n} person", "{shown} of {n} people"),
     "{n} 人": ("{n} person", "{n} people"),
     "，{n} 个文件无法打开": (", {n} file can't be opened", ", {n} files can't be opened"),
-    "已另存为副本": "Saved as a copy",
     "你的版本保存在 {name}，原文件没有改动。": "Your version is saved in {name}; the original file is unchanged.",
     "选择图片…": "Choose Picture…",
     "头像已更新": "Photo updated",
-    "已添加到应用菜单": "Added to the application menu",
     "不是库目录": "Not a Library Folder",
     "发现未清理的保存临时文件，可能含有未保存的笔记。请检查 people/.forest-*.tmp。":
         "Found leftover temporary files from saving that may contain unsaved notes. Please check people/.forest-*.tmp.",
@@ -417,14 +412,14 @@ EN: dict[str, str | tuple[str, str]] = {
     "笔记库": "Notes library",
     "有几项没删掉": "Some items were not deleted",
     "下面这些没能删除，可以退出后自己删：\n{lines}": "These could not be deleted; you can delete them yourself after quitting:\n{lines}",
-    "没法加密": "Can't encrypt",
+    "没法加密": "Can't Encrypt",
     "这台机器上的 cryptography 没有 Argon2id，请更新 python313-cryptography 后再试。":
         "The cryptography library on this computer has no Argon2id. Please update python313-cryptography and try again.",
     "正在加密…": "Encrypting…",
     "正在打包、加密并读回核对，大约一两秒。": "Packing, encrypting and reading back to check; this takes a second or two.",
-    "没法解密": "Can't decrypt",
+    "没法解密": "Can't Decrypt",
     "正在解密…": "Decrypting…",
-    "正在核对口令并解开文件，大约一秒。": "Checking the passphrase and unpacking the file; this takes about a second.",
+    "正在核对密码并解开文件，大约一秒。": "Checking the password and unpacking the file; this takes about a second.",
     " · 加密库": " · encrypted library",
     "这个库里还没有人": "No one in this library yet",
     "选择一位联系人": "Choose a Contact",
@@ -450,7 +445,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "这个文件名已经有人用了。": "This file name is already taken.",
     "没能新建": "Could not create",
     "请检查文件名，以及库目录能否写入。": "Please check the file name and that the library folder is writable.",
-    "没能添加到应用菜单": "Could not add to the application menu",
+    "没能添加到应用菜单": "Couldn't Add to Application Menu",
     "（还没打开过）": "(none opened yet)",
     "程序文件": "Program file",
     "{appimage}\n这是 forest 的 AppImage，退出后自己删掉它，forest 就完全没了":
@@ -460,21 +455,21 @@ EN: dict[str, str | tuple[str, str]] = {
     "forest 放的东西都删掉了，笔记库没有动。最后一步：退出后删掉 AppImage 文件 {appimage}。":
         "Everything forest put here is deleted; your notes library was not touched. Last step: after "
         "quitting, delete the AppImage file {appimage}.",
-    "没有导出": "Not exported",
+    "没有导出": "Not Exported",
     "目标文件已经存在，没有替换。请换一个文件名。": "The target file already exists and was not replaced. Please pick another name.",
     "加密导出失败，库里的文件没有变化。": "The encrypted export failed; the library's files are unchanged.",
     "写不进保存位置。请检查 U 盘是否已挂载、有没有空间。":
         "Can't write to that location. Please check that the USB drive is mounted and has free space.",
-    "解不开": "Can't decrypt",
-    "口令不对，或者文件被改动过、损坏了。没有写任何文件。":
-        "Wrong passphrase, or the file was modified or damaged. No files were written.",
-    "不是加密导出文件": "Not an encrypted export",
-    "这个文件不是 forest 导出的加密文件。": "This file is not an encrypted export made by forest.",
-    "没有导入": "Not imported",
+    "解不开": "Can't Decrypt",
+    "密码不对，或者文件被改动过、损坏了。没有写任何文件。":
+        "The password is wrong, or the file was changed or damaged. No files were written.",
+    "不是加密导出文件": "Not an Encrypted Export",
+    "这个文件不是 Forest 导出的加密文件。": "This file isn't an encrypted export made by Forest.",
+    "没有导入": "Not Imported",
     "目标文件夹已经有东西了。导入只会解到新的空文件夹，已有的文件一个都没动。":
         "The target folder is not empty. Import only unpacks into a new, empty folder; none of the existing files were touched.",
-    "这个文件的格式版本或参数不受支持，可能来自更新版本的 forest。":
-        "This file's format version or parameters are not supported; it may come from a newer forest.",
+    "这个文件的格式版本或参数不受支持，可能来自更新版本的 Forest。":
+        "This file's format version or settings aren't supported; it may come from a newer version of Forest.",
     "文件里有导出时不会出现的内容，已拒绝，没有写任何文件。":
         "The file contains things an export never has, so it was refused; no files were written.",
     "导入失败，没有留下任何文件。": "The import failed and left no files behind.",
@@ -492,13 +487,13 @@ EN: dict[str, str | tuple[str, str]] = {
     # ---- model page
     "启动": "Start",
     "问：{prompt}": "Q: {prompt}",
-    "按模型默认": "Model default",
+    "按模型默认": "Model Default",
     "后端": "Backend",
     "省显存": "Save graphics memory",
     " · {backend} · 沙箱里": " · {backend} · sandboxed",
     "{status} · 正在下载 {done}{of}": "{status} · downloading {done}{of}",
     "内置": "Built-in",
-    "指定路径": "Custom path",
+    "指定路径": "Custom Path",
     "程序": "Program",
     "改动在下次启动时生效。模型只在隔离环境里运行，隔离环境建不起来就不启动。":
         "Changes take effect at the next start. The model only runs in an isolated environment and does not "
@@ -513,11 +508,11 @@ EN: dict[str, str | tuple[str, str]] = {
         "one can't be set up.",
     "{server_path} 不存在，先用内置的。内置的 llama-server 只有 Vulkan；要用 ROCm，装上系统的 llamacpp 后选「指定路径」。":
         "{server_path} does not exist, so the built-in one is used for now. The built-in llama-server is "
-        "Vulkan only; for ROCm, install the system's llamacpp and choose “Custom path”.",
+        "Vulkan only; for ROCm, install the system's llamacpp and choose “Custom Path”.",
     "正在下载": "Downloading",
-    "用 forest 自带的 llama-server，只有 Vulkan。要用 ROCm，装上系统的 llamacpp （sudo zypper install llamacpp）后选「指定路径」，填 /usr/bin/llama-server。":
-        "Uses the llama-server that comes with forest, Vulkan only. For ROCm, install the system's llamacpp "
-        "(sudo zypper install llamacpp), choose “Custom path” and enter /usr/bin/llama-server.",
+    "用 Forest 自带的 llama-server，只有 Vulkan。要用 ROCm，装上系统的 llamacpp （sudo zypper install llamacpp）后选「指定路径」，填 /usr/bin/llama-server。":
+        "Uses the llama-server that comes with Forest, Vulkan only. For ROCm, install the system's llamacpp "
+        "(sudo zypper install llamacpp), choose “Custom Path” and enter /usr/bin/llama-server.",
     "用这个路径上的 llama-server，后端 ROCm 和 Vulkan 都能选（看它支持哪个）。":
         "Uses the llama-server at this path; either backend, ROCm or Vulkan, can be chosen (whichever it supports).",
     "未下载": "Not downloaded",
@@ -577,7 +572,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "记在这个人「待跟进事项」的「我答应对方的」里。": "Goes into this person’s follow-ups, under “I promised them”.",
     "记在这个人的「往来记录」最上面，日期是今天。": "Goes at the top of this person’s contact log, dated today.",
     "要选 {date} 或更晚的日子": "Pick {date} or a later day",
-    "推迟这件事": "Postpone this",
     "「{task}」（{name}）推迟到哪天？": "Postpone “{task}” ({name}) to which day?",
     "哪天再提醒你联系 {name}？": "When should Forest remind you to contact {name}?",
     "已加到 {name} 的待办事项": "Added to {name}’s to-dos",
@@ -606,7 +600,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "已撤销": "Undone",
 
     # ---- encrypted libraries and the trash
-    "新建标准库…": "New Library…",
     "新建加密库…": "New Encrypted Library…",
     "复制当前库为加密库…": "Make Encrypted Copy…",
     "打开加密库": "Open Encrypted Library",
@@ -647,7 +640,7 @@ EN: dict[str, str | tuple[str, str]] = {
 
     # ---- encrypted export and import
     "选择…": "Choose…",
-    "加密导出": "Encrypted Export",
+    "导出加密副本": "Export Encrypted Copy",
     "把 _template.md 和 people/ 打包成一个加密文件，方便拷到 U 盘随身带。回收站、ai/ 和 tools/ 不会导出，库里的文件不会被改动。":
         "Packs _template.md and people/ into one encrypted file you can carry on a USB drive. The trash, "
         "ai/ and tools/ are not exported, and nothing in the library is changed.",
@@ -658,7 +651,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "保存加密文件": "Save Encrypted File",
     "请选择保存位置": "Please choose where to save it",
     "保存位置所在的文件夹不存在": "The folder of that location does not exist",
-    "从加密文件导入": "Import from Encrypted File",
+    "导入加密副本": "Import Encrypted Copy",
     "解到一个新的空文件夹，成为一个新的明文库。不会覆盖或合并任何已有的库。":
         "Unpacks into a new, empty folder as a new unencrypted library. No existing library is overwritten or merged.",
     "导入": "Import",
@@ -678,15 +671,12 @@ EN: dict[str, str | tuple[str, str]] = {
     "「{name}」有没保存的修改": "“{name}” Has Unsaved Changes",
     "导出的是磁盘上的文件，没保存的修改不会导出。": "The export takes the files on disk; unsaved changes are not exported.",
     "已导出 {n} 人": ("Exported {n} person", "Exported {n} people"),
-    "口令只有一种字符，容易被猜到。建议使用多个无关的词。":
-        "The passphrase uses only one character, so it is easy to guess. Several unrelated words work well.",
     "替换已有的文件？": "Replace the Existing File?",
     "{name} 已经存在，导出会替换它。": "{name} already exists; the export will replace it.",
     "已导入 {n} 人": ("Imported {n} person", "Imported {n} people"),
     "新库在 {root}。现在打开它吗？": "The new library is in {root}. Open it now?",
-    "两次输入的口令不一样。": "The two passphrases are different.",
     "替换": "Replace",
-    "以后再说": "Not Now",
+    "暂不打开": "Not Now",
 
     # ---- widgets
     "输入后回车添加": "Type and press Enter to add",
@@ -913,16 +903,16 @@ EN: dict[str, str | tuple[str, str]] = {
     "frontmatter 里有一行既不是字段也不是注释，原样保留": "A frontmatter line is neither a field nor a comment; kept as it is",
 
     # ---- python3 -m forest.vaultcrypt
-    "forest 加密导出和导入": "forest encrypted export and import",
+    "Forest 加密导出和导入": "Forest encrypted export and import",
     "把库加密导出成一个文件": "Export a library as one encrypted file",
     "把加密文件解到一个新的空目录": "Unpack an encrypted file into a new, empty folder",
     "只在内存里解密，列出文件数，不写任何东西": "Decrypt in memory only and count the files; nothing is written",
-    "口令（至少 12 个字符）：": "Passphrase (at least 12 characters): ",
+    "密码（至少 12 个字符）：": "Password (at least 12 characters): ",
     "已导出：{people} 人，共 {files} 个文件，{size} 字节 → {path}": "Exported: {people} people, {files} files, {size} bytes → {path}",
-    "已读回核对：能用这个口令解开。": "Read back and checked: it opens with this passphrase.",
-    "口令太短，至少 12 个字符。": "The passphrase is too short; at least 12 characters.",
-    "解不开：口令不对，或者文件被改动过、损坏了。": "Can't decrypt: wrong passphrase, or the file was modified or damaged.",
-    "这不是 forest 的加密导出文件。": "This is not an encrypted export made by forest.",
+    "已读回核对：能用这个密码解开。": "Read back and checked: it opens with this password.",
+    "密码太短，至少 12 个字符。": "The password is too short; use at least 12 characters.",
+    "解不开：密码不对，或者文件被改动过、损坏了。": "Can't decrypt: the password is wrong, or the file was changed or damaged.",
+    "这不是 Forest 的加密导出文件。": "This isn't an encrypted export made by Forest.",
     "目标目录已存在且不是空的。导入只会解到一个新的空目录，不会覆盖已有的库。":
         "The target folder exists and is not empty. Import only unpacks into a new, empty folder and never overwrites a library.",
     "目标文件已存在，没有覆盖。请换一个文件名。": "The target file exists and was not overwritten. Please choose another file name.",
@@ -935,13 +925,13 @@ EN: dict[str, str | tuple[str, str]] = {
     "再输一次：": "Again: ",
     "没有导出的隐藏文件或链接：{n} 个": "Hidden files or links not exported: {n}",
     "已导入：{people} 人，共 {files} 个文件 → {root}": "Imported: {people} people, {files} files → {root}",
-    "口令正确，文件完好：{people} 人，共 {files} 个文件。": "Passphrase correct, file intact: {people} people, {files} files.",
-    "口令：": "Passphrase: ",
+    "密码正确，文件完好：{people} 人，共 {files} 个文件。": "Password correct, file intact: {people} people, {files} files.",
+    "密码：": "Password: ",
 
     # ---- email drafts (助手 › 准备发送)
     "准备发送": "Prepare Email",
-    "用系统的邮件程序打开这封邮件，收件人、主题和正文都填好。forest 不会自己发出去。":
-        "Opens this email in your mail program with the recipient, subject and text filled in. forest never sends it itself.",
+    "用系统的邮件程序打开这封邮件，收件人、主题和正文都填好。Forest 不会自己发出去。":
+        "Opens this email in your mail program with the recipient, subject and text filled in. Forest never sends it itself.",
     "正在打开邮件程序…": "Opening your mail program…",
     "已在邮件程序里打开，检查后在那边发送。": "Opened in your mail program. Check it and send it from there.",
     "没能打开邮件程序：{how}。可以用「复制」手动粘贴。": "Couldn't open a mail program: {how}. You can use Copy and paste it yourself.",
@@ -1170,7 +1160,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "通用": "General",
     "提醒": "Reminders",
     "界面语言": "Language",
-    "应用菜单": "App menu",
+    "应用菜单": "Application menu",
     "提前列出": "List ahead",
     "界面语言在 Forest 重新打开后生效。中文字体立即生效。": "A new language is used once Forest opens again. The Chinese font changes right away.",
     "Forest 已在应用菜单的「办公」里。": "Forest is in the Office section of the application menu.",
@@ -1365,6 +1355,14 @@ EN: dict[str, str | tuple[str, str]] = {
     "设置加密库密码": "Set a Library Password",
     # ---- hig:dialogs (new strings for this area go here)
     "显示差异": "Show Differences",
+    "上次速记归档没有完成": "Last Capture Filing Didn't Finish",
+    "可以把这次归档改过的笔记恢复原样，并移除它新建的人物。如果这个库不是你自己的，请不要恢复。不恢复就不会打开这个库。":
+        "Forest can put the notes this filing changed back the way they were and remove the contacts it created. "
+        "If this isn't your own library, don't restore it. The library won't open without restoring.",
+    "恢复并打开": "Restore and Open",
+    "没能恢复这个库": "Couldn't Restore the Library",
+    "库没有打开。可能有文件在别处改过，或者没有写入权限。":
+        "The library wasn't opened. A file may have changed elsewhere, or Forest can't write to the folder.",
     # ---- end hig:dialogs
     # ---- hig:main-window (new strings for this area go here)
     # ---- end hig:main-window

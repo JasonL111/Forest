@@ -193,7 +193,7 @@ def test_missing_recent_library_offers_next_steps(win, tmp_path):
     win.settings.recent_libraries.append(gone)
     win.prompter.queue("choice", "forget")
     assert not win.open_recent(gone)
-    assert win.prompter.asked[-1] == ("choice", "找不到「lib」", ["cancel", "forget", "other"])
+    assert win.prompter.asked[-1] == ("choice", "找不到「lib」", ["forget", "cancel", "other"])
     assert gone not in win.settings.recent_libraries
 
 
@@ -337,3 +337,68 @@ def test_move_to_trash_asks_nothing_and_undo_brings_it_back(win, lib, app):
     assert "lena-fischer" not in win.people and win.notice.action.isVisibleTo(win.notice)
     win.notice.action.click()
     assert "lena-fischer" in win.people and win.current.stem == "lena-fischer"
+
+
+# ---- 12. the tag filter is a pop-up button, not a heading
+def test_tag_filter_reads_as_a_control_and_says_when_it_filters(win, app):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+    _shown(win, app)
+    tf = win.tag_filter
+    assert tf.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    assert tf.width() < win.list.width()                 # as wide as its text, caret beside it
+    win.search.setFocus()
+    app.processEvents()
+    wheel = QWheelEvent(QPointF(5, 5), QPointF(tf.mapToGlobal(QPoint(5, 5))), QPoint(0, 0), QPoint(0, -120),
+                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(tf, wheel)
+    assert tf.currentIndex() == 0                        # scrolling past it changes nothing
+    tf.setCurrentIndex(tf.findText("faculty"))
+    assert win.visible_stems() == ["alex-morgan"]
+    assert "faculty" in win.count_label.text() and "1 / 4" in win.count_label.text()
+    tf.setCurrentIndex(0)
+    assert "faculty" not in win.count_label.text()
+    win.hide()
+
+
+# ---- 13. a cut-short row shows the full name, not the file name
+def test_row_tooltip_is_the_name_and_detail(win):
+    from forest.gui.people import STEM_ROLE
+    item = next(win.list.item(i) for i in range(win.list.count())
+                if win.list.item(i).data(STEM_ROLE) == "lena-fischer")
+    tip = item.toolTip()
+    p = win.people["lena-fischer"]
+    assert p.name in tip and "GIS analyst" in tip and ".md" not in tip
+
+
+# ---- 14. F6 moves between the sidebar and the content
+def test_f6_moves_between_sidebar_and_content(win, app):
+    _active(win, app)
+    assert win.select("lena-fischer")
+    win.list.setFocus()
+    app.processEvents()
+    for key in ("F6", "Shift+F6"):
+        QTest.keySequence(win, key)
+        app.processEvents()
+        focus = QApplication.focusWidget()
+        assert focus is not None and win.content.isAncestorOf(focus) and not win.sidebar.isAncestorOf(focus)
+        QTest.keySequence(win, key)
+        app.processEvents()
+        assert QApplication.focusWidget() is win.list
+    win.toggle_sidebar()                                 # one area left: focus stays in the content
+    QTest.keySequence(win, "F6")
+    app.processEvents()
+    assert win.content.isAncestorOf(QApplication.focusWidget())
+    win.toggle_sidebar()
+    assert "F6" in [k.toString() for k in win.act_next_pane.shortcuts()]
+    win.hide()
+
+
+# ---- hooks from Today and the dialogs area
+def test_today_find_person_goes_to_search(win, app):
+    _active(win, app)
+    assert win.show_reminders()
+    win.reminders_page.find_person_requested.emit()
+    app.processEvents()
+    assert win.focusWidget() is win.search              # the window's focus, active or not
+    win.hide()

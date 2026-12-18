@@ -32,7 +32,6 @@ from ..vault import ConflictError, Library, ReadOnlyError
 from ..vault.frontmatter import Document, FrontmatterError
 from .storage import StorageActions, IdleLock, confirm
 from .capture_page import CapturePage
-from ..vault import batch
 from ..vault import trash
 from ..vault.body import CANCELLED, BodyError
 from ..vault.person import BadField, Person
@@ -82,7 +81,7 @@ def not_a_library_text(lib: Library) -> str:
     if not root.is_dir():
         return tr("找不到这个文件夹，可能已经被移走或删掉了。\n\n{where}", where=where)
     if people.is_symlink():
-        return (tr("这里的 people 是软链接。为了不读到库以外的文件，forest 只打开真实的 people 文件夹。请把它换成真正的文件夹再打开。\n\n{where}", where=where))
+        return (tr("这里的 people 是软链接。为了不读到库以外的文件，Forest 只打开真实的 people 文件夹。请把它换成真正的文件夹再打开。\n\n{where}", where=where))
     if people.exists() and not people.is_dir():
         return tr("这里的 people 不是文件夹。\n\n{where}", where=where)
     return tr("请选择里面有 people 文件夹的那个目录。\n\n{where}", where=where)
@@ -519,6 +518,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.editor = PersonEditor(confirm_link=lambda url: self.prompter.confirm_link(self, url),
                                    today=today)
         self.editor.due_days = lambda: self.settings.due_days
+        self.editor.ask_important_date = lambda today, current: self.prompter.important_date(self, today, current)
         self.editor.edited.connect(self._update_title)
         self.editor.message.connect(lambda m: self.notify(m, 8000))
         self.editor.btn_contact.clicked.connect(self.action_contact)
@@ -564,7 +564,6 @@ class MainWindow(StorageActions, QMainWindow):
         self.empty_secondary.clicked.connect(lambda: self._empty_actions[1]())
         self.empty_button = QPushButton()
         self.empty_button.setProperty("primary", True)
-        self.empty_button.setDefault(True)
         self.empty_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.empty_button.clicked.connect(lambda: self._empty_actions[0]())
         # Primary on the trailing side, as in every Forest dialog.
@@ -572,7 +571,7 @@ class MainWindow(StorageActions, QMainWindow):
         row.addWidget(self.empty_button)
         row.addStretch(1)
         ev.addLayout(row)
-        self.empty_link = QPushButton(tr("从加密文件导入…"))
+        self.empty_link = QPushButton(tr("导入加密副本…"))
         self.empty_link.setProperty("flat", True)
         self.empty_link.setObjectName("EmptyLink")
         self.empty_link.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -600,6 +599,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.reminders_page.settings_requested.connect(self.action_reminder_settings)
         self.reminders_page.act.connect(self.today_action)
         self.reminders_page.undo_requested.connect(self.undo_today)
+        self.reminders_page.find_person_requested.connect(self.focus_search)
 
         self.content = _PageStack()
         self.content.addWidget(self.empty)
@@ -694,8 +694,8 @@ class MainWindow(StorageActions, QMainWindow):
         self.recent_menu.setToolTipsVisible(True)
         m.addSeparator()
         self.act_import_contacts = self._action(tr("导入通讯录…"), self.action_import_contacts, menu=m)
-        self.act_import = self._action(tr("从加密文件导入…"), self.action_import, menu=m)
-        self.act_export = self._action(tr("加密导出…"), self.action_export, menu=m)
+        self.act_import = self._action(tr("导入加密副本…"), self.action_import, menu=m)
+        self.act_export = self._action(tr("导出加密副本…"), self.action_export, menu=m)
         lock, change_password, export_plain = self.private_actions
         m.addAction(export_plain)
         m.addSeparator()
@@ -770,9 +770,9 @@ class MainWindow(StorageActions, QMainWindow):
         v.addSeparator()
         self.act_sidebar = self._action(tr("隐藏边栏"), self.toggle_sidebar,
                                         [QKeySequence("Ctrl+Alt+S")], v)
-        self.act_next_pane = self._action(tr("移到下一个区域"), lambda: self.focus_next_pane(True),
+        self.act_next_pane = self._action(tr("移到下一个区域"), self.focus_next_pane,
                                           [QKeySequence("F6")], v)
-        self.act_prev_pane = self._action(tr("移到上一个区域"), lambda: self.focus_next_pane(False),
+        self.act_prev_pane = self._action(tr("移到上一个区域"), self.focus_next_pane,
                                           [QKeySequence("Shift+F6")], v)
         v.addSeparator()
         self.act_fullscreen = self._action(tr("进入全屏幕"), self.toggle_fullscreen,
@@ -847,8 +847,9 @@ class MainWindow(StorageActions, QMainWindow):
         self._fill_recent_rows()
 
     def clear_recent(self) -> None:
-        current = str(self.library.root) if self.library is not None else ""
-        self.settings.recent_libraries = [current] if current else []
+        """清除菜单 empties the list (HIG Open Recent); the library to reopen at
+        launch is kept, as it is a separate setting."""
+        self.settings.recent_libraries = []
         self._save_settings()
         self._rebuild_recent()
 
@@ -860,7 +861,9 @@ class MainWindow(StorageActions, QMainWindow):
         name = Path(path).name or path
         choice = self.prompter.choice(self, tr("找不到「{name}」", name=name), tr(
             "这个库可能在没有插上的 U 盘里，或者文件夹已经移走了。\n\n{where}", where=_breakable(Path(path))), [
-            ("cancel", tr("取消"), ""), ("forget", tr("从列表中移除"), ""),
+            # HIG Alerts: the third button on the leading side, Cancel next
+            # to the default one.
+            ("forget", tr("从列表中移除"), "aside"), ("cancel", tr("取消"), ""),
             ("other", tr("选择其他库…"), "primary")])
         if choice == "forget":
             self.settings.forget_library(path)
@@ -1062,13 +1065,13 @@ class MainWindow(StorageActions, QMainWindow):
         target.setFocus(Qt.FocusReason.OtherFocusReason)
         return True
 
-    def focus_next_pane(self, forward: bool = True) -> None:
+    def focus_next_pane(self) -> None:
         """F6 / Shift+F6, the Linux and Windows way to move between a
         window's areas (HIG Focus and selection: Tab-like moves between
-        focus groups such as the sidebar)."""
+        focus groups such as the sidebar).  With two areas, either key
+        moves to the other one."""
         focus = self.focusWidget()
         in_sidebar = focus is not None and self.sidebar.isAncestorOf(focus)
-        del forward              # two areas: either direction moves to the other one
         if in_sidebar or self.sidebar.isHidden():
             if not self.focus_content():
                 self.focus_sidebar()
@@ -1277,10 +1280,10 @@ class MainWindow(StorageActions, QMainWindow):
         (HIG Feedback); an empty folder can become a new library at once."""
         root = lib.root
         empty = root.is_dir() and not root.is_symlink() and not any(root.iterdir())
-        choices = [("cancel", tr("取消"), "")]
-        if empty:
-            choices.append(("create", tr("在这里新建库"), ""))
-        choices.append(("other", tr("选择其他文件夹…"), "primary"))
+        # HIG Alerts: the third button on the leading side, Cancel next to
+        # the default one.
+        choices = [("create", tr("在这里新建库"), "aside")] if empty else []
+        choices += [("cancel", tr("取消"), ""), ("other", tr("选择其他文件夹…"), "primary")]
         choice = self.prompter.choice(self, tr("不是库目录"), not_a_library_text(lib), choices)
         if choice == "create":
             return self._create_library_at(root)
@@ -1299,14 +1302,8 @@ class MainWindow(StorageActions, QMainWindow):
         return self.activate_library(Library(dest))
 
     def activate_library(self, lib):
-        if batch.pending(lib):
-            if not confirm(self, tr("速记"), tr("发现未完成的归档。仅在信任此库时恢复原文件并移除该次新增的人物。"), tr("恢复")):
-                return False
-            try:
-                batch.recover(lib)
-            except Exception:
-                self.prompter.info(self, tr("速记"), tr("恢复失败，请检查资料库。"))
-                return False
+        if not self.recover_capture(lib):
+            return False
         self.capture_page.reset()
         self._today_undo = None
         self._trash_undo = None
@@ -1507,10 +1504,7 @@ class MainWindow(StorageActions, QMainWindow):
                 self.prompter.info(self, tr("只读文件"), tr("文件只读、已不可安全访问，或保存后会超过 5 MiB。"))
                 return False
             except ConflictError as e:
-                choice = self.prompter.conflict(self, p.name, e.reason)
-                if choice == "diff":
-                    self.prompter.show_diff(self, tr("和磁盘上的版本对比"), self._diff_with_disk(p))
-                    continue
+                choice = self.prompter.conflict(self, p.name, e.reason, lambda: self._diff_with_disk(p))
                 if choice == "reload":
                     self.reload_current(force=True)
                     return False
@@ -1550,7 +1544,7 @@ class MainWindow(StorageActions, QMainWindow):
         except OSError:
             self.prompter.info(self, tr("没能另存"), tr("请检查资料库状态。"))
             return False
-        self.prompter.info(self, tr("已另存为副本"), tr("你的版本保存在 {name}，原文件没有改动。", name=target.name))
+        self.notify(tr("你的版本保存在 {name}，原文件没有改动。", name=target.name))
         self.reload_current(force=True)
         self.rescan()
         return True
@@ -1864,7 +1858,7 @@ class MainWindow(StorageActions, QMainWindow):
                 earliest = max(today, task.due or today) + dt.timedelta(days=1)
                 title = task.title or task.text
                 day = extra or self.prompter.postpone(
-                    self, tr("推迟这件事"), tr("「{task}」（{name}）推迟到哪天？", task=title, name=name),
+                    self, tr(tv.CHANGE_DUE if task.due else tv.SET_DUE), tr("「{task}」（{name}）推迟到哪天？", task=title, name=name),
                     earliest, earliest)
                 if day is None:
                     return False
@@ -2038,7 +2032,7 @@ class MainWindow(StorageActions, QMainWindow):
             self.notify(tr("界面语言已经是这个了。"), 6000)
             return
         if not self.restart_for_language(lang):
-            self.notify(tr("下次启动 forest 时换成新的界面语言。"), 10000)
+            self.notify(tr("下次启动 Forest 时换成新的界面语言。"), 10000)
 
     def restart_for_language(self, lang: str) -> bool:
         """Ask to restart now.  True when this window has closed the way a
@@ -2129,10 +2123,9 @@ class MainWindow(StorageActions, QMainWindow):
         except OSError as e:
             self.prompter.info(self, tr("没能添加到应用菜单"), str(e) or type(e).__name__)
             return False
-        self.prompter.info(self, tr("已添加到应用菜单"),
-                           tr("在应用菜单的「办公」里能找到 Forest，它启动的是 {image}。以后把这个文件挪了位置或换了新版本，"
-                              "再到「设置 › 通用」里点一次「添加到应用菜单」就行。「库 › 卸载 Forest…」会把菜单项一起删掉。",
-                              image=image))
+        self.notify(tr("在应用菜单的「办公」里能找到 Forest，它启动的是 {image}。以后把这个文件挪了位置或换了新版本，"
+                       "再到「设置 › 通用」里点一次「添加到应用菜单」就行。「库 › 卸载 Forest…」会把菜单项一起删掉。",
+                       image=image), 15000)
         return True
 
     # ------------------------------------------------------------ uninstall
@@ -2234,20 +2227,20 @@ class MainWindow(StorageActions, QMainWindow):
         src, dest, passphrase = r
         try:
             result = self.vault_prompts.run_busy(
-                self, tr("正在解密…"), tr("正在核对口令并解开文件，大约一秒。"),
+                self, tr("正在解密…"), tr("正在核对密码并解开文件，大约一秒。"),
                 lambda: vaultcrypt.import_library(src, dest, passphrase))
         except vaultcrypt.WrongPassphraseOrDamaged:
-            self.prompter.info(self, tr("解不开"), tr("口令不对，或者文件被改动过、损坏了。没有写任何文件。"))
+            self.prompter.info(self, tr("解不开"), tr("密码不对，或者文件被改动过、损坏了。没有写任何文件。"))
             return False
         except vaultcrypt.NotAnExport:
-            self.prompter.info(self, tr("不是加密导出文件"), tr("这个文件不是 forest 导出的加密文件。"))
+            self.prompter.info(self, tr("不是加密导出文件"), tr("这个文件不是 Forest 导出的加密文件。"))
             return False
         except vaultcrypt.DestinationNotEmpty:
             self.prompter.info(self, tr("没有导入"), tr("目标文件夹已经有东西了。导入只会解到新的空文件夹，"
                                "已有的文件一个都没动。"))
             return False
         except vaultcrypt.UnsupportedExport:
-            self.prompter.info(self, tr("没有导入"), tr("这个文件的格式版本或参数不受支持，可能来自更新版本的 forest。"))
+            self.prompter.info(self, tr("没有导入"), tr("这个文件的格式版本或参数不受支持，可能来自更新版本的 Forest。"))
             return False
         except vaultcrypt.UnsafeArchive:
             self.prompter.info(self, tr("没有导入"), tr("文件里有导出时不会出现的内容，已拒绝，没有写任何文件。"))

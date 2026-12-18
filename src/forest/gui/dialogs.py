@@ -736,16 +736,10 @@ class Prompter:
             dlg.button_for["copy"].setFocus()
         return dlg.exec_choice()
 
-    def show_diff(self, parent, title: str, text: str) -> None:
-        dlg = _Shell(parent, title, tr("以 - 开头的行是磁盘上的版本，以 + 开头的是你这里的版本。"), width=760)
-        dlg.resize(780, 540)
-        view = QPlainTextEdit(dlg)
-        view.setObjectName("DiffView")
-        view.setReadOnly(True)
-        view.setPlainText(text or tr("（没有差异）"))
-        dlg.body.addWidget(view, 1)
-        dlg.add_button(tr("关闭"), dlg.accept, primary=True)
-        dlg.exec()
+    def important_date(self, parent, today, current=None):
+        from .important_dates import DateDialog
+        dlg = DateDialog(parent, today, current)
+        return dlg.entry if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     def confirm_link(self, parent, url: str) -> bool:
         host = QUrl(url).host(QUrl.ComponentFormattingOption.FullyEncoded)
