@@ -406,3 +406,51 @@ def test_postpone_dialog_button_repeats_its_title(app):
         dlg = PostponeDialog(None, i18n.tr(title), "?", day, day)
         assert dlg.ok_button.text() == i18n.tr(title)
         dlg.deleteLater()
+
+
+def test_ahead_days_are_a_note_under_coming_up_and_settings_sit_by_the_date(app, lib):
+    """The subtitle is just the date; 「提前 n 天」 is a note under 即将到来,
+    and 提醒设置… lines up with the subtitle (HIG Writing: the most
+    important information first)."""
+    page = make_page(people_of(lib))
+    assert "7" not in page.subtitle.text().replace("2027", "")
+    assert page.rows_in(tv.SECTION_UPCOMING)
+    lay = page.column_lay
+    widgets = [lay.itemAt(i).widget() for i in range(lay.count())]
+    heads = page._heads()
+    start = widgets.index(heads[page.section_titles().index(tv.SECTION_UPCOMING)])
+    nxt = next(w for w in widgets[start + 1:] if w.objectName() == "SectionHead")
+    notes = [w for w in widgets[start + 1:widgets.index(nxt)] if w.objectName() == "Hint"]
+    assert [n.text() for n in notes] == [i18n.trn("约好的联系提前 {n} 天列在这里。", 7)]
+    sub, btn = page.subtitle, page.btn_settings
+    sub_mid = sub.mapTo(page, sub.rect().center()).y()
+    btn_top = btn.mapTo(page, QPoint(0, 0)).y()
+    assert btn_top <= sub_mid <= btn_top + btn.height()
+    page.deleteLater()
+
+
+def test_postpone_dialog_marks_the_date_it_rejects(app):
+    """A day too early is marked on the date field itself, and the mark goes
+    once the date is edited (HIG Writing: show the error by the problem)."""
+    from forest.gui.dialogs import PostponeDialog
+    day = TODAY + dt.timedelta(days=1)
+    dlg = PostponeDialog(None, i18n.tr("推迟提醒"), "?", day, day)
+    dlg.show()
+    line = dlg.date.line
+    line.setText(TODAY.isoformat())
+    dlg.ok_button.click()
+    QApplication.processEvents()
+    assert dlg.isVisible() and dlg.result() != dlg.DialogCode.Accepted
+    assert line.property("invalid") is True
+    assert not dlg.error.isHidden() and day.isoformat() in dlg.error.text()
+    assert line.accessibleDescription() == dlg.error.text()
+    line.setFocus()
+    QTest.keyClick(line, Qt.Key.Key_End)
+    QTest.keyClick(line, Qt.Key.Key_Backspace)
+    QTest.keyClicks(line, str(day.day % 10))
+    assert not line.property("invalid")
+    assert dlg.error.isHidden()
+    line.setText(day.isoformat())
+    dlg.ok_button.click()
+    assert dlg.result() == dlg.DialogCode.Accepted and dlg.values() == day
+    dlg.deleteLater()
