@@ -16,7 +16,7 @@ import pytest
 
 QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -60,6 +60,10 @@ def shown(app):
     for dlg in opened:
         dlg.close()
         dlg.deleteLater()
+    # processEvents() does not deliver DeferredDelete outside a running event
+    # loop.  Left pending, these dialogs were destroyed inside the next test's
+    # nested loop (an import's progress dialog), which crashed Python.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()
 
 
