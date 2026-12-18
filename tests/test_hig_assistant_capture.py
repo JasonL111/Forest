@@ -423,7 +423,7 @@ def test_capture_retry_uses_the_analyzed_text_and_lock_forgets_it(win, monkeypat
             texts.append(text)
 
         def detail(self, m):
-            return []
+            return [], []
 
     class NowThread:
         def __init__(self, target, daemon):
