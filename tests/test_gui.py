@@ -1109,17 +1109,16 @@ def test_contact_dialog_values(app):
     d.deleteLater()
 
 
-BUNDLED = ["Noto Sans", "JetBrains Mono", "LXGW WenKai", "Source Han Sans CN"]
+BUNDLED = ["Noto Sans", "JetBrains Mono", "Source Han Sans CN"]
 
 
 @pytest.mark.parametrize("installed, chinese, expected", [
-    (BUNDLED, "wenkai", ["JetBrains Mono", "LXGW WenKai", "Noto Sans"]),
     (BUNDLED, "sourcehan", ["JetBrains Mono", "Source Han Sans CN", "Noto Sans"]),
     (BUNDLED, "nonsense", ["JetBrains Mono", "Source Han Sans CN", "Noto Sans"]),          # unknown: the default
+    # 霞鹜文楷 is gone: an older setting gets 思源黑体, even with WenKai installed.
+    (BUNDLED + ["LXGW WenKai"], "wenkai", ["JetBrains Mono", "Source Han Sans CN", "Noto Sans"]),
     (["Noto Sans CJK SC", "JetBrains Mono NL"], "sourcehan", ["JetBrains Mono NL", "Noto Sans CJK SC", "Noto Sans"]),
-    (["lxgw wenkai screen"], "wenkai", ["lxgw wenkai screen", "Noto Sans"]),
-    (["Source Han Sans CN"], "wenkai", ["Noto Sans"]),        # the chosen font is missing: no stand-in
-    (["Noto Sans", "Inter", "Alibaba PuHuiTi 3.0"], "wenkai", ["Noto Sans"]),
+    (["Noto Sans", "Inter", "Alibaba PuHuiTi 3.0"], "sourcehan", ["Noto Sans"]),   # missing: no stand-in
 ])
 def test_font_families(installed, chinese, expected):
     from forest.gui.theme import font_families
@@ -1145,16 +1144,12 @@ def test_avatar_letter_is_not_bold(app):
     assert used == [QFont.Weight.Medium]
 
 
-def test_chinese_font_setting(win, tmp_path):
+def test_chinese_font_is_source_han_sans_only(win):
     from forest import settings as settings_mod
     from forest.gui import theme
     assert win.settings.chinese_font == "sourcehan"
-    win.action_chinese_font("wenkai")                    # 设置 › 通用 › 中文字体
-    assert win.settings.chinese_font == "wenkai"
-    assert settings_mod.load(tmp_path / "cfg" / "settings.json").chinese_font == "wenkai"
-    win.action_chinese_font("sourcehan")
-    assert settings_mod.load(tmp_path / "cfg" / "settings.json").chinese_font == "sourcehan"
-    assert set(theme.CHINESE_FONTS) == set(settings_mod.CHINESE_FONTS)
+    assert set(theme.CHINESE_FONTS) == set(settings_mod.CHINESE_FONTS) == {"sourcehan"}
+    assert not hasattr(win, "action_chinese_font")
 
 
 def test_ui_language_setting(win, tmp_path, monkeypatch):
@@ -1313,13 +1308,13 @@ def test_chinese_font_setting_is_checked_on_load(tmp_path):
     from forest import settings as settings_mod
     p = tmp_path / "settings.json"
     assert settings_mod.load(p).chinese_font == "sourcehan"
-    p.write_text(json.dumps({"chinese_font": "wenkai"}))
-    assert settings_mod.load(p).chinese_font == "wenkai"
+    p.write_text(json.dumps({"chinese_font": "wenkai"}))         # 霞鹜文楷 was removed
+    assert settings_mod.load(p).chinese_font == "sourcehan"
     p.write_text(json.dumps({"chinese_font": "Comic Sans"}))
     assert settings_mod.load(p).chinese_font == "sourcehan"
 
 
-@pytest.mark.parametrize(("key", "size"), [("sourcehan", 11), ("wenkai", 12)])
+@pytest.mark.parametrize(("key", "size"), [("sourcehan", 11), ("wenkai", 11)])
 def test_ui_font_keeps_weight_and_sizes_to_choice(app, key, size):
     from PySide6.QtGui import QFont
     from forest.gui.theme import ui_font
@@ -1344,10 +1339,8 @@ def test_chinese_font_applies_to_fixed_text_sizes(app):
         label.ensurePolished()
         assert app.font().pointSizeF() == 10.5
         assert label.font().pixelSize() == 26
-        th.set_chinese("wenkai")
-        assert app.font().pointSizeF() == 11.5
-        assert label.font().pixelSize() == 27
-        th.set_chinese("sourcehan")
+        th.set_chinese("wenkai")                         # removed: stays on 思源黑体
+        assert th.chinese == "sourcehan"
         assert app.font().pointSizeF() == 10.5
         assert label.font().pixelSize() == 26
     finally:

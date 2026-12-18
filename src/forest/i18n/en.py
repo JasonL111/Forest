@@ -421,7 +421,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "下次启动 Forest 时换成新的界面语言。": "The new language takes effect the next time Forest starts.",
     "现在重启": "Restart Now",
     "稍后": "Later",
-    "中文字体": "Chinese font",
     "添加到应用菜单": "Add to Application Menu",
     "{shown} / {n} 人": ("{shown} of {n} person", "{shown} of {n} people"),
     "{n} 人": ("{n} person", "{n} people"),
@@ -667,7 +666,6 @@ EN: dict[str, str | tuple[str, str]] = {
 
     # ---- fonts
     "思源黑体": "Source Han Sans",
-    "霞鹜文楷": "LXGW WenKai",
 
     # ---- encrypted export and import
     "选择…": "Choose…",
@@ -1193,7 +1191,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "界面语言": "Language",
     "应用菜单": "Application menu",
     "提前列出": "List ahead",
-    "界面语言在 Forest 重新打开后生效。中文字体立即生效。": "A new language is used once Forest opens again. The Chinese font changes right away.",
+    "界面语言在 Forest 重新打开后生效。": "A new language is used once Forest opens again.",
     "Forest 已在应用菜单的「办公」里。": "Forest is in the Office section of the application menu.",
     "在应用菜单里加一项，启动这个 AppImage。": "Adds an item to the application menu that starts this AppImage.",
     "下次联系和待办截止日期在这么多天之内，就列在「即将到来」。联系频率在每个人的资料里设置。": "Planned contacts and to-do due dates within this many days are listed under Coming Up. Set how often to keep in touch in each profile.",

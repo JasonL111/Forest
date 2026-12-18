@@ -6,7 +6,7 @@ Cancel; it opens on the pane used last; minimize and maximize are off; Esc
 and Ctrl+W close it.  It gathers what used to be spread over the 设置 menu,
 a content page and dialogs:
 
-- 通用 (General): 界面语言, 中文字体, and in the AppImage 应用菜单.
+- 通用 (General): 界面语言, and in the AppImage 应用菜单.
 - 提醒 (Reminders): how many days ahead 「今天」 lists people.
 - 本地模型 (Local Model): ``model_page.ModelPage`` as a pane.
 
@@ -15,7 +15,7 @@ a content page and dialogs:
 
 ``SettingsWindow(main_window, parent=None)`` reads and writes through the
 main window: ``settings``, ``models``, ``_save_settings()``,
-``action_ui_language(key)``, ``action_chinese_font(key)``,
+``action_ui_language(key)``,
 ``refresh_reminders()``, ``editor.refresh_promises()``, ``appimage`` and
 ``action_add_to_menu()``.  Nothing here touches the network or the notes.
 """
@@ -162,7 +162,7 @@ def _left(w: QWidget) -> QWidget:
 
 
 class GeneralPane(QWidget):
-    """界面语言, 中文字体 and, when run from an AppImage, 应用菜单."""
+    """界面语言 and, when run from an AppImage, 应用菜单."""
 
     def __init__(self, main):
         super().__init__()
@@ -173,18 +173,11 @@ class GeneralPane(QWidget):
             self.language.addItem(label, key)
         self.language.setMinimumWidth(180)
         self.language.activated.connect(self._language_chosen)
-        self.font = ChevronCombo()
-        for key, (label, _names) in theme.CHINESE_FONTS.items():
-            self.font.addItem(tr(label), key)
-        self.font.setMinimumWidth(180)
-        self.font.activated.connect(self._font_chosen)
         card = _Card()
         card.add_row(tr("界面语言"), _left(self.language))
-        card.add_row(tr("中文字体"), _left(self.font))
-        # The row labels sit on the holders, so name the controls themselves.
+        # The row label sits on the holder, so name the control itself.
         self.language.setAccessibleName(tr("界面语言"))
-        self.font.setAccessibleName(tr("中文字体"))
-        widgets: list[QWidget] = [card, _hint(tr("界面语言在 Forest 重新打开后生效。中文字体立即生效。"))]
+        widgets: list[QWidget] = [card, _hint(tr("界面语言在 Forest 重新打开后生效。"))]
 
         # Only in the AppImage: an optional menu entry pointing at its file.
         self.menu_card = _Card()
@@ -214,7 +207,6 @@ class GeneralPane(QWidget):
     def load(self) -> None:
         s = self.main.settings
         self.language.setCurrentIndex(max(0, self.language.findData(s.ui_language)))
-        self.font.setCurrentIndex(max(0, self.font.findData(s.chinese_font)))
         image = self._image()
         self.menu_card.setVisible(image is not None)
         if image is not None:
@@ -229,12 +221,6 @@ class GeneralPane(QWidget):
             self.main.action_ui_language(key)
         if self.isVisible():
             self.load()
-
-    def _font_chosen(self, i: int) -> None:
-        key = self.font.itemData(i)
-        if key in theme.CHINESE_FONTS and key != self.main.settings.chinese_font:
-            self.main.action_chinese_font(key)
-        self.load()
 
     def _add_to_menu(self) -> None:
         self.main.action_add_to_menu()

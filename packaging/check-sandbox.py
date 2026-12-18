@@ -53,7 +53,7 @@ with TemporaryDirectory() as directory:
         assert bundle.refresh_menu_icon()
         assert bundle.menu_icon().read_bytes() == (root / "data" / "forest.svg").read_bytes()
         assert bundle.menu_entry().read_bytes() == entry
-    # A source-only i18n change is not sufficient: exercise the menu in
+    # A source-only i18n change is not sufficient: exercise the setting in
     # the actual packaged modules, then reload the setting with no real vault.
     from forest import i18n, settings
     from forest.gui.dialogs import Prompter
@@ -106,9 +106,11 @@ with TemporaryDirectory() as directory:
             assert titles[:3] == [i18n.tr("身份"), i18n.tr("基本信息"), i18n.tr("重要日期")]
             assert "7" in window.editor.birthday_status.text()
             window.editor.set_person(None)
-            # The interface language is chosen in Settings › General (HIG Settings).
-            selector = window.settings_window().general.language
-            assert {selector.itemData(i) for i in range(selector.count())} == {"", "zh", "en"}
+            # 设置 › 通用 › 界面语言, in Settings › General (HIG Settings).
+            prefs = window.settings_window()
+            prefs.open("general")
+            selector = prefs.general.language
+            assert [selector.itemData(i) for i in range(selector.count())] == ["", "zh", "en"]
             index = selector.findData(target)
             selector.setCurrentIndex(index)
             selector.activated.emit(index)
@@ -116,6 +118,7 @@ with TemporaryDirectory() as directory:
             # The restart offer, with a command to start the packaged forest again.
             assert prompter.asked == [(target, True)], prompter.asked
             assert window.restart_command is None
+            prefs.close()
             window.close()
         i18n.set_language("en")
     print("Interface language setting, persistence and restart offer verified with bundled Qt", flush=True)

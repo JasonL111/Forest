@@ -2049,20 +2049,6 @@ class MainWindow(StorageActions, QMainWindow):
         self.restart_command = None
         return False
 
-    def action_chinese_font(self, key: str) -> None:
-        """设置 › 通用 › 中文字体: switch at once and remember it."""
-        if key not in theme.CHINESE_FONTS:
-            return
-        if key == self.settings.chinese_font:
-            return
-        self.settings.chinese_font = key
-        self._save_settings()
-        theme.set_chinese_font(key)
-        # avatars drawn into pixmaps keep the old font until redrawn
-        self.editor.refresh_avatar()
-        self.refresh_reminders()
-        self.list.viewport().update()
-
     # ---------------------------------------------------------------- model
     def show_model(self) -> bool:
         """本地模型 (from 助手 and 速记): the Settings window on its Local

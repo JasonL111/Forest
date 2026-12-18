@@ -69,7 +69,6 @@ Flatpak 版只有 Vulkan 后端，笔记库通过系统的文件选择门户授�
 | llama.cpp | MIT |
 | bubblewrap | LGPL-2.0-or-later |
 | JetBrains Mono | OFL-1.1 |
-| 霞鹜文楷（LXGW WenKai） | OFL-1.1 |
 | 思源黑体（Source Han Sans） | OFL-1.1 |
 | PyYAML | MIT |
 | cryptography | Apache-2.0 或 BSD-3-Clause |

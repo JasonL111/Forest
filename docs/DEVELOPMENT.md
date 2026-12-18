@@ -56,7 +56,7 @@ Forest 全产品直接采用 [Apple Human Interface Guidelines（HIG）](https:/
 
 以下规则由 HIG 落到 Forest，所有页面共用。共享样式在 `theme.py`，共享控件在 `widgets.py` 和 `dialogs.py`，不要在页面里另写一套。
 
-- **层级**：每页一个页面标题（`#Display`），区块标题用 `#CardTitle`，字段名用 `#FieldLabel`，说明用 `#Hint`。同一层级在各页面大小、字重和位置一致。字体保留 JetBrains Mono 和所选中文字体，等宽字体在长文本处限制书写宽度。
+- **层级**：每页一个页面标题（`#Display`），区块标题用 `#CardTitle`，字段名用 `#FieldLabel`，说明用 `#Hint`。同一层级在各页面大小、字重和位置一致。字体保留 JetBrains Mono 和思源黑体，等宽字体在长文本处限制书写宽度。
 - **颜色**：只用 `Tokens` 里的语义颜色，深浅外观各自检查对比度。红色（`danger`）只表示删除、移除等破坏性操作和错误。状态同时用文字表达，不只靠颜色；错误提示用 `tone="error"`，并放在出错的字段旁边。
 - **焦点与选中**：键盘焦点统一为 2 px 强调色描边。列表选中行在列表有焦点时填强调色，没有焦点时用灰色。不可用的控件变暗（`tertiary`），按钮外观不能让人误以为可点。
 - **控件**：数值用 `widgets.Stepper`，固定选项用 `ChevronCombo`，开关用 `Switch`。卡片字段经 `_Card.add_row` 添加，标签会成为字段的无障碍名称；自绘或图标按钮要另设 `setAccessibleName`。
@@ -106,7 +106,7 @@ packaging/build.sh
 
 输出在 `dist/`：AppImage、它的 `.sha256`，以及记录各组件版本和来源的 `BUNDLE.json`。各组件的许可证文本放在 AppImage 内的 `licenses/` 目录。第一次构建要编译 llama.cpp，需要十几分钟；之后有缓存。
 
-AppImage 的组成：Python 3.13、PySide6/Qt 6、PyYAML、cryptography、llama-server（Vulkan）、bubblewrap、JetBrains Mono、霞鹜文楷（Regular、Medium）和思源黑体（简体中文子集的 Regular、Medium、Bold）。有 FUSE 3（`fusermount3`）时直接挂载运行；没有时先解到 `$TMPDIR` 的临时目录，退出时删除，启动会慢几秒。
+AppImage 的组成：Python 3.13、PySide6/Qt 6、PyYAML、cryptography、llama-server（Vulkan）、bubblewrap、JetBrains Mono 和思源黑体（简体中文子集的 Regular、Medium、Bold）。有 FUSE 3（`fusermount3`）时直接挂载运行；没有时先解到 `$TMPDIR` 的临时目录，退出时删除，启动会慢几秒。
 
 ### Flatpak
 
