@@ -134,7 +134,7 @@ def tree(root: Path) -> dict[str, bytes]:
 def test_menu_entries(app, tmp_path, prompts):
     w = MainWindow(settings_mod.Settings(), settings_path=tmp_path / "s.json", prompter=prompts)
     titles = [a.text() for a in w.menuBar().actions()[0].menu().actions()]
-    assert "加密导出…" in titles and "从加密文件导入…" in titles
+    assert "导出加密副本…" in titles and "导入加密副本…" in titles
     assert not w.act_export.isEnabled()        # nothing to export without a library
     assert w.act_import.isEnabled()
     w.deleteLater()

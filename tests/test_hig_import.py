@@ -312,3 +312,211 @@ def test_result_message_unchanged_when_finished(app):
     assert text.startswith("新建 1 人，合并 1 人，跳过 2 人。")
     out.failed = ["X"]
     assert import_dialog.result_message(out)[0] == "部分没有导入"
+
+
+# ------------------------------------------- welcome, recent, not a library
+# HIG Writing (blank screens), The menu bar (Open Recent), Alerts, Launching.
+
+from forest import settings as settings_mod, vaultcrypt as vc  # noqa: E402
+from forest.gui import dialogs, vault_dialogs  # noqa: E402
+from forest.gui.main_window import MainWindow, recent_labels  # noqa: E402
+
+
+class _Prompter:
+    """Records each choice with its button kinds; answers from a queue."""
+
+    def __init__(self):
+        self.asked, self.answers = [], []
+
+    def choice(self, parent, title, text, choices):
+        self.asked.append((title, [(k, kind) for k, _label, kind in choices]))
+        return self.answers.pop(0) if self.answers else "cancel"
+
+    def info(self, parent, title, text):
+        self.asked.append((title, []))
+
+    def choose_library(self, parent, start):
+        self.asked.append(("choose_library", []))
+        return None
+
+
+@pytest.fixture()
+def bare(app, tmp_path, monkeypatch):
+    """A window with no library, and two recent ones that are gone."""
+    for var, sub in (("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_RUNTIME_DIR", "run")):
+        (tmp_path / sub).mkdir(mode=0o700, exist_ok=True)
+        monkeypatch.setenv(var, str(tmp_path / sub))
+    s = settings_mod.Settings()
+    s.recent_libraries = [str(tmp_path / "usb" / "notes"), str(tmp_path / "home" / "work")]
+    w = MainWindow(s, settings_path=tmp_path / "cfg" / "settings.json", prompter=_Prompter())
+    w.resize(1000, 760)
+    w.show()
+    w.activateWindow()
+    app.processEvents()
+    yield w
+    w.close()
+    w.deleteLater()
+
+
+def test_recent_items_are_folder_names_and_twins_get_their_parent():
+    assert recent_labels(["/m/a/notes", "/m/b/notes", "/m/c/work"]) == [
+        "notes — /m/a", "notes — /m/b", "work"]
+
+
+def test_recent_menu_has_names_paths_in_tips_and_clear_menu(bare, app):
+    actions = [a for a in bare.recent_menu.actions() if not a.isSeparator()]
+    assert [a.text() for a in actions] == ["notes", "work", "清除菜单"]
+    assert actions[0].toolTip() == bare.settings.recent_libraries[0]
+    assert bare.recent_menu.actions()[-2].isSeparator()
+    bare.act_clear_recent.trigger()
+    app.processEvents()
+    assert bare.settings.recent_libraries == []
+    assert not bare.recent_menu.isEnabled()
+    assert bare.empty_recent.isHidden() and bare.empty_recent_title.isHidden()
+
+
+def test_library_menu_groups_new_open_then_import_and_export(bare):
+    texts = [a.text() for a in bare.menuBar().actions()[0].menu().actions()]
+    pos = {t: i for i, t in enumerate(texts)}
+    assert pos["打开库…"] + 1 == pos["最近打开"]
+    order = ["导入通讯录…", "导入加密副本…", "导出加密副本…"]
+    assert [pos[t] for t in order] == sorted(pos[t] for t in order)
+    assert pos["最近打开"] < pos["导入通讯录…"]
+
+
+def test_welcome_page_gives_next_steps_and_focus_on_create(bare, app):
+    assert bare.content.currentWidget() is bare.empty
+    assert bare.empty_title.text() == "欢迎使用 Forest"
+    assert bare.empty_button.text() == "新建库…" and bare.empty_button.property("primary")
+    assert bare.empty_secondary.text() == "打开库…"
+    # Primary on the trailing side, the link under the buttons.
+    assert bare.empty_secondary.geometry().right() < bare.empty_button.geometry().left()
+    assert bare.empty_link.isVisible() and bare.empty_link.text() == "导入加密副本…"
+    assert bare.empty_link.geometry().top() > bare.empty_button.geometry().bottom()
+    assert bare.focusWidget() is bare.empty_button
+    # Recent libraries under the buttons, named for assistive tech.
+    rows = [bare.empty_recent_lay.itemAt(i).widget() for i in range(bare.empty_recent_lay.count())]
+    assert [r.accessibleName() for r in rows] == ["打开「notes」", "打开「work」"]
+    assert bare.empty_recent.geometry().top() > bare.empty_link.geometry().bottom()
+    # Nothing that does nothing without a library looks usable.
+    assert not bare.btn_add.isEnabled() and not bare.search.isEnabled()
+
+
+def test_welcome_buttons_take_the_keyboard(bare, app, monkeypatch):
+    calls = []
+    monkeypatch.setattr(bare, "new_library", lambda private: calls.append(("new", private)))
+    bare.empty_button.setFocus()
+    QApplication.sendEvent(bare.empty_button, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space,
+                                                        Qt.KeyboardModifier.NoModifier, " "))
+    QApplication.sendEvent(bare.empty_button, QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_Space,
+                                                        Qt.KeyboardModifier.NoModifier, " "))
+    assert calls == [("new", False)]
+
+
+def test_a_missing_library_at_launch_is_a_note_not_an_alert(bare, app, lib_dir):
+    gone = bare.settings.recent_libraries[0]
+    assert not bare.open_library(gone, at_launch=True)
+    app.processEvents()
+    assert bare.prompter.asked == []
+    assert bare.empty_note.isVisible() and "notes" in bare.empty_note.text()
+    assert bare.open_library(lib_dir)
+    assert bare._missing_note == ""                # the note goes once a library is open
+
+
+def test_a_missing_recent_library_puts_remove_on_the_leading_side(bare):
+    gone = bare.settings.recent_libraries[0]
+    bare.prompter.answers = ["forget"]
+    assert not bare.open_recent(gone)
+    assert bare.prompter.asked[-1] == ("找不到「notes」", [
+        ("forget", "aside"), ("cancel", ""), ("other", "primary")])
+    assert gone not in bare.settings.recent_libraries
+    assert [a.text() for a in bare.recent_menu.actions() if not a.isSeparator()] == ["work", "清除菜单"]
+
+
+def test_not_a_library_offers_create_here_only_for_an_empty_folder(bare, tmp_path):
+    full = tmp_path / "full"
+    full.mkdir()
+    (full / "a.txt").write_text("x")
+    bare.prompter.answers = ["other"]
+    assert not bare.open_library(full)
+    assert bare.prompter.asked[-2] == ("不是库目录", [("cancel", ""), ("other", "primary")])
+    assert bare.prompter.asked[-1][0] == "choose_library"      # 选择其他文件夹… reopens the chooser
+    (tmp_path / "fresh").mkdir()
+    bare.prompter.answers = ["create"]
+    assert bare.open_library(tmp_path / "fresh")
+    assert bare.prompter.asked[-1] == ("不是库目录", [
+        ("create", "aside"), ("cancel", ""), ("other", "primary")])
+    assert (tmp_path / "fresh" / "people").is_dir()
+
+
+def test_choice_aside_button_sits_apart_on_the_leading_side(app):
+    dlg = dialogs.ChoiceDialog(None, "不是库目录", "x", [
+        ("create", "在这里新建库", "aside"), ("cancel", "取消", ""), ("other", "选择其他文件夹…", "primary")])
+    dlg.show()
+    app.processEvents()
+    b = dlg.button_for
+    assert b["create"].geometry().right() < b["cancel"].geometry().left() < b["other"].geometry().left()
+    assert b["other"].isDefault() and not b["cancel"].isDefault()
+    dlg.close()
+    dlg.deleteLater()
+
+
+# ------------------------------------------------ encrypted copy: words
+def test_encrypted_copy_uses_one_word_for_the_secret_and_title_case():
+    from forest.i18n import en
+    assert not [k for k in en.EN if "口令" in k]
+    with i18n.language_as("en"):
+        assert i18n.tr("导出加密副本…") == "Export Encrypted Copy…"
+        assert i18n.tr("导入加密副本…") == "Import Encrypted Copy…"
+        assert i18n.tr("导入加密副本") == "Import Encrypted Copy"
+        for key, title in (("解不开", "Can't Decrypt"), ("没法解密", "Can't Decrypt"),
+                           ("没有导入", "Not Imported"), ("没有导出", "Not Exported"),
+                           ("不是加密导出文件", "Not an Encrypted Export"), ("暂不打开", "Not Now")):
+            assert i18n.tr(key) == title
+        for key in ("密码不对，或者文件被改动过、损坏了。没有写任何文件。",
+                    "正在核对密码并解开文件，大约一秒。",
+                    "这个文件不是 Forest 导出的加密文件。",
+                    "这个文件的格式版本或参数不受支持，可能来自更新版本的 Forest。"):
+            text = i18n.tr(key)
+            assert "passphrase" not in text.lower() and "forest" not in text
+
+
+def test_encrypted_dialogs_are_titled_as_the_menu_items(app, tmp_path, monkeypatch):
+    shown = []
+    monkeypatch.setattr(dialogs.ChoiceDialog, "exec_choice",
+                        lambda self: shown.append([b.text() for b in self.button_for.values()]) or "later")
+    for dlg in (vault_dialogs.ExportDialog(None, str(tmp_path / "a.forest")),
+                vault_dialogs.ImportDialog(None, str(tmp_path / "restored"))):
+        assert dlg.windowTitle() in ("导出加密副本", "导入加密副本")
+        dlg.deleteLater()
+    result = vc.ImportResult(root=tmp_path / "restored", people=2, files=3)
+    assert not vault_dialogs.VaultPrompter().import_done(None, result)
+    assert shown[-1] == ["暂不打开", "打开库"]
+
+
+def test_wrong_password_on_import_says_password(bare, tmp_path, monkeypatch):
+    calls = []
+
+    class Vault:
+        def import_(self, parent, default):
+            return str(tmp_path / "x.forest"), str(tmp_path / "dest"), "x" * 12
+
+        def run_busy(self, parent, title, text, fn):
+            calls.append(text)
+            raise vc.WrongPassphraseOrDamaged("x")
+
+    monkeypatch.setattr(vc, "argon2id_available", lambda: True)
+    bare.vault_prompts = Vault()
+    assert not bare.action_import()
+    assert calls == ["正在核对密码并解开文件，大约一秒。"]
+    assert bare.prompter.asked[-1] == ("解不开", [])
+
+
+def test_command_line_asks_for_a_password(tmp_path, monkeypatch, capsys):
+    prompts = []
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": prompts.append(prompt) or "short")
+    monkeypatch.setattr(vc, "use_saved_setting", lambda: "en")
+    with i18n.language_as("en"):
+        assert vc.main(["export", str(tmp_path / "lib"), str(tmp_path / "a.forest")]) == 2
+    assert prompts == ["Password (at least 12 characters): "]
+    assert "password is too short" in capsys.readouterr().err

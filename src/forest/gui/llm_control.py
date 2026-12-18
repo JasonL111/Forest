@@ -254,10 +254,10 @@ class ModelController(QObject):
         reason = result.reason
         if flatpak.inside():
             self._set(Status("failed", tr("模型的隔离环境建不起来，模型没有启动"),
-                             hint=tr("{reason}\nforest 只在隔离环境里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
+                             hint=tr("{reason}\nForest 只在隔离环境里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
             return
         self._set(Status("failed", tr("沙箱建不起来，模型没有启动"),
-                         hint=tr("{reason}\nforest 只在沙箱里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
+                         hint=tr("{reason}\nForest 只在沙箱里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
 
     def _launch(self, m: ModelFile) -> None:
         self._cancel_verify.clear()

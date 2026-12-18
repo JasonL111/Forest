@@ -2,11 +2,11 @@
 
 Sections, all computed from the person files:
 
-* 今天 — people to get in touch with today: a 下次联系 (``next_contact``)
+* 今天要联系 — people to get in touch with today: a 下次联系 (``next_contact``)
   that is today or already past, or a 联系频率 (``contact_every``) that runs
   out exactly today (last contact + N days = today).
 * 即将到来 — the next days: birthdays and 重要日期 within their own lead
-  (seven days for a birthday), and 下次联系 dates within the 提前提醒 days.
+  (seven days for a birthday), and 下次联系 dates within the 提前列出 days (设置 › 提醒).
 * 待办事项 — open follow-ups (待跟进事项) both ways, due ones first.
 * 好久不见 — people past their 联系频率: the last contact was more than N
   days ago, or there is none yet.  A 下次联系 date still ahead means a
@@ -17,7 +17,7 @@ Sections, all computed from the person files:
 Handling an item writes plain, readable values into the person's file:
 
 * 推迟提醒 sets ``next_contact`` to the chosen day (the reason is kept), so
-  the person comes back under 今天 on that day.
+  the person comes back under 今天要联系 on that day.
 * 忽略本次 drops a due 下次联系 (``next_contact`` and ``next_reason`` are
   emptied); for someone with a 联系频率 it plans the next reminder one full
   interval from today instead (``next_contact: <today + N>``).

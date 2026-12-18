@@ -623,6 +623,9 @@ QPushButton#AddButton:disabled {{ color: {t.tertiary}; background: transparent; 
    focus, the caret next to its text (HIG Pop-up buttons) */
 #TagFilter {{ border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; }}
 #TagFilter:hover {{ background: {t.field}; color: {t.text}; }}
+/* the shared focus ring is 1 px wider than the resting border: take it off
+   the padding so the text doesn't move when focus arrives */
+#TagFilter:focus {{ background: {t.field}; color: {t.text}; padding: 1px 5px; }}
 #TagFilter:disabled {{ color: {t.tertiary}; background: transparent; }}
 #TagFilter::drop-down {{ border: none; width: 18px; }}
 #NoMatch {{ color: {t.secondary}; font-size: 13px; background: transparent; }}
@@ -670,7 +673,7 @@ QPushButton#RowAction:hover {{ background: {_mix(t.chip, t.text, 0.07)}; }}
 QPushButton#RowAction[prominent="true"] {{ background: {_mix(t.card, t.accent, 0.16) if t.dark else t.accent_soft};
                                            color: {t.accent}; font-weight: 600; }}
 QPushButton#RowAction[prominent="true"]:hover {{ background: {_mix(t.card, t.accent, 0.2) if t.dark else _mix(t.accent_soft, t.accent, 0.08)}; }}
-QPushButton#RowAction:focus {{ border: 2px solid {t.focus_ring}; padding: 2px 11px; }}
+/* (its focus ring is the shared one: QPushButton#RowAction:focus above) */
 /* end hig:today */
 /* hig:person */
 /* person page: the avatar draws its own round ring (see editor._AvatarButton) */

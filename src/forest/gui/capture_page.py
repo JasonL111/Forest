@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..capture import plain
-from ..i18n import tr, tr_noop
+from ..i18n import tr, tr_noop, trn
 from ..llm.capture import Session, Capacity, InvalidResponse, identity
 from ..vault import batch
 from ..llm import client
@@ -392,6 +392,8 @@ class CapturePage(QWidget):
         row = line(left)
         self.ref_button = link(row, "", self.refs_toggle)
         self.ref_button.setCheckable(True)
+        # Spoken without the triangle; the checked state says open or closed.
+        self.ref_button.setAccessibleName(tr("用于匹配的资料"))
         row.addStretch()
         self.refs = QPlainTextEdit()
         self.refs.setObjectName("CaptureRefs")
@@ -578,7 +580,7 @@ class CapturePage(QWidget):
         # even after the box was edited.
         self.analyzed_text = self.input.toPlainText()
         self.ref_button.show()
-        self.refs.setPlainText(tr("用于匹配的资料共 {n} 份", n=len(self.win.people)))
+        self.refs.setPlainText(trn("用于匹配的资料共 {n} 份", len(self.win.people)))
         self.today = self.win.today()
         self.people = {
             f"p{i}": deepcopy(p) for i, p in enumerate(self.win.people.values())

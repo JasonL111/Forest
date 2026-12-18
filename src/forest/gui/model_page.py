@@ -16,14 +16,14 @@ from PySide6.QtCore import QMimeData, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QLineEdit, QProgressBar,
-    QPushButton, QRadioButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
+    QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from .. import bundle, flatpak
 from ..i18n import tr
 from ..llm.presets import BACKENDS
 from . import pickers
-from .dialogs import ChoiceDialog, human_size
+from .dialogs import ChoiceDialog, Disclosure, human_size
 from .editor import _Card, _centered, _label, _Segmented
 from .llm_control import TEST_PROMPT, ModelController, Status
 from .widgets import ChevronCombo, Switch
@@ -118,25 +118,6 @@ class _ModelRow(QFrame):
         h.addWidget(self.bar, 0, Qt.AlignmentFlag.AlignVCenter)
         h.addWidget(self.action, 0, Qt.AlignmentFlag.AlignVCenter)
         h.addWidget(self.delete, 0, Qt.AlignmentFlag.AlignVCenter)
-
-
-class _Disclosure(QToolButton):
-    """A disclosure triangle with its label (HIG Disclosure controls):
-    points right while closed, down while open."""
-
-    def __init__(self, text: str):
-        super().__init__()
-        self.setObjectName("Disclosure")
-        self.setText(text)
-        self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.toggled.connect(self._arrow)
-        self._arrow(False)
-
-    def _arrow(self, on: bool) -> None:
-        self.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
 
 
 class ModelPage(QWidget):
@@ -240,7 +221,7 @@ class ModelPage(QWidget):
         fr.addWidget(self.btn_folder, 0, Qt.AlignmentFlag.AlignTop)
 
         # ---- advanced options, closed until asked for
-        self.advanced = _Disclosure(tr("高级选项"))
+        self.advanced = Disclosure(tr("高级选项"))
         self.backend = _Segmented([BACKEND_LABELS[b] for b in BACKENDS])
         self.backend.setMinimumWidth(200)
         self.backend.setToolTip(tr("用哪种方式让显卡算。ROCm 只用于 AMD 显卡，Vulkan 大多数显卡都能用。"
@@ -455,7 +436,7 @@ class ModelPage(QWidget):
             if choice.builtin and s.server_path != bundle.BUILTIN:
                 note = (tr("{server_path} 不存在，先用内置的。内置的 llama-server 只有 Vulkan；要用 ROCm，装上系统的 llamacpp 后选「指定路径」。", server_path=s.server_path))
             elif choice.builtin:
-                note = (tr("用 forest 自带的 llama-server，只有 Vulkan。要用 ROCm，装上系统的 llamacpp "
+                note = (tr("用 Forest 自带的 llama-server，只有 Vulkan。要用 ROCm，装上系统的 llamacpp "
                         "（sudo zypper install llamacpp）后选「指定路径」，填 /usr/bin/llama-server。"))
             else:
                 note = tr("用这个路径上的 llama-server，后端 ROCm 和 Vulkan 都能选（看它支持哪个）。")

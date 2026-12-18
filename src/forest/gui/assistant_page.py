@@ -4,9 +4,9 @@ the next meeting.
 Before anything is sent, the page lists the notes that would go with the
 question and lets you switch any of them off.  The answer streams into the
 page and stays there; nothing is written back to a note unless you press
-「记入往来记录」, which opens the usual contact dialog on that person.
-An email draft can go to the system's mail program with 「准备发送」
-(see mailer.py); forest itself never sends anything.
+「记入往来记录…」, which opens the usual contact dialog on that person.
+An email draft can go to the system's mail program with 「在邮件程序中打开…」
+(see mailer.py); Forest itself never sends anything.
 """
 
 from __future__ import annotations
@@ -431,7 +431,7 @@ class AssistantPage(QWidget):
         self.btn_log.clicked.connect(self._log_clicked)
         self.btn_mail = _button(tr("在邮件程序中打开…"), primary=True)
         self.btn_mail.setToolTip(tr("用系统的邮件程序打开这封邮件，收件人、主题和正文都填好。"
-                                 "forest 不会自己发出去。"))
+                                 "Forest 不会自己发出去。"))
         self.btn_mail.clicked.connect(self.prepare_mail)
         aw = QWidget()
         av = QVBoxLayout(aw)

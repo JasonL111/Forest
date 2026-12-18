@@ -416,3 +416,54 @@ def test_tab_stops_at_every_pane_button(sw, app):
     assert sw.buttons["model"].isChecked()
     QTest.keyClick(sw.buttons["model"], Qt.Key.Key_Tab)
     assert sw.model.isAncestorOf(sw.focusWidget()) and sw.focusWidget() is not sw.model.scroll
+
+
+# ------------------------------------------------ round 3: findings 11, 12
+def test_reminders_pane_names_today_and_focuses_its_field(sw, app):
+    """提醒: the words name the 今天 page that exists, and the keyboard lands
+    on the one field (HIG Writing: one term per thing; focus on the field)."""
+    from forest.i18n.en import EN
+    sw.open("reminders")
+    texts = [w.text() for w in sw.reminders.findChildren(QtWidgets.QLabel)]
+    assert "只影响「今天」里列出哪些人，不改任何文件。" in texts
+    assert not any("「提醒」" in t for t in texts)
+    assert sw.focusWidget() is sw.reminders.due or sw.reminders.due.isAncestorOf(sw.focusWidget())
+    assert EN["只影响「今天」里列出哪些人，不改任何文件。"] == "Only changes who appears in Today; no files are changed."
+
+
+def test_advanced_options_use_the_shared_disclosure(sw, app):
+    """One disclosure control for the app (dialogs.Disclosure), closed by
+    default, reached by Tab after the models folder (HIG Disclosure controls)."""
+    from forest.gui.dialogs import Disclosure
+    page = sw.model
+    sw.open("model")
+    assert type(page.advanced) is Disclosure and not hasattr(mp, "_Disclosure")
+    assert page.advanced.focusPolicy() & Qt.FocusPolicy.TabFocus
+    assert page.btn_folder.nextInFocusChain() is page.advanced
+    page.advanced.setFocus()
+    QTest.keyClick(page.advanced, Qt.Key.Key_Space)
+    assert page.options_box.isVisibleTo(page)
+    QTest.keyClick(page.advanced, Qt.Key.Key_Space)
+    assert not page.options_box.isVisibleTo(page)
+
+
+def test_plain_words_and_the_brand_in_english(app):
+    """The pane speaks plainly, says the privacy facts, writes Forest with a
+    capital F, and its pop-up items, segments and alert titles are in Title Case."""
+    from forest import i18n
+    from forest.gui import llm_control, model_page, settings_window
+    from forest.i18n.en import EN
+    src = "".join(open(m.__file__, encoding="utf-8").read()
+                  for m in (llm_control, model_page, settings_window))
+    assert 'tr("用 forest' not in src and "\\nforest 只在" not in src
+    with i18n.language_as(i18n.EN_):
+        sub = i18n.tr("模型只在这台电脑上运行，关在不联网的沙箱里。")
+        assert "only on this computer" in sub and "no network" in sub and "llama-server" not in sub
+        for key in ("按模型默认", "跟随系统", "指定路径", "没能添加到应用菜单", "高级选项",
+                    "没能下载 {label}", "没能信任这个模型"):
+            words = i18n.tr(key).replace("{label}", "X").split()
+            assert all(w[0].isupper() for w in words if w not in ("to",)), (key, words)
+        assert i18n.tr("下次启动 Forest 时换成新的界面语言。").count("Forest") == 1
+    for k, v in EN.items():
+        if "运行模型" in k:
+            assert "forest" not in k and "forest" not in str(v), k
