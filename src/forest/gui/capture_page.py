@@ -770,6 +770,7 @@ class CapturePage(QWidget):
                         tr("删除资料"),
                         f"{p.name} · {field_label(c.key)} · {c.value}",
                         tr("删除"),
+                        destructive=True,
                     ):
                         return
             if (
