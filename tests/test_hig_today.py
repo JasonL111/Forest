@@ -6,6 +6,7 @@ Layout relations only, no pixel values.  All people are fictional
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 
 import pytest
@@ -332,3 +333,76 @@ def test_focus_moved_for_the_user_is_scrolled_into_view(win):
     page._keyboard_focus(last)
     QApplication.processEvents()
     assert in_view(page, last)
+
+
+# ------------------------------------------- round 2: findings 7, 9 and 10
+def find_buttons(page):
+    return [b for b in page.findChildren(QtWidgets.QPushButton, "FindPerson") if not b.isHidden()]
+
+
+def test_hints_that_name_a_profile_setting_have_a_button_to_it(app, lib):
+    """「联系频率」 is set in a profile: the hint comes with 查找联系人, which
+    the window turns into its search field (HIG Writing: a button, not a
+    description of where the setting is)."""
+    page = make_page(people_of(lib))
+    assert "好久不见" in page.section_titles()            # nobody has a 联系频率 yet
+    [button] = find_buttons(page)
+    assert button.text() == "查找联系人"
+    asked = []
+    page.find_person_requested.connect(lambda: asked.append(True))
+    button.click()
+    assert asked == [True]
+    page.deleteLater()
+
+
+def test_an_empty_page_offers_the_way_to_a_profile(app, lib):
+    people = people_of(lib)
+    page = tv.TodayPage()
+    page.show_today(td.Today(TODAY, [], [], [], [], []), 7, people)
+    assert page.findChild(QLabel, "EmptyTitle") is not None
+    assert [b.text() for b in page.findChildren(QtWidgets.QPushButton, "FindPerson")] == ["查找联系人"]
+    page.deleteLater()
+    # With nobody in the library there is no one to find.
+    page = make_page([])
+    assert page.findChildren(QtWidgets.QPushButton, "FindPerson") == []
+    page.deleteLater()
+
+
+def test_fields_to_fix_point_to_the_profile_not_a_text_editor(app, lib):
+    rename(lib, "lena-fischer", "next_contact: 2027-03-08", "next_contact: soon")
+    page = make_page(people_of(lib))
+    rows = page.rows_in("资料写法不对")
+    assert rows and all(r.button.text() == "查看资料" and r.menu_button.isHidden() for r in rows)
+    hints = [h.text() for h in page.findChildren(QLabel, "Hint")]
+    assert any("查看资料" in h for h in hints)
+    assert not any("文本编辑器" in h for h in hints)
+    # Something to fix is not 「nothing to do」.
+    assert page.findChild(QLabel, "EmptyTitle") is None
+    page.deleteLater()
+
+
+def test_a_read_only_row_keeps_its_status(app, lib):
+    people = people_of(lib)
+    page = make_page(people)
+    overdue = page.rows_in(tv.SECTION_TODAY)[0]
+    status = overdue.pill.text()
+    page.deleteLater()
+    for p in people:
+        if p.stem == overdue.stem:
+            p.read_only_reason = "symlink"
+    page = make_page(people)
+    r = page.rows_in(tv.SECTION_TODAY)[0]
+    assert r.pill.text() == "只读"
+    assert status in r.detail.text() and status in r.accessibleDescription()
+    page.deleteLater()
+
+
+def test_postpone_dialog_button_repeats_its_title(app):
+    """推迟提醒 opens a dialog whose button says the same, not a bare 推迟
+    (HIG Writing: build language patterns)."""
+    from forest.gui.dialogs import PostponeDialog
+    day = TODAY + dt.timedelta(days=1)
+    for title in ("推迟提醒", tv.CHANGE_DUE, tv.SET_DUE):
+        dlg = PostponeDialog(None, i18n.tr(title), "?", day, day)
+        assert dlg.ok_button.text() == i18n.tr(title)
+        dlg.deleteLater()
