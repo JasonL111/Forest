@@ -3148,12 +3148,20 @@ def test_capture_mixed_names_retry_and_selection(win, app, monkeypatch):
     assert wait_for(app, lambda: len(page.cards) == 2), page.status.text()
     assert calls == ["Momo", "Momo", "George"]
     assert all(n in page.refs.toPlainText() for n in ("Momo", "George"))
-    assert not page.save.isEnabled() and page.input.toPlainText() == note
+    # A reply with nothing usable for Momo explains itself and leaves George's
+    # gift ready to save instead of blocking the whole review.
+    assert page.save.isEnabled() and page.input.toPlainText() == note
     first, second = page.cards
-    assert first.m.failed and second.items[0].check.isChecked()
-    page.run(first)
-    assert wait_for(app, page.save.isEnabled)
+    assert not first.m.failed and first.m.rejected and not first.items
+    assert second.items[0].check.isChecked()
+    assert first.effect.text() == "不会修改「Momo」的资料。"
+    assert "两块汉白玉" not in first.effect.text() and "1 项" in second.effect.text()
+    assert page.count.text() == "已选择 1 项"
+    first.retry()
+    assert first.effect.text() == "正在整理…"
+    assert wait_for(app, lambda: first.items)
     assert calls[-1] == "Momo" and page.refs.toPlainText().count("Momo") == 1
+    assert not first.m.rejected and page.count.text() == "已选择 2 项"
     assert page.toggle.text() == "取消全选"
     page.toggle.click()
     assert not page.save.isEnabled() and page.toggle.text() == "全选"
@@ -3257,3 +3265,90 @@ def test_desktop_hierarchy_and_navigation(win, app, lib, dark):
             assert page.title.font().pixelSize() > heading.font().pixelSize() > 14
             assert heading.contentsRect().height() >= heading.fontMetrics().height()
     assert snapshot(lib) == before
+
+
+def test_capture_gift_fight_and_introduction_end_to_end(win, app, monkeypatch):
+    """The reported note: slips in the model's rows are repaired or listed,
+    the new contact can be added, and every card says what it will write."""
+    import json
+    from forest.gui.llm_control import Status
+    from forest.llm import client
+
+    for name in ("Momo", "King"):
+        win.library.create_person(name.lower(), name)
+    win.rescan()
+    win.show_capture()
+    page = win.capture_page
+    note = "Momo今天把King给揍了，我送了俩人每人一块儿汉白玉，后面Momo给我介绍了齐天集团的张总。"
+    page.input.setPlainText(note)
+    gift = dict(op="exchange", source="我送了俩人每人一块儿汉白玉", value="一块儿汉白玉",
+                kind="送礼", uncertain=False, date="今天", occasion="", note=None)
+    intro = "后面Momo给我介绍了齐天集团的张总"
+    replies = {
+        "Momo": [gift, dict(op="introduction", source=intro, value="给我介绍了齐天集团的张总",
+                            uncertain=False, date="今天")],
+        "King": [gift, dict(op="impression", source="Momo今天把King给揍了", value="被Momo揍了",
+                            uncertain=False),
+                 dict(op="org", source=note, value="齐天集团有限公司", uncertain=False)],
+        "张总": [dict(op="org", source=intro, value="齐天集团", uncertain=False),
+                dict(op="introduced_by", source=intro, value="Momo", uncertain=False),
+                dict(op="met", source=intro, value="今天", uncertain=False)],
+    }
+
+    def fake(sock, key, messages, *args, **kwargs):
+        data = json.loads(messages[1]["content"])
+        if "catalog" in data:
+            yield json.dumps({"people": [{"mention": "张总", "ids": [], "named": False}]})
+        else:
+            yield json.dumps({"changes": replies[data["target"]]})
+
+    monkeypatch.setattr(client, "prompt_tokens", lambda *a, **kw: 100)
+    monkeypatch.setattr(client, "stream_chat", fake)
+    monkeypatch.setattr(win.models, "running_ctx", 4096)
+    monkeypatch.setattr(win.models, "status", Status("ready", "OK"))
+    page.analyze.click()
+    assert wait_for(app, lambda: len(page.cards) == 3), page.status.text()
+    cards = {card.m.mention: card for card in page.cards}
+    momo, king, boss = cards["Momo"], cards["King"], cards["张总"]
+    assert not any(card.m.failed for card in page.cards)
+    assert [i.change.op for i in momo.items] == ["exchange", "introduction"]
+    assert momo.effect.text() == "将在「Momo」的资料中写入 2 项。"
+    # The paraphrase is kept as the user's own clause, unticked with a reason;
+    # the invented company name is listed as left out, not written.
+    assert [(i.change.op, i.check.isChecked()) for i in king.items] == [
+        ("exchange", True), ("impression", False)]
+    assert king.items[1].editors["value"].text() == "Momo今天把King给揍了"
+    assert king.m.rejected == [("org", "齐天集团有限公司", "value")]
+    assert boss.m.target is None and "选择联系人" in boss.effect.text()
+    assert page.save.isEnabled() and page.count.text() == "已选择 3 项 · 1 人暂不归档"
+    boss.combo.setCurrentIndex(boss.combo.findData("new"))
+    boss.choose(boss.combo.currentIndex())
+    assert wait_for(app, lambda: boss.items)
+    assert boss.effect.text() == "将新增联系人「张总」，并写入 3 项。"
+    assert page.count.text() == "已选择 7 项"
+    page.save.click()
+    saved = {p.name: p for p in win.library.scan().people}
+    assert saved["张总"].field("org") == "齐天集团"
+    assert saved["张总"].field("introduced_by") == "Momo"
+    assert "齐天集团的张总" in saved["Momo"].body
+    for name in ("Momo", "King"):
+        assert [e.item for e in saved[name].exchanges()] == ["一块儿汉白玉"]
+    assert "揍" not in saved["King"].body and not saved["King"].field("org")
+
+
+def test_capture_unreadable_person_does_not_block_others(win, monkeypatch):
+    import threading
+    from forest.capture import Change
+    from forest.llm.capture import Match
+
+    win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex likes tea. Sam")
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    good = Match("Alex", [], "new", [Change("impression", "likes tea", "Alex likes tea.", False)])
+    page.finished(page.stop, None, ([good, Match("Sam", [], "new", failed=True)], ""))
+    alex, sam = page.cards
+    assert sam.effect.text() == "暂不归档此人。" and not sam.items
+    assert page.save.isEnabled() and page.count.text() == "已选择 2 项 · 1 人暂不归档"

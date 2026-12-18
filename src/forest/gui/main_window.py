@@ -223,6 +223,7 @@ class NoticeBar(QFrame):
         self.timer.stop()
         self._callback = None
         self.label.setText("")
+        self.setAccessibleName("")   # the text may name someone
         self.hide()
         self.changed()
 

@@ -501,6 +501,10 @@ class TodayPage(QWidget):
             # Back to the row the change came from, not to the top of the page.
             self._keyboard_focus(self.rows[min(self._acted_row, len(self.rows) - 1)].focus_target())
         self.undo_bar.hide()
+        # The bar names a person; keep no hidden copies once it is gone.
+        self.undo_label.setText("")
+        self.undo_bar.setAccessibleName("")
+        self.undo_button.setAccessibleDescription("")
 
     # ------------------------------------------------------------- content
     def section_titles(self) -> list[str]:

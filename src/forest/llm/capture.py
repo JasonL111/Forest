@@ -4,7 +4,8 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from ..capture import OPS, parse, plain
+from ..capture import LISTS, OPS, Rejected, parse, plain
+from ..important_dates import records
 from ..vault.body import EXCHANGE_TYPES
 from . import client
 
@@ -24,6 +25,7 @@ EXTRACT = (
     + """
 Extract only changes about target from input. Existing note is for comparison only.
 Return {"changes":[{"op":"interaction","source":"exact sentence from input","value":"exact single-line substring of source","uncertain":false,"date":""}]}.
+Source is the whole sentence, so it also contains the date phrase. Only dated ops take date.
 Use separate items. Allowed ops: """
     + ", ".join(OPS)
     + """.
@@ -61,6 +63,8 @@ class Match:
     target: str | None = None
     changes: list = field(default_factory=list)
     failed: bool = False
+    # Suggestions that did not hold up against the note: (op, value, reason).
+    rejected: list = field(default_factory=list)
 
 
 def identity(p):
@@ -89,7 +93,7 @@ class Session:
         if self.stop.is_set():
             raise InterruptedError
 
-    def request(self, prompt, data, validate):
+    def request(self, prompt, data, validate, retry=lambda result: False):
         messages = [
             dict(role="system", content=prompt),
             dict(
@@ -120,7 +124,10 @@ class Session:
                     )
                 )
                 self.check()
-                return validate(json.loads(raw))
+                result = validate(json.loads(raw))
+                if not attempt and retry(result):
+                    raise ValueError
+                return result
             except client.AuthError:
                 raise
             except client.ClientError:
@@ -210,6 +217,11 @@ class Session:
         return matches
 
     def detail(self, m):
+        """Changes for one person and the rows that were rejected, with reasons.
+
+        One bad row no longer fails the person: the review shows what was
+        kept and what was left out. Only an unreadable reply raises.
+        """
         p = self.people.get(m.target)
         if p:
             self.reference(m.target)
@@ -217,14 +229,30 @@ class Session:
         def validate(obj):
             if set(obj) != {"changes"} or not isinstance(obj["changes"], list):
                 raise ValueError
-            changes = []
+            changes, rejected = [], []
             for row in obj["changes"]:
-                # Some models repeat the sample's empty date on undated ops.
-                if isinstance(row, dict) and "date" in row and row["date"] in ("", None):
-                    row = {k: v for k, v in row.items() if k != "date"}
-                changes.append(parse(row, self.text, self.today, p))
-            # The editable new identity already supplies the name.
-            return [c for c in changes if p or c.op != "name"]
+                try:
+                    c = parse(row, self.text, self.today, p)
+                except Rejected as e:
+                    op = row.get("op") if isinstance(row, dict) else None
+                    value = row.get("value") if isinstance(row, dict) else None
+                    rejected.append((
+                        op if op in OPS else "",
+                        value[:60] if isinstance(value, str) and value.isprintable() else "",
+                        e.reason,
+                    ))
+                    continue
+                # The editable new identity already supplies the name, and a
+                # value the profile already has would change nothing.
+                if not p and c.op == "name" or c in changes:
+                    continue
+                if c.key and p and (
+                    c.old(p) == c.value
+                    or c.key in LISTS and c.value in records(p.doc.get(c.key))
+                ):
+                    continue
+                changes.append(c)
+            return changes, rejected
 
         return self.request(
             EXTRACT,
@@ -232,4 +260,6 @@ class Session:
                 target=m.mention, today=str(self.today), existing=p.text() if p else ""
             ),
             validate,
+            # Ask once more only when nothing usable came back.
+            retry=lambda result: bool(result[1]) and not result[0],
         )

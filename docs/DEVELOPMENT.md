@@ -206,6 +206,6 @@ docs/               设计说明、使用说明、安全设计和本文
 
 ## 速记
 
-文本采集和复核位于 gui/capture_page.py。llm/capture.py 按实际 token 预算拆分身份目录，逐人请求结构化建议。capture.py 验证原文、操作和日期，生成 Change。vault/batch.py 预检版本并在独立文档上应用修改，再统一提交。其他输入方式可复用复核和保存层，目前没有音频采集或音频依赖。
+文本采集和复核位于 gui/capture_page.py。llm/capture.py 按实际 token 预算拆分身份目录，逐人请求结构化建议。capture.py 逐条验证原文、操作和日期，生成 Change：可安全修复的偏差（空键、只引用半句、改写的观察）就地修复，其余用 Rejected 带原因拒绝，复核页逐条列出，不会让整个人物失败。vault/batch.py 预检版本并在独立文档上应用修改，再统一提交。其他输入方式可复用复核和保存层，目前没有音频采集或音频依赖。
 
 用 `QT_QPA_PLATFORM=offscreen python -m pytest tests/test_capture.py tests/test_gui.py -k capture` 检查模拟响应、界面与写入失败。模拟响应不能衡量模型质量。实机另用虚构资料测试同名、多人饭局、转述、否定、完成承诺和超长上下文，检查归档前后的 Markdown 和今天页。打包检查共用 packaging/check_window.py。

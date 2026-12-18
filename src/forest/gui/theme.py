@@ -578,6 +578,7 @@ QPlainTextEdit#CaptureRefs {{ font-size: 12px; padding: 9px; border-radius: 10px
 #CapturePage #Card QLabel#FieldLabel {{ font-size: 13px; color: {t.secondary}; }}
 #CapturePage #Card QLabel#CaptureWarning {{ font-weight: 600; color: {t.warn_text}; }}
 #CapturePage #Card QLabel#CaptureValue {{ font-size: 14px; color: {t.text}; }}
+#CapturePage #Card QLabel#CaptureEffect {{ font-size: 14px; color: {t.secondary}; }}
 QPushButton#CaptureName {{ background: transparent; color: {t.text}; text-align: left;
                           font-size: 20px; font-weight: 600; border: none; padding: 5px 0; }}
 QPushButton#CaptureName:hover {{ background: {t.field}; }}

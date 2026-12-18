@@ -423,7 +423,7 @@ def test_capture_retry_uses_the_analyzed_text_and_lock_forgets_it(win, monkeypat
             texts.append(text)
 
         def detail(self, m):
-            return []
+            return [], []
 
     class NowThread:
         def __init__(self, target, daemon):
@@ -628,3 +628,22 @@ def test_mail_tooltip_names_the_product_forest(win):
         page.deleteLater()
     finally:
         i18n.set_language("zh")
+
+
+def test_removing_a_field_asks_as_a_destructive_confirm(win, monkeypatch):
+    # Return must never confirm a removal: the confirm has to be destructive,
+    # which leaves Cancel as the only default.
+    from types import SimpleNamespace as NS
+    assert win.show_capture()
+    page = win.capture_page
+    person = NS(name="Alex")
+    change = NS(op="remove", key="phone", value="12345")
+    monkeypatch.setattr(page, "groups", lambda: [(person, "", [change])])
+    saved = []
+    monkeypatch.setattr(C.batch, "save", lambda *a: saved.append(a))
+    asked = []
+    monkeypatch.setattr(C, "confirm", lambda *a, **k: (asked.append(k), False)[1])
+    page.save.setEnabled(True)
+    page.commit()
+    assert asked and asked[0].get("destructive") is True
+    assert not saved
