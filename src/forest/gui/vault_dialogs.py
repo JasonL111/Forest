@@ -173,7 +173,7 @@ class _PassphraseDialog(_FormDialog):
 
 class ExportDialog(_PassphraseDialog):
     def __init__(self, parent, default_path: str):
-        super().__init__(parent, tr("加密导出"),
+        super().__init__(parent, tr("导出加密副本"),
                          tr("把 _template.md 和 people/ 打包成一个加密文件，方便拷到 U 盘随身带。"
                          "回收站、ai/ 和 tools/ 不会导出，库里的文件不会被改动。"), tr("导出"))
         self.path = _PathRow("~/forest.forest", self)
@@ -219,7 +219,7 @@ class ExportDialog(_PassphraseDialog):
 
 class ImportDialog(_PassphraseDialog):
     def __init__(self, parent, default_dest: str):
-        super().__init__(parent, tr("从加密文件导入"),
+        super().__init__(parent, tr("导入加密副本"),
                          tr("解到一个新的空文件夹，成为一个新的明文库。不会覆盖或合并任何已有的库。"), tr("导入"))
         self.source = _PathRow(tr("选择 .forest 文件"), self)
         self.source.button.clicked.connect(self._choose_source)
@@ -466,4 +466,4 @@ class VaultPrompter:
     def import_done(self, parent, result: vc.ImportResult) -> bool:
         return ChoiceDialog(parent, trn("已导入 {n} 人", result.people),
                             tr("新库在 {root}。现在打开它吗？", root=result.root),
-                            [("later", tr("以后再说"), ""), ("open", tr("打开库"), "primary")]).exec_choice() == "open"
+                            [("later", tr("暂不打开"), ""), ("open", tr("打开库"), "primary")]).exec_choice() == "open"
