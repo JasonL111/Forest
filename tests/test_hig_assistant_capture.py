@@ -583,3 +583,48 @@ def test_capture_cancelling_a_first_analysis_leaves_no_review(win):
     page.cancel.click()
     assert stop.is_set() and not page.cards and not page.review.isVisibleTo(page)
     assert page.input.toPlainText() == "Alex likes tea"
+
+
+def test_capture_long_text_over_a_review_keeps_it_and_says_why(win, monkeypatch):
+    from forest.llm.capture import Match
+    assert win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex likes tea")
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, ([Match("Alex", [], "new")], ""))
+    cards = list(page.cards)
+    page.input.insertPlainText("x" * 2001)
+    assert page.cards == cards and page.review.isVisibleTo(page)
+    assert page.status.text() == "超过 2000 字，请缩短后再整理。"
+    assert page.status.property("tone") == "error" and not page.analyze.isEnabled()
+
+
+def test_capture_reference_toggle_is_named_without_its_triangle(win, monkeypatch):
+    assert win.show_capture()
+    page = win.capture_page
+    assert page.ref_button.accessibleName() == "用于匹配的资料"
+    i18n.set_language("en")
+    try:
+        page.input.setPlainText("Alex likes tea")
+        monkeypatch.setattr(page, "run", lambda card: None)
+        page.start()
+        assert page.ref_button.isCheckable() and not page.ref_button.isChecked()
+        n = len(win.people)
+        first = page.refs.toPlainText().splitlines()[0]
+        assert first == f"{n} profile{'s' if n != 1 else ''} used for matching"
+    finally:
+        i18n.set_language("zh")
+
+
+def test_mail_tooltip_names_the_product_forest(win):
+    i18n.set_language("en")
+    try:
+        from forest.gui.assistant_page import AssistantPage
+        page = AssistantPage(win.assistant, win.models, prompter=win.prompter)
+        assert "Forest never sends it" in page.btn_mail.toolTip()
+        assert "forest" not in page.btn_mail.toolTip()
+        page.deleteLater()
+    finally:
+        i18n.set_language("zh")
