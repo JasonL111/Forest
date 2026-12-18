@@ -197,14 +197,12 @@ class _Entry(QWidget):
             self.submitted.emit(self.text.text().strip(), _due_of(self.due))
 
     def _escape(self) -> None:
-        # Esc leaves the add row without throwing away what was typed: there
-        # is no way to get it back (HIG Undo and redo).
+        # In a row being edited Esc cancels the edit.  The add row has
+        # nothing to cancel: Esc keeps what was typed (it couldn't be got
+        # back, HIG Undo and redo) and keeps the focus where it is, so the
+        # keyboard doesn't lose its place.
         if self.btn_cancel is not None:
             self.cancelled.emit()
-        else:
-            focused = self.focusWidget()
-            if focused is not None:
-                focused.clearFocus()
 
     def set_values(self, text: str, due: dt.date | None) -> None:
         self.text.setText(text)

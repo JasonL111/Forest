@@ -284,7 +284,6 @@ class _AvatarButton(QPushButton):
 
 class PersonEditor(QWidget):
     edited = Signal()                 # any widget edited by the user
-    undo_changed = Signal(bool)       # whether a delete on the page can be undone
     message = Signal(str)             # short notice for the status bar
     avatar_clicked = Signal()         # the header avatar was clicked
     add_field_requested = Signal()    # 「添加资料」 was clicked
@@ -1276,14 +1275,12 @@ class PersonEditor(QWidget):
         self.undo_label.setText(text)
         self.undo_bar.show()
         self._fix_tab_order()
-        self.undo_changed.emit(True)
 
     def clear_undo(self) -> None:
-        had = self._undo is not None
+        # The label names what was deleted: don't keep that text around.
         self._undo = None
         self.undo_bar.hide()
-        if had:
-            self.undo_changed.emit(False)
+        self.undo_label.clear()
 
     def can_undo(self) -> bool:
         return self._undo is not None
@@ -1318,8 +1315,10 @@ class PersonEditor(QWidget):
             self.message.emit(tr("内容已改动，无法撤销。"))
             return False
         self.edited.emit()
-        if had_focus:
-            self.btn_save.setFocus() if self.btn_save.isEnabled() else self.column.setFocus()
+        if had_focus:                     # the bar that had focus is gone
+            target = self.btn_save if self.btn_save.isEnabled() else next(iter(self._focus_chain()), None)
+            if target is not None:
+                target.setFocus(Qt.FocusReason.OtherFocusReason)
         return True
 
     # ------------------------------------------------------------ preview

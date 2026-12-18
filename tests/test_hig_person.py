@@ -105,10 +105,13 @@ def test_add_row_puts_the_date_under_the_text_when_narrow(app):
 def test_add_row_escape_keeps_what_was_typed(app):
     panel = PromisePanel()
     panel.show()
+    panel.activateWindow()
     panel.entry.text.setFocus()
+    app.processEvents()
+    assert panel.entry.text.hasFocus()
     panel.entry.text.setText("寄书")
     QTest.keyClick(panel.entry.text, Qt.Key.Key_Escape)
-    assert panel.entry.text.text() == "寄书"
+    assert panel.entry.text.text() == "寄书" and panel.entry.text.hasFocus()
     panel.close()
 
 
@@ -314,8 +317,6 @@ def test_keyboard_path_add_delete_and_undo_a_follow_up(win, app):
     win.show()
     win.activateWindow()
     app.processEvents()
-    changes = []
-    ed.undo_changed.connect(changes.append)
     entry = ed.promises.entry
     entry.text.setFocus()
     QTest.keyClicks(entry.text, "Mail the book")
@@ -328,12 +329,14 @@ def test_keyboard_path_add_delete_and_undo_a_follow_up(win, app):
     delete = next(a for a in row.menu_button.menu().actions() if a.text() == "删除")
     delete.trigger()
     app.processEvents()
-    assert ed.can_undo() and changes == [True]
+    assert ed.can_undo() and ed.undo_label.text() == "已删除「Mail the book」"
     assert ed.btn_save.nextInFocusChain() is ed.undo_button       # reachable right after Save
     ed.undo_button.setFocus()
     QTest.keyClick(ed.undo_button, Qt.Key.Key_Space)
     app.processEvents()
-    assert ed.body_edit.toPlainText() == before and not ed.can_undo() and changes == [True, False]
+    assert ed.body_edit.toPlainText() == before and not ed.can_undo()
+    assert ed.undo_label.text() == ""                             # no copy of what was deleted
+    assert ed.btn_save.hasFocus()                                 # the keyboard keeps a place
     assert ed._tasks[index].title == "Mail the book"
     win.hide()
 
