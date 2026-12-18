@@ -97,6 +97,12 @@ def label_width() -> int:
 _label_widths: dict[tuple[str, str], int] = {}
 
 
+def _ask_date(parent: QWidget, today: dt.date,
+              current: dates.ImportantDate | None) -> dates.ImportantDate | None:
+    dialog = DateDialog(parent, today, current)
+    return dialog.entry if dialog.exec() else None
+
+
 def _as_list(v) -> list[str]:
     if v is None or v == "":
         return []
@@ -284,7 +290,6 @@ class _AvatarButton(QPushButton):
 
 class PersonEditor(QWidget):
     edited = Signal()                 # any widget edited by the user
-    undo_changed = Signal(bool)       # whether a delete on the page can be undone
     message = Signal(str)             # short notice for the status bar
     avatar_clicked = Signal()         # the header avatar was clicked
     add_field_requested = Signal()    # 「添加资料」 was clicked
@@ -302,6 +307,11 @@ class PersonEditor(QWidget):
         self._tasks: list[bodyops.Task] = []
         self._exchanges: list[bodyops.Exchange] = []
         self.due_days: Callable[[], int] = lambda: rem.DEFAULT_DUE_DAYS
+        # Asks for an important date; the window can answer through its
+        # Prompter, like the exchange dialog.
+        self.ask_important_date: Callable[[dt.date, dates.ImportantDate | None],
+                                          dates.ImportantDate | None] = \
+            lambda today, current: _ask_date(self, today, current)
 
         # ---- header
         self.avatar_image: Callable[[str], object] = lambda stem: None   # own picture, if any
@@ -891,12 +901,12 @@ class PersonEditor(QWidget):
             return
         entries = dates.records(p.doc.get(dates.KEY))
         current = dates.ImportantDate.decode(entries[index]) if index is not None else None
-        dialog = DateDialog(self, self._today(), current)
-        if dialog.exec() and self.person is p and dialog.entry is not None:
+        entry = self.ask_important_date(self._today(), current)
+        if entry is not None and self.person is p:
             if index is None:
-                entries.append(dialog.entry.encode())
+                entries.append(entry.encode())
             else:
-                entries[index] = dialog.entry.encode()
+                entries[index] = entry.encode()
             self._save_important_dates(entries)
 
     def _delete_important_date(self, index: int) -> None:
@@ -1276,14 +1286,12 @@ class PersonEditor(QWidget):
         self.undo_label.setText(text)
         self.undo_bar.show()
         self._fix_tab_order()
-        self.undo_changed.emit(True)
 
     def clear_undo(self) -> None:
-        had = self._undo is not None
+        # The label names what was deleted: don't keep that text around.
         self._undo = None
         self.undo_bar.hide()
-        if had:
-            self.undo_changed.emit(False)
+        self.undo_label.clear()
 
     def can_undo(self) -> bool:
         return self._undo is not None
@@ -1318,8 +1326,10 @@ class PersonEditor(QWidget):
             self.message.emit(tr("内容已改动，无法撤销。"))
             return False
         self.edited.emit()
-        if had_focus:
-            self.btn_save.setFocus() if self.btn_save.isEnabled() else self.column.setFocus()
+        if had_focus:                     # the bar that had focus is gone
+            target = self.btn_save if self.btn_save.isEnabled() else next(iter(self._focus_chain()), None)
+            if target is not None:
+                target.setFocus(Qt.FocusReason.OtherFocusReason)
         return True
 
     # ------------------------------------------------------------ preview

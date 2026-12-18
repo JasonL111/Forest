@@ -60,6 +60,3 @@ class DateDialog(_FormDialog):
         self.entry = ImportantDate(self.title.text().strip(), full_date(self.day.text()),
                                    self.repeat.currentData(), self.lead.value())
         super().accept()
-
-    def _accept_date(self) -> None:          # kept for callers and tests
-        self._try_accept()

@@ -70,19 +70,22 @@ def test_task_switch_keeps_what_was_typed_and_picked(win):
     assert page.question.accessibleName() == "问题"
 
 
-def test_return_sends_shift_return_breaks_line_and_esc_stops(win, app):
+def test_return_breaks_line_ctrl_return_sends_and_esc_stops(win, app):
+    shown(win, app)
     assert win.show_assistant()
     page = win.assistant_page
     sent = fake_model(page)
     pick_task(page, prompts.CHAT)
+    win.activateWindow()
     page.question.setFocus()
+    app.processEvents()
     QTest.keyClicks(page.question, "first line")
-    QTest.keyClick(page.question, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    QTest.keyClick(page.question, Qt.Key.Key_Return)      # a multi-line box: Return is a new line
     QTest.keyClicks(page.question, "second")
     assert page.question.toPlainText() == "first line\nsecond" and not sent
     page.refresh_notes()                      # what the 250 ms timer does
-    assert page.send_hint.text() == "Enter 发送，Shift+Enter 换行"
-    QTest.keyClick(page.question, Qt.Key.Key_Return)
+    assert page.send_hint.text() == "Ctrl+Enter 发送"
+    QTest.keyClick(page.question, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
     assert sent and sent[-1][1] == "first line\nsecond"
     # One busy line (in the answer card), a moving bar, and how to stop.
     assert page.answer_state.text() == "正在回答…" and page.send_hint.text() == "按 Esc 停止"
@@ -96,6 +99,7 @@ def test_return_sends_shift_return_breaks_line_and_esc_stops(win, app):
     finish(page, stopped=True)
     assert not page.esc.isEnabled() and not page.busy_bar.isVisibleTo(page)
     assert page.answer_state.text() == "已停止，回答不完整。"
+    win.hide()
 
 
 def test_chat_question_comes_back_when_no_answer_came(win):
@@ -110,14 +114,20 @@ def test_chat_question_comes_back_when_no_answer_came(win):
     assert page.question.toPlainText() == "first line\nsecond"
 
 
-def test_return_with_nothing_to_send_does_nothing(win):
+def test_ctrl_return_with_nothing_to_send_does_nothing(win, app):
+    shown(win, app)
     assert win.show_assistant()
     page = win.assistant_page
     sent = fake_model(page)
     pick_task(page, prompts.ASK)
-    QTest.keyClick(page.question, Qt.Key.Key_Return)
+    page.question.setPlainText("")
+    win.activateWindow()
+    page.question.setFocus()
+    app.processEvents()
+    QTest.keyClick(page.question, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
     assert not sent and page.question.toPlainText() == ""
     assert page.send_hint.text() == "先写下问题"
+    win.hide()
 
 
 def test_error_turn_reads_as_an_error_and_offers_try_again(win):
@@ -219,7 +229,7 @@ def test_language_row_switches_to_popup_when_narrow(win, app, lang):
         page.show()
         app.processEvents()
         assert page.channel.isVisibleTo(page) and not page.compact_channel.isVisibleTo(page)
-        page.resize(720 - 240, 800)          # a 720 px window less the sidebar
+        page.resize(480, 800)                # e.g. the sidebar shown by hand in a 720 px window
         app.processEvents()
         assert page.compact_channel.isVisibleTo(page) and not page.channel.isVisibleTo(page)
         assert not page.scroll.horizontalScrollBar().isVisible()
@@ -368,14 +378,208 @@ def test_people_chips_come_before_the_name_box_in_tab_order(win, app):
     shown(win, app)
     assert win.show_assistant()
     page = win.assistant_page
+    pick_task(page, prompts.ASK)                    # a task with the tag row
     page.who.set_stems(["lena-fischer", "alex-morgan"])
     page.who.set_stems(["lena-fischer", "alex-morgan", "chen-yu"])     # rebuilt
     chips = page.who.chips()
     order = sorted(chips, key=lambda c: (c.y(), c.x()))
     assert order[0].nextInFocusChain() is order[1] and order[1].nextInFocusChain() is order[2]
     assert order[2].nextInFocusChain() is page.who.input
+
+    def step(w, forward):
+        w = w.nextInFocusChain() if forward else w.previousInFocusChain()
+        while not (w.focusPolicy() & Qt.FocusPolicy.TabFocus and w.isVisibleTo(page)):
+            w = w.nextInFocusChain() if forward else w.previousInFocusChain()
+        return w
+    # The whole 关于谁 row sits where it is shown: after the task row,
+    # before the tag and the question.
+    assert step(page.who.input, True) is page.tag
+    assert not page.who.isAncestorOf(step(order[0], False))
+    assert step(page.tag, True) is page.question
     order[1].setFocus()
     app.processEvents()
     order[1].click()
     app.processEvents()
     assert page.who.stems() == ["lena-fischer", "chen-yu"] and win.focusWidget() is page.who.input
+
+
+def test_capture_retry_uses_the_analyzed_text_and_lock_forgets_it(win, monkeypatch):
+    from types import SimpleNamespace
+    from forest.llm.capture import Match
+    assert win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex likes tea")
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, ([Match("Alex", [], "new", failed=True)], ""))
+    page.input.insertPlainText(" and cake")
+    assert page.status.text() == "原文已修改。重新整理后建议才会更新。"
+    # A per-person retry still analyses the text the review is about.
+    texts = []
+
+    class FakeSession:
+        def __init__(self, sock, key, ctx, stop, text, *rest):
+            texts.append(text)
+
+        def detail(self, m):
+            return []
+
+    class NowThread:
+        def __init__(self, target, daemon):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(C, "Session", FakeSession)
+    monkeypatch.setattr(C, "threading", SimpleNamespace(Thread=NowThread, Event=threading.Event))
+    monkeypatch.setattr(page, "models", SimpleNamespace(
+        status=SimpleNamespace(phase="ready"), running_ctx=0,
+        server=SimpleNamespace(socket_path="", key=b"")))
+    C.CapturePage.run(page, page.cards[0])          # the card's 重新整理此人
+    assert texts == ["Alex likes tea"]
+    assert page.status.text() == "原文已修改。重新整理后建议才会更新。"   # still says so
+    # Typing the analysed text back clears the notice.
+    page.input.setPlainText("Alex likes tea")
+    assert page.cards and page.status.text() == ""
+    page.reset()                                   # lock or another library
+    assert page.analyzed_text == "" and not page.cards
+
+
+@pytest.mark.parametrize("capture", [False, True])
+def test_disabled_flat_buttons_look_disabled(app, capture):
+    from PySide6.QtWidgets import QPushButton, QWidget, QHBoxLayout
+    from forest.gui import theme
+    host = QWidget()
+    host.setObjectName("CapturePage" if capture else "Host")
+    host.setStyleSheet(theme.stylesheet(theme.tokens(False)))
+    row = QHBoxLayout(host)
+    on, off = QPushButton("Copy"), QPushButton("Copy")
+    for b in (on, off):
+        b.setProperty("flat", True)
+        row.addWidget(b)
+    off.setEnabled(False)
+    host.show()
+    app.processEvents()
+    assert on.grab().toImage() != off.grab().toImage()
+    host.close()
+
+
+@pytest.mark.parametrize("width", [660, 540])
+def test_large_text_draft_row_fits_narrow_column(win, app, width):
+    i18n.set_language("en")
+    try:
+        from forest.gui.assistant_page import AssistantPage
+        page = AssistantPage(win.assistant, win.models, prompter=win.prompter)
+        font = page.font()
+        font.setPointSizeF(font.pointSizeF() * 1.35)
+        page.setFont(font)
+        pick_task(page, prompts.DRAFT)
+        page.resize(width, 800)
+        page.show()
+        app.processEvents()
+        assert page.compact_channel.isVisibleTo(page)
+        assert not page.scroll.horizontalScrollBar().isVisible()
+        for w in (page.lang_row, page.btn_send):
+            assert w.mapTo(page, w.rect().topRight()).x() <= page.scroll.viewport().width()
+        page.close()
+        page.deleteLater()
+    finally:
+        i18n.set_language("zh")
+
+
+# ------------------------------------------------------------- round 2
+def test_answer_links_work_from_the_keyboard_and_tab_moves_on(win, app):
+    shown(win, app)
+    assert win.show_assistant()
+    page = win.assistant_page
+    fake_model(page)
+    pick_task(page, prompts.CHAT)
+    page.question.setPlainText("hello")
+    page.send()
+    finish(page, text="See [the site](https://example.com) for more.")
+    asked = []
+    page.answer._confirm = lambda url: (asked.append(url), False)[1]
+    win.activateWindow()
+    page.answer.setFocus()
+    app.processEvents()
+    QTest.keyClick(page.answer, Qt.Key.Key_Tab)           # Tab moves to the link
+    assert page.answer.hasFocus() and page.answer.textCursor().hasSelection()
+    QTest.keyClick(page.answer, Qt.Key.Key_Return)        # opens only after confirming
+    assert asked == ["https://example.com"]
+    QTest.keyClick(page.answer, Qt.Key.Key_Tab)           # past the last link: on to the buttons
+    app.processEvents()
+    assert win.focusWidget() is not page.answer
+    win.hide()
+
+
+def test_status_after_an_error_drops_the_error_tone(win):
+    assert win.show_assistant()
+    page = win.assistant_page
+    fake_model(page)
+    pick_task(page, prompts.CHAT)
+    page.question.setPlainText("hello")
+    page.send()
+    finish(page, text="Partial", err="连接断开")
+    assert page.answer_state.property("tone") == "error" and page.btn_copy.isVisibleTo(page)
+    page.btn_copy.click()
+    assert page.answer_state.property("tone") is None
+    page._mail_opened(False, "xdg-email")
+    assert page.answer_state.property("tone") == "error"
+    page._mail_opened(True, "")
+    assert page.answer_state.property("tone") is None
+
+
+def test_retry_says_why_it_is_off(win):
+    assert win.show_assistant()
+    page = win.assistant_page
+    fake_model(page)
+    pick_task(page, prompts.CHAT)
+    page.question.setPlainText("hello")
+    page.send()
+    finish(page, err="连接断开")
+    assert page.btn_retry.isEnabled() and not page.btn_retry.toolTip()
+    page.ctl.ready = lambda: False
+    page._update_buttons()
+    assert not page.btn_retry.isEnabled() and page.btn_retry.toolTip() == "模型就绪后才能发送"
+
+
+@pytest.mark.parametrize("how", ["cancel", "esc", "model"])
+def test_capture_stopping_a_person_retry_keeps_the_review(win, monkeypatch, how):
+    from types import SimpleNamespace
+    from forest.llm.capture import Match
+    assert win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex likes tea")
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, ([Match("Alex", [], "new", failed=True)], ""))
+    cards = list(page.cards)
+    page.busy(True)                                # the card's 重新整理此人 is running
+    stop = page.stop = threading.Event()
+    if how == "cancel":
+        page.cancel.click()
+    elif how == "esc":
+        page.esc.activated.emit()
+    else:
+        page.model_changed(SimpleNamespace(phase="exited", text="已停止"))
+    assert stop.is_set() and page.stop is None
+    assert page.cards == cards and page.review.isVisibleTo(page)
+    assert not page.input.isReadOnly() and page.analyze.isVisibleTo(page)
+    if how == "model":
+        assert page.status.property("tone") == "error"
+    else:
+        assert page.status.text() == ""
+
+
+def test_capture_cancelling_a_first_analysis_leaves_no_review(win):
+    assert win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex likes tea")
+    page.busy(True)
+    stop = page.stop = threading.Event()
+    page.cancel.click()
+    assert stop.is_set() and not page.cards and not page.review.isVisibleTo(page)
+    assert page.input.toPlainText() == "Alex likes tea"

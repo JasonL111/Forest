@@ -12,7 +12,7 @@ from html import escape
 
 import datetime as dt
 
-from PySide6.QtCore import QDate, QEvent, QLocale, Qt, Signal
+from PySide6.QtCore import QDate, QEvent, QLocale, Qt, QTimer, Signal
 from PySide6.QtGui import QAccessible, QAccessibleEvent, QKeySequence, QPainter
 from PySide6.QtWidgets import (
     QComboBox, QCompleter, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
@@ -74,10 +74,11 @@ def long_date(day: dt.date) -> str:
 
 
 def _joined(*parts: str) -> str:
-    parts = tuple(p for p in parts if p)
-    if len(parts) < 2:
-        return "".join(parts)
-    return tr("{first}，{second}", first=parts[0], second=parts[1])
+    out = ""
+    for part in parts:
+        if part:
+            out = tr("{first}，{second}", first=out, second=part) if out else part
+    return out
 
 
 class _ElidedLabel(QLabel):
@@ -106,6 +107,7 @@ class _ElidedLabel(QLabel):
                                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                                   self.palette(), self.isEnabled(), self.shown_text(),
                                   self.foregroundRole())
+        painter.end()
 
 
 def due_text(days: int) -> tuple[str, str]:
@@ -165,11 +167,13 @@ class _Row(QFrame):
         self.item = item
         self.read_only = bool(person.read_only_reason)
         if self.read_only:
+            # Nothing can be done here, so say why (HIG Feedback); the status
+            # the pill showed moves into the detail rather than being lost.
             main, more = None, ()
+            detail = _joined(detail, pill)
             pill, tone = tr("只读"), "neutral"
         self.tone = tone
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(self._tooltip())
         h = QHBoxLayout(self)
         h.setContentsMargins(ROW_PAD, 4, ROW_PAD, 4)
         h.setSpacing(12)
@@ -186,6 +190,7 @@ class _Row(QFrame):
         text.addWidget(self.title)
         text.addWidget(self.detail)
         h.addLayout(text, 1)
+        self.setToolTip(self._tooltip())
         self.pill = _label(pill, "Pill")
         self.pill.setProperty("tone", tone or "plain")
         self.pill.setVisible(bool(pill))
@@ -266,10 +271,11 @@ class _Row(QFrame):
         return self.menu_button
 
     def _tooltip(self) -> str:
+        """What a click does, after the full title and detail when the row
+        is too narrow to show them."""
         lines = []
-        title, detail = getattr(self, "title", None), getattr(self, "detail", None)
-        if title is not None and (title.is_elided() or (not detail.isHidden() and detail.is_elided())):
-            lines += [title.text()] + ([detail.text()] if detail.text() else [])
+        if self.title.is_elided() or (self.detail.text() and self.detail.is_elided()):
+            lines += [t for t in (self.title.text(), self.detail.text()) if t]
         if self.read_only:
             lines.append(tr("这个文件只能看，不能在这里修改。"))
         else:
@@ -392,6 +398,7 @@ class QuickNote(QWidget):
 class TodayPage(QWidget):
     open_person = Signal(str)
     settings_requested = Signal()
+    find_person_requested = Signal()         # the window's 查找联系人
     act = Signal(str, object, object)        # action, item, extra
     undo_requested = Signal()
 
@@ -551,11 +558,29 @@ class TodayPage(QWidget):
         h.addStretch(1)
         self.column_lay.addWidget(head)
 
-    def _note(self, text: str) -> None:
+    def _note(self, text: str, find: bool = False) -> None:
+        """A hint under a section; with ``find``, a 查找联系人 button under it
+        that leads to the profiles the hint talks about (HIG Writing: a
+        button, not a description of where the setting is)."""
         n = _label(text, "Hint")
         n.setContentsMargins(18, 2, 0, 0)
         n.setWordWrap(True)
         self.column_lay.addWidget(n)
+        if find:
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(18, 0, 0, 0)          # its edge under the hint's text
+            h.addWidget(self._find_button())
+            h.addStretch(1)
+            self.column_lay.addWidget(row)
+
+    def _find_button(self) -> QPushButton:
+        b = QPushButton(tr("查找联系人"))
+        b.setObjectName("FindPerson")
+        b.setProperty("flat", True)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(self.find_person_requested)
+        return b
 
     def _section(self, title: str, rows: list[_Row], note: str = "") -> None:
         """A heading and its rows; nothing at all when there are no rows."""
@@ -577,9 +602,10 @@ class TodayPage(QWidget):
         if note:
             self._note(note)
 
-    def _empty(self) -> None:
-        """Nothing to do today: one message and what brings people here
-        (HIG Writing: clear next steps on a blank screen)."""
+    def _empty(self, find: bool) -> None:
+        """Nothing to do today: one message, what brings people here and,
+        when there is anyone, a way to their profiles (HIG Writing: clear
+        next steps on a blank screen)."""
         box = QWidget()
         box.setObjectName("TodayEmpty")
         v = QVBoxLayout(box)
@@ -590,6 +616,8 @@ class TodayPage(QWidget):
                          "也可以在下面记一次联系或一条待办。"), "EmptyText")
         text.setWordWrap(True)
         v.addWidget(text)
+        if find:
+            v.addWidget(self._find_button(), 0, Qt.AlignmentFlag.AlignLeft)
         self.column_lay.addWidget(box)
 
     def _keyboard_focus(self, widget: QWidget) -> None:
@@ -598,6 +626,13 @@ class TodayPage(QWidget):
         the next action is again treated as a keyboard one."""
         widget.setFocus(Qt.FocusReason.OtherFocusReason)
         self.window().setAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange, True)
+        # Scroll it into view once the rebuilt page is laid out: the focus
+        # has to be where the user can see it (HIG Focus and selection).
+        QTimer.singleShot(0, self, lambda: self._reveal(widget))
+
+    def _reveal(self, widget: QWidget) -> None:
+        if self.window().focusWidget() is widget:      # still focused, so still alive
+            self.scroll.ensureWidgetVisible(widget)
 
     def _keyboard_row(self) -> int | None:
         """The row whose button has the keyboard focus, if the user got
@@ -624,8 +659,8 @@ class TodayPage(QWidget):
         self._acted_row = acted
         self._clear()
         self.subtitle.setText(long_date(today))
-        if data.empty():
-            self._empty()
+        if data.empty() and not data.bad_fields:
+            self._empty(bool(people))
         self._section(SECTION_TODAY, [self._contact_row(c, today) for c in data.contacts])
         self._section(SECTION_UPCOMING, [self._upcoming_row(u, today) for u in data.upcoming],
                       trn("约好的联系提前 {n} 天列在这里。", due_days))
@@ -634,7 +669,7 @@ class TodayPage(QWidget):
         if not data.empty() and not data.quiet and not any(p.field(CONTACT_EVERY).strip() for p in people):
             # Nobody has a 联系频率 yet: say what this section would show.
             self._title(SECTION_QUIET, None)
-            self._note(tr("在资料里设好「联系频率」，超过这么多天没联系就会列在这里。"))
+            self._note(tr("在资料里设好「联系频率」，超过这么多天没联系就会列在这里。"), find=True)
         self._section(SECTION_RECENT, [self._recent_row(r) for r in data.recent])
         self._title(SECTION_QUICK, None)
         if self._quick_card is None:
@@ -645,6 +680,9 @@ class TodayPage(QWidget):
         self.column_lay.addWidget(self._quick_card)
         if data.bad_fields:
             self._bad_section(data.bad_fields)
+        # Lay the new sections out now: otherwise the first pass squeezes
+        # the headings to nothing until the scroll area catches up.
+        self.column_lay.activate()
         if acted is not None and self.rows:
             self._keyboard_focus(self.rows[min(acted, len(self.rows) - 1)].focus_target())
 
@@ -710,4 +748,6 @@ class TodayPage(QWidget):
             card.add_row(None, r, inset=ROW_INSET)
             self.rows.append(r)
         self.column_lay.addWidget(card)
-        self._note(tr("这些字段在「今天」里被跳过了，请在文本编辑器里改正。"))
+        # Each row's 查看资料 opens the profile, where the field can be
+        # corrected (HIG Writing: point to the control, not a text editor).
+        self._note(tr("改正之前，「今天」会跳过这些字段。点「查看资料」去改。"))

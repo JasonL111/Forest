@@ -36,7 +36,7 @@ from ..vault import batch
 from ..vault import trash
 from ..vault.body import CANCELLED, BodyError
 from ..vault.person import BadField, Person
-from .dialogs import ChoiceDialog, Prompter
+from .dialogs import Prompter
 from .app_icon import app_icon
 from . import import_dialog
 from .avatars import AvatarError, AvatarStore, encode, load_source
@@ -47,6 +47,7 @@ from . import today_view as tv
 from .today_view import TodayPage
 from .llm_control import ModelController
 from .model_page import ModelPage
+from .settings_window import SettingsWindow
 from .vault_dialogs import VaultPrompter
 from .assistant import AssistantController
 from .assistant_page import AssistantPage
@@ -233,6 +234,33 @@ class NoticeBar(QFrame):
             callback()
 
 
+class _PageStack(QStackedWidget):
+    """The content pages.  Only the page on screen sets how narrow the
+    window can get: a hidden page (an empty person form in a long English
+    layout, say) must not keep the window wider than the page in view needs
+    (HIG Layout: adapt to the window's size)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def minimumSizeHint(self):
+        page = self.currentWidget()
+        if page is None:
+            return super().minimumSizeHint()
+        return page.minimumSizeHint().expandedTo(page.minimumSize())
+
+
+class _RecentRow(QPushButton):
+    """A welcome-page row: a button sized by the two labels inside it."""
+
+    def sizeHint(self):
+        return super().sizeHint().expandedTo(self.layout().sizeHint())
+
+    def minimumSizeHint(self):
+        return super().minimumSizeHint().expandedTo(self.layout().minimumSize())
+
+
 class _NavIcon(QWidget):
     """Draw at the active scale and palette, including after appearance changes.
     HIG Sidebars: sidebar icons use the accent colour; an unavailable row's
@@ -352,7 +380,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.prompter = prompter or Prompter()
         self.vault_prompts = VaultPrompter()      # encrypted export / import dialogs
         self.today = today
-        # 设置 › 界面语言 › 现在重启: the command to run after this window has
+        # 设置 › 通用 › 界面语言 › 现在重启: the command to run after this window has
         # closed (read by __main__), and where it comes from (tests replace it).
         self.restart_command: list[str] | None = None
         self.relaunch_command: Callable[[], list[str] | None] = relaunch.command
@@ -368,6 +396,7 @@ class MainWindow(StorageActions, QMainWindow):
         self._today_undo: tuple[Path, bytes, str] | None = None
         self._reminders_day: dt.date | None = None
         self.appimage: Path | None = bundle.appimage()   # the AppImage file, when run from one
+        self._settings_window: SettingsWindow | None = None   # 设置…, made on first use
 
         self.setWindowTitle("Forest")
         self.resize(1200, 800)
@@ -572,12 +601,10 @@ class MainWindow(StorageActions, QMainWindow):
         self.reminders_page.act.connect(self.today_action)
         self.reminders_page.undo_requested.connect(self.undo_today)
 
-        self.content = QStackedWidget()
+        self.content = _PageStack()
         self.content.addWidget(self.empty)
         self.content.addWidget(self.editor)
         self.content.addWidget(self.reminders_page)
-        self.model_page = ModelPage(self.models)
-        self.content.addWidget(self.model_page)
         self.assistant_page = AssistantPage(self.assistant, self.models, prompter=self.prompter)
         self.assistant_page.open_model_page.connect(self.show_model)
         self.assistant_page.record_contact.connect(self.log_contact_from_assistant)
@@ -644,7 +671,8 @@ class MainWindow(StorageActions, QMainWindow):
 
     def _build_menu(self) -> None:
         """HIG The menu bar: every command is in a menu, with its shortcut,
-        in the standard order: 库 (File), 编辑, 显示, 联系人, 设置, 窗口, 帮助."""
+        in the standard order: 库 (File), 编辑, 显示, 联系人, 窗口, 帮助.  设置… is
+        in 库, as Linux has no app menu."""
         bar = self.menuBar()
         m = bar.addMenu(tr("库"))
         m.setToolTipsVisible(True)
@@ -677,11 +705,14 @@ class MainWindow(StorageActions, QMainWindow):
         m.addSeparator()
         self.act_bin = self._action(tr("回收站…"), self.open_trash, menu=m)
         m.addSeparator()
-        # ---- Settings (settings-model area): the one 设置… command.  The lead
-        # points open_settings() at the Settings window; HIG Keyboards: Ctrl+,.
+        # ---- Settings (settings-model area).  Linux has no app menu, so the
+        # app-level commands sit here above 退出 (HIG The menu bar): 设置…
+        # (HIG Keyboards: Ctrl+,) opens the one Settings window, which holds
+        # language, font, reminders, the local model and the app menu entry.
         self.act_settings = self._action(tr("设置…"), self.open_settings,
                                          _keys(QKeySequence.StandardKey.Preferences, "Ctrl+,"), m)
         self.act_settings.setMenuRole(QAction.MenuRole.PreferencesRole)
+        self.act_uninstall = self._action(tr("卸载 Forest…"), self.action_uninstall, menu=m)
         m.addSeparator()
         self.act_quit = self._action(tr("退出 Forest"), self.close,
                                      _keys(QKeySequence.StandardKey.Quit, "Ctrl+Q"), m)
@@ -690,7 +721,6 @@ class MainWindow(StorageActions, QMainWindow):
         self._build_edit_menu(bar.addMenu(tr("编辑")))
         self._build_view_menu(bar.addMenu(tr("显示")))
         self._build_contact_menu(bar.addMenu(tr("联系人")))
-        self._build_settings_menu(bar.addMenu(tr("设置")))
         self._build_window_menu(bar.addMenu(tr("窗口")))
         h = bar.addMenu(tr("帮助"))
         self.act_about = self._action(tr("关于 Forest"), self.action_about, menu=h)
@@ -767,49 +797,6 @@ class MainWindow(StorageActions, QMainWindow):
         self.act_trash = self._action(tr("移到回收站"), self.move_to_trash, menu=c)
         c.aboutToShow.connect(self._update_actions)
 
-    def _build_settings_menu(self, s: QMenu) -> None:
-        # 设置 (settings-model area): the machine room.  本地模型 lives here,
-        # not in the sidebar.  Ctrl+, now belongs to 库 › 设置….
-        self.act_model = QAction(tr("本地模型…"), self)
-        self.act_model.triggered.connect(lambda _=False: self.show_model())
-        s.addAction(self.act_model)
-        self.act_reminder_settings = QAction(tr("提醒设置…"), self)
-        self.act_reminder_settings.triggered.connect(self.action_reminder_settings)
-        s.addAction(self.act_reminder_settings)
-        fonts = s.addMenu(tr("中文字体"))
-        group = QActionGroup(self)
-        group.setExclusive(True)
-        self.font_actions = {}
-        for key, (label, _names) in theme.CHINESE_FONTS.items():
-            a = QAction(tr(label), self, checkable=True)
-            a.setChecked(key == self.settings.chinese_font)
-            a.triggered.connect(lambda _=False, key=key: self.action_chinese_font(key))
-            group.addAction(a)
-            fonts.addAction(a)
-            self.font_actions[key] = a
-        langs = s.addMenu(tr("界面语言（Language）"))
-        group = QActionGroup(self)
-        group.setExclusive(True)
-        self.language_actions = {}
-        # Each language is named in itself, so it can be found in either UI.
-        for key, label in (("", tr("跟随系统")), ("zh", "中文"), ("en", "English")):
-            a = QAction(label, self, checkable=True)
-            a.setChecked(key == self.settings.ui_language)
-            a.triggered.connect(lambda _=False, key=key: self.action_ui_language(key))
-            group.addAction(a)
-            langs.addAction(a)
-            self.language_actions[key] = a
-        # Only in the AppImage: an optional menu entry pointing at its file.
-        self.act_menu_entry = QAction(tr("添加到应用菜单"), self)
-        self.act_menu_entry.triggered.connect(self.action_add_to_menu)
-        s.addAction(self.act_menu_entry)
-        s.aboutToShow.connect(self._update_menu_entry_action)
-        self._update_menu_entry_action()
-        s.addSeparator()
-        self.act_uninstall = QAction(tr("卸载 forest…"), self)
-        self.act_uninstall.triggered.connect(self.action_uninstall)
-        s.addAction(self.act_uninstall)
-
     def _build_window_menu(self, w: QMenu) -> None:
         """HIG: a Window menu even for an app with one window."""
         self.window_menu = w
@@ -821,18 +808,21 @@ class MainWindow(StorageActions, QMainWindow):
         w.aboutToShow.connect(lambda: self.act_main_window.setChecked(self.isActiveWindow()))
 
     # ---- Settings hook (settings-model area) -----------------------------
+    def settings_window(self) -> SettingsWindow:
+        """The one Settings window (HIG Settings), made on first use and kept."""
+        if self._settings_window is None:
+            self._settings_window = SettingsWindow(self)
+        return self._settings_window
+
+    @property
+    def model_page(self) -> ModelPage:
+        """The 本地模型 pane of the Settings window."""
+        return self.settings_window().model
+
     def open_settings(self, pane: str | None = None) -> None:
-        """库 › 设置… (Ctrl+,): the one Settings window (HIG Settings), made on
-        first use and raised after that.  Without it, the 本地模型 page."""
-        try:
-            from .settings_window import SettingsWindow
-        except ImportError:
-            self.show_model()
-            return
-        win = getattr(self, "_settings_window", None)
-        if win is None:
-            win = self._settings_window = SettingsWindow(self)
-        win.open(pane)
+        """库 › 设置… (Ctrl+,): show the Settings window on ``pane``, or on the
+        pane shown last, and bring it to the front."""
+        self.settings_window().open(pane)
 
     def action_about(self) -> None:
         self.prompter.info(self, tr("关于 Forest"), tr(
@@ -868,7 +858,7 @@ class MainWindow(StorageActions, QMainWindow):
         if Path(path).exists():
             return self.open_library(path)
         name = Path(path).name or path
-        choice = self.ask_choice(tr("找不到「{name}」", name=name), tr(
+        choice = self.prompter.choice(self, tr("找不到「{name}」", name=name), tr(
             "这个库可能在没有插上的 U 盘里，或者文件夹已经移走了。\n\n{where}", where=_breakable(Path(path))), [
             ("cancel", tr("取消"), ""), ("forget", tr("从列表中移除"), ""),
             ("other", tr("选择其他库…"), "primary")])
@@ -880,10 +870,6 @@ class MainWindow(StorageActions, QMainWindow):
         elif choice == "other":
             self.action_open_library()
         return False
-
-    def ask_choice(self, title: str, text: str, choices: list[tuple[str, str, str]]) -> str:
-        """A question with named answers (tests replace this)."""
-        return ChoiceDialog(self, title, text, choices).exec_choice()
 
     def _update_actions(self) -> None:
         has_lib = self.library is not None
@@ -1155,10 +1141,6 @@ class MainWindow(StorageActions, QMainWindow):
         assistant = self.view == "assistant" and self.library is not None
         self.nav_assistant.setChecked(assistant)
         self.act_assistant.setChecked(assistant)
-        if self.view == "model":
-            self.nav_reminders.setChecked(False)
-            self.content.setCurrentWidget(self.model_page)
-            return
         if assistant:
             self.nav_reminders.setChecked(False)
             self.content.setCurrentWidget(self.assistant_page)
@@ -1220,7 +1202,7 @@ class MainWindow(StorageActions, QMainWindow):
                 w.deleteLater()
         paths = list(self.settings.recent_libraries)[:5] if self._empty_mode == "welcome" else []
         for path in paths:
-            row = QPushButton()
+            row = _RecentRow()
             row.setObjectName("RecentRow")
             row.setProperty("flat", True)
             row.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1234,7 +1216,6 @@ class MainWindow(StorageActions, QMainWindow):
             lay.setSpacing(0)
             lay.addWidget(_label(name, "RecentName"))
             lay.addWidget(_label(where, "Hint"))
-            row.setMinimumHeight(row.sizeHint().height() + 34)
             row.clicked.connect(lambda _=False, path=path: self.open_recent(path))
             self.empty_recent_lay.addWidget(row)
         self.empty_recent.setVisible(bool(paths))
@@ -1300,7 +1281,7 @@ class MainWindow(StorageActions, QMainWindow):
         if empty:
             choices.append(("create", tr("在这里新建库"), ""))
         choices.append(("other", tr("选择其他文件夹…"), "primary"))
-        choice = self.ask_choice(tr("不是库目录"), not_a_library_text(lib), choices)
+        choice = self.prompter.choice(self, tr("不是库目录"), not_a_library_text(lib), choices)
         if choice == "create":
             return self._create_library_at(root)
         if choice == "other":
@@ -2039,20 +2020,14 @@ class MainWindow(StorageActions, QMainWindow):
         return self.select(stem)
 
     def action_reminder_settings(self) -> None:
-        r = self.prompter.reminder_settings(self, self.settings.due_days)
-        if r is None:
-            return
-        self.settings.due_days = r
-        self._save_settings()
-        self.refresh_reminders()
-        self.editor.refresh_promises()
+        """「今天」's settings button: the Reminders pane of 设置."""
+        self.open_settings("reminders")
 
     def action_ui_language(self, key: str) -> None:
-        """设置 › 界面语言: remembered now, used from the next start (every
+        """设置 › 通用 › 界面语言: remembered now, used from the next start (every
         window and dialog is built in one language), so offer to restart."""
         if key not in settings_mod.UI_LANGUAGES:
             return
-        self.language_actions[key].setChecked(True)
         if key == self.settings.ui_language:
             return
         self.settings.ui_language = key
@@ -2080,10 +2055,9 @@ class MainWindow(StorageActions, QMainWindow):
         return False
 
     def action_chinese_font(self, key: str) -> None:
-        """设置 › 中文字体: switch at once and remember it."""
+        """设置 › 通用 › 中文字体: switch at once and remember it."""
         if key not in theme.CHINESE_FONTS:
             return
-        self.font_actions[key].setChecked(True)
         if key == self.settings.chinese_font:
             return
         self.settings.chinese_font = key
@@ -2096,15 +2070,9 @@ class MainWindow(StorageActions, QMainWindow):
 
     # ---------------------------------------------------------------- model
     def show_model(self) -> bool:
-        """Leave the open person (asking about unsaved edits) and show 本地模型."""
-        self.view = "model"
-        if self.current is not None:
-            self.list.setCurrentRow(-1)
-            if self.current is not None:
-                self.view = "reminders"
-                self._update_content()
-                return False
-        self._update_content()
+        """本地模型 (from 助手 and 速记): the Settings window on its Local
+        Model pane.  The open person and the page stay as they are."""
+        self.open_settings("model")
         return True
 
     # ------------------------------------------------------------ assistant
@@ -2151,13 +2119,6 @@ class MainWindow(StorageActions, QMainWindow):
             self.editor.record_contact(*r)
             self.notify(tr("已记在往来记录里，检查后保存。"))
     # ------------------------------------------------------ menu entry
-    def _update_menu_entry_action(self) -> None:
-        image = self.appimage
-        self.act_menu_entry.setVisible(image is not None)
-        here = image is not None and bundle.menu_state(image) == "this"
-        self.act_menu_entry.setText(tr("已在应用菜单里") if here else tr("添加到应用菜单"))
-        self.act_menu_entry.setEnabled(not here)
-
     def action_add_to_menu(self) -> bool:
         """Optional: a menu entry and icon that start this AppImage file."""
         image = self.appimage
@@ -2168,14 +2129,15 @@ class MainWindow(StorageActions, QMainWindow):
         except OSError as e:
             self.prompter.info(self, tr("没能添加到应用菜单"), str(e) or type(e).__name__)
             return False
-        self._update_menu_entry_action()
         self.prompter.info(self, tr("已添加到应用菜单"),
-                           tr("在应用菜单的「办公」里能找到 forest，它启动的是 {image}。以后把这个文件挪了位置或换了新版本，再点一次「添加到应用菜单」就行。「卸载 forest…」会把菜单项一起删掉。", image=image))
+                           tr("在应用菜单的「办公」里能找到 Forest，它启动的是 {image}。以后把这个文件挪了位置或换了新版本，"
+                              "再到「设置 › 通用」里点一次「添加到应用菜单」就行。「库 › 卸载 Forest…」会把菜单项一起删掉。",
+                              image=image))
         return True
 
     # ------------------------------------------------------------ uninstall
     def action_uninstall(self) -> bool:
-        """设置 › 卸载 forest…: list what forest put here, remove it after 卸载, quit."""
+        """库 › 卸载 Forest…: list what forest put here, remove it after 卸载, quit."""
         if not self._confirm_leave():
             return False
         libraries = [self.settings.library, *self.settings.recent_libraries]
@@ -2330,24 +2292,14 @@ class MainWindow(StorageActions, QMainWindow):
             e.action == contacts_import.MERGE and e.match == self.current.stem for e in entries)
         if merging_current and not self._confirm_leave():
             return False
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            out = import_dialog.write(self.library, entries)
-        finally:
-            QApplication.restoreOverrideCursor()
+        out = import_dialog.write_with_progress(self, self.library, entries,
+                                                paused=lambda: self.idle_lock.running)
         for stem in out.created + out.merged:
             self.avatars.forget(stem)
         self.rescan()
         if merging_current:
             self.reload_current(force=True)
-        text = tr("新建 {created} 人，合并 {merged} 人，跳过 {skipped} 人。",
-                  created=len(out.created), merged=len(set(out.merged)), skipped=out.skipped)
-        if out.kept:
-            text += trn("\n合并时有 {n} 项和库里不一样，保留了库里的。", out.kept)
-        if out.failed:
-            text += trn("\n{n} 人没有写入：{names}。请检查库的状态、空间和权限。", len(out.failed),
-                        names=tr("、").join(out.failed[:5]) + (tr("等") if len(out.failed) > 5 else ""))
-        self.prompter.info(self, tr("导入完成") if not out.failed else tr("部分没有导入"), text)
+        self.prompter.info(self, *import_dialog.result_message(out))
         if len(out.created) == 1 and not out.merged:
             self.open_person(out.created[0])
         return bool(out.created or out.merged)

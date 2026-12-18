@@ -406,7 +406,7 @@ class CapturePage(QWidget):
         row.addStretch()
         self.analyze = button(row, tr("智能整理"), self.start)
         self.analyze.setProperty("primary", True)
-        self.cancel = button(row, tr("取消"), self.invalidate)
+        self.cancel = button(row, tr("取消"), self.cancel_run)
         # Esc stops a run, like Cancel (HIG Keyboards); only while one runs.
         self.esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.cancel.click,
                              context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -425,7 +425,6 @@ class CapturePage(QWidget):
         footer.addWidget(self.count, 1)
         self.save = button(footer, tr("确认归档"), self.commit)
         self.save.setProperty("primary", True)
-        self.accepted_text = ""
         self.input.textChanged.connect(self.input_changed)
         for key in ("Ctrl+Return", "Ctrl+Enter"):
             QShortcut(QKeySequence(key), self.input, activated=self.start)
@@ -461,21 +460,25 @@ class CapturePage(QWidget):
 
     def input_changed(self):
         text = self.input.toPlainText()
-        self.accepted_text = text
         if self.stop or self.waiting:
             # Not typed (the box is read-only while busy): a reset or a
             # programmatic change cancels the run.
             self.invalidate()
         elif self.cards:
-            # Keep the review and its edits; say it no longer matches.
+            # Keep the review and its edits; say when it no longer matches
+            # (HIG Feedback: no unexpected data loss).
             self.count_text()
             self.busy(False)
-            self.set_status(tr("原文已修改。重新整理后建议才会更新。"))
+            self.stale_notice()
         else:
             self.invalidate()
         if len(text) > LIMIT:
             # Keep the text so it can be shortened (HIG Entering data).
             self.set_status(tr("超过 2000 字，请缩短后再整理。"))
+
+    def stale_notice(self):
+        changed = self.input.toPlainText() != self.analyzed_text
+        self.set_status(tr("原文已修改。重新整理后建议才会更新。") if changed else "")
 
     def reset(self):
         """Privacy wipe (lock, another library, after saving): no undo."""
@@ -503,6 +506,21 @@ class CapturePage(QWidget):
         if had:
             self.set_status(tr("已清空。按 Ctrl+Z 可恢复原文。"))
 
+    def cancel_run(self):
+        """Cancel, Esc or a stopped model: end the run.  A per-person retry
+        keeps the review and its edits (HIG Feedback: no unexpected data
+        loss); a first analysis has nothing to keep."""
+        if not self.cards:
+            self.invalidate()
+            return
+        if self.stop:
+            self.stop.set()
+        self.stop = None
+        self.waiting = False
+        self.pending = None
+        self.busy(False)
+        self.stale_notice()
+
     def show_step(self, stop, done, total):
         if stop is self.stop and total > 1:
             self.set_status(tr("正在核对 {done} / {total} 人", done=done, total=total))
@@ -513,6 +531,7 @@ class CapturePage(QWidget):
         self.stop = None
         self.waiting = False
         self.pending = None
+        self.analyzed_text = ""
         self.library = None
         self.people = {}
         self.cards = []
@@ -555,6 +574,9 @@ class CapturePage(QWidget):
             self.set_status(tr("有资料无法读取，请检查资料库。"))
             return
         self.library = self.win.library
+        # The text this review is about: retrying one person uses it too,
+        # even after the box was edited.
+        self.analyzed_text = self.input.toPlainText()
         self.ref_button.show()
         self.refs.setPlainText(tr("用于匹配的资料共 {n} 份", n=len(self.win.people)))
         self.today = self.win.today()
@@ -587,7 +609,7 @@ class CapturePage(QWidget):
             server.key,
             self.models.running_ctx,
             stop,
-            self.input.toPlainText(),
+            self.analyzed_text,
             self.today,
             self.people,
             lambda k: self.referenced.emit(stop, k),
@@ -629,7 +651,7 @@ class CapturePage(QWidget):
     def model_changed(self, status):
         self.model.setText(self.model_text(status))
         if self.stop and status.phase != "ready":
-            self.invalidate()
+            self.cancel_run()
             self.set_status(tr("模型已停止，整理未完成。请重新启动模型后再试。"))
         if self.waiting and status.phase in ("ready", "failed", "idle", "exited"):
             self.waiting = False
@@ -659,6 +681,7 @@ class CapturePage(QWidget):
                 card.m.failed = False
                 card.m.changes = data
                 card.render()
+                self.stale_notice()
             else:
                 if not data:
                     self.set_status(tr("没有可归档的建议"))

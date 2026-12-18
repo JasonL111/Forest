@@ -170,7 +170,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "场合": "Occasion",
     "内容": "Details",
     "日期要写成 YYYY-MM-DD": "Write the date as YYYY-MM-DD",
-    "提醒设置": "Reminder Settings",
     " 天": " days",
     "提前提醒": "Remind Ahead",
     "记一次往来": "Log an Exchange",
@@ -388,17 +387,14 @@ EN: dict[str, str | tuple[str, str]] = {
     "退出": "Quit",
     "回收站…": "Trash…",
     "设置": "Settings",
-    "本地模型…": "Local model…",
     "提醒设置…": "Reminder Settings…",
-    "界面语言（Language）": "Language",
     "跟随系统": "System default",
     "界面语言已经是这个了。": "forest is already in this language.",
     "下次启动 forest 时换成新的界面语言。": "The new language takes effect the next time forest starts.",
     "现在重启": "Restart Now",
     "稍后": "Later",
     "中文字体": "Chinese font",
-    "添加到应用菜单": "Add to application menu",
-    "卸载 forest…": "Uninstall forest…",
+    "添加到应用菜单": "Add to Application Menu",
     "{shown} / {n} 人": ("{shown} of {n} person", "{shown} of {n} people"),
     "{n} 人": ("{n} person", "{n} people"),
     "，{n} 个文件无法打开": (", {n} file can't be opened", ", {n} files can't be opened"),
@@ -407,10 +403,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "选择图片…": "Choose Picture…",
     "头像已更新": "Photo updated",
     "已添加到应用菜单": "Added to the application menu",
-    "在应用菜单的「办公」里能找到 forest，它启动的是 {image}。以后把这个文件挪了位置或换了新版本，再点一次「添加到应用菜单」就行。「卸载 forest…」会把菜单项一起删掉。":
-        "forest is now under “Office” in the application menu and starts {image}. If you move that file "
-        "or get a new version, just click “Add to application menu” again. “Uninstall forest…” removes "
-        "the menu entry too.",
     "不是库目录": "Not a Library Folder",
     "发现未清理的保存临时文件，可能含有未保存的笔记。请检查 people/.forest-*.tmp。":
         "Found leftover temporary files from saving that may contain unsaved notes. Please check people/.forest-*.tmp.",
@@ -420,7 +412,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "头像已移除": "Photo removed",
     "没有可移除的头像": "No photo to remove",
     "已记在往来记录里，检查后保存。": "Logged under 往来记录 (contacts); check it, then save.",
-    "已在应用菜单里": "In the application menu",
     "没有要删的": "Nothing to delete",
     "没有找到 forest 在这台电脑上放的东西。": "Found nothing that forest has put on this computer.",
     "笔记库": "Notes library",
@@ -578,8 +569,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "{name} 的生日": "{name}’s birthday",
     "{date} · 满 {n} 岁": "{date} · turns {n}",
     "{n} 天前": ("{n} day ago", "{n} days ago"),
-    "这些字段在「今天」里被跳过了，请在文本编辑器里改正。":
-        "These fields are skipped on Today; please correct them in a text editor.",
     "选择联系人": "Choose a person",
     "记一次联系": "Log Contact",
     "记一条待办": "Add To-Do",
@@ -1164,7 +1153,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "问题": "Question",
     "补充说明": "Details",
     "消息类型": "Message Type",
-    "Enter 发送，Shift+Enter 换行": "Enter to send, Shift+Enter for a new line",
     "按 Esc 停止": "Press Esc to stop",
     "重试": "Try Again",
     "可以点「模型管理」查看。": "Click Manage Models to check.",
@@ -1176,14 +1164,14 @@ EN: dict[str, str | tuple[str, str]] = {
     "已清空。按 Ctrl+Z 可恢复原文。": "Cleared. Press Ctrl+Z to bring the text back.",
     "正在核对 {done} / {total} 人": "Checking {done} of {total} people",
     "原文已修改。重新整理后建议才会更新。": "The text changed. Analyze again to update the suggestions.",
-    "清空速记？": "Clear this capture?",
+    "清空速记？": "Clear This Capture?",
     "原文和归档建议都会清掉，建议里的修改无法恢复。": "The text and the suggested changes will be cleared. Your edits to the suggestions can't be undone.",
     # ---- HIG settings-model
     "通用": "General",
     "提醒": "Reminders",
     "界面语言": "Language",
-    "应用菜单": "Application menu",
-    "提前列出": "List Ahead",
+    "应用菜单": "App menu",
+    "提前列出": "List ahead",
     "界面语言在 Forest 重新打开后生效。中文字体立即生效。": "A new language is used once Forest opens again. The Chinese font changes right away.",
     "Forest 已在应用菜单的「办公」里。": "Forest is in the Office section of the application menu.",
     "在应用菜单里加一项，启动这个 AppImage。": "Adds an item to the application menu that starts this AppImage.",
@@ -1356,13 +1344,11 @@ EN: dict[str, str | tuple[str, str]] = {
     "{lead}Forest 不会自己发出去，在邮件程序里检查后再发。": "{lead} Forest never sends it itself: check it in your mail app and send it from there.",
     "打开邮件程序…": "Open Mail App…",
     "记一次和 {name} 的联系": "Log Contact with {name}",
-    "只影响「今天」里怎么列，不改任何文件。": "Changes only what Today lists. Your files stay the same.",
     "拖动或用方向键调整位置，用滚轮、＋/－或滑块缩放。圆圈里就是头像。": "Drag or use the arrow keys to position the photo. Zoom with the scroll wheel, + and −, or the slider. The circle shows the photo.",
     "拖动或用方向键调整位置，滚轮或＋/－缩放": "Drag or use the arrow keys to move; scroll or press + and − to zoom",
     "头像范围": "Photo area",
     "方向键移动照片，按住 Shift 移动更多；＋和－缩放。": "Arrow keys move the photo; hold Shift to move farther. + and − zoom.",
     "放弃修改": "Discard Changes",
-    "查看差异…": "Show Differences…",
     "卸载 Forest？": "Uninstall Forest?",
     "下面这些会一起删除。删掉的模型要重新下载才能再用，删完 Forest 会退出。": "These items will be deleted. Deleted models must be downloaded again. Forest quits afterwards.",
     "会从模型文件夹里删掉 {name}，腾出 {size}。以后要用，可以重新下载。": "Deletes {name} from the models folder, freeing {size}. You can download it again later.",
@@ -1378,16 +1364,25 @@ EN: dict[str, str | tuple[str, str]] = {
     "当天": "On the Day",
     "设置加密库密码": "Set a Library Password",
     # ---- hig:dialogs (new strings for this area go here)
+    "显示差异": "Show Differences",
     # ---- end hig:dialogs
     # ---- hig:main-window (new strings for this area go here)
     # ---- end hig:main-window
     # ---- hig:today (new strings for this area go here)
+    "改正之前，「今天」会跳过这些字段。点「查看资料」去改。": "Today skips these fields until they’re fixed. Choose View Profile to correct them.",
     # ---- end hig:today
     # ---- hig:person (new strings for this area go here)
     # ---- end hig:person
     # ---- hig:settings-model (new strings for this area go here)
+    "卸载 Forest…": "Uninstall Forest…",
+    "在应用菜单的「办公」里能找到 Forest，它启动的是 {image}。以后把这个文件挪了位置或换了新版本，"
+    "再到「设置 › 通用」里点一次「添加到应用菜单」就行。「库 › 卸载 Forest…」会把菜单项一起删掉。":
+        "Forest is now under “Office” in the application menu and starts {image}. If you move that file "
+        "or get a new version, click “Add to Application Menu” in Settings › General again. "
+        "Library › Uninstall Forest… removes the menu entry too.",
     # ---- end hig:settings-model
     # ---- hig:assistant-capture (new strings for this area go here)
+    "Ctrl+Enter 发送": "Ctrl+Enter to send",
     # ---- end hig:assistant-capture
     # ---- hig:import (new strings for this area go here)
     # ---- end hig:import

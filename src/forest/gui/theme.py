@@ -608,7 +608,11 @@ QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text}; border: 1p
 /* end hig:dialogs */
 /* hig:main-window */
 /* sidebar: a focused, selected nav row is an accent highlight, like the
-   contact list (HIG Focus and selection: "use a highlight in a list") */
+   contact list (HIG Focus and selection: "use a highlight in a list");
+   without focus it is grey with the standard text colour, as a contact row
+   is, and the semibold weight stays as a second cue (DEVELOPMENT.md) */
+QPushButton#NavRow:checked {{ background: {t.list_unfocused}; }}
+#NavText[on="true"] {{ color: {t.text}; }}
 QPushButton#NavRow[strong="true"] {{ background: {t.accent}; border: 2px solid {t.accent}; }}
 #NavText[strong="true"], #NavBadge[strong="true"] {{ color: {t.accent_text}; }}
 /* unavailable items appear inactive (HIG Focus and selection) */

@@ -16,7 +16,7 @@ import datetime as dt
 from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtWidgets import (
     QAbstractButton, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget,
+    QPushButton, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .. import i18n
@@ -26,7 +26,7 @@ from ..vault.body import EXCHANGE_TYPES
 from ..vault.naming import is_valid_stem, suggest_stem
 from . import avatars, pickers
 from . import exchanges as X
-from .widgets import ChevronCombo, DateEdit, Stepper
+from .widgets import ChevronCombo, DateEdit
 
 
 def _editor():
@@ -237,19 +237,22 @@ class _FormDialog(_Shell):
         msg = self.validate()
         if msg:
             self.show_error(msg, self._bad)
-        else:
-            self.error.setVisible(False)
-            self.accept()
+            return
+        self.show_error("")
+        self._accept_valid()
+
+    def _accept_valid(self) -> None:
+        """The fields are valid: close (subclasses may try them first)."""
+        self.accept()
 
     def tab_chain(self) -> list[QWidget]:
         chain: list[QWidget] = []
         for w in self.fields:
-            inner = _input_of(w) if not isinstance(w, QComboBox) else w
+            inner = w if isinstance(w, QComboBox) else _input_of(w)
             chain.append(inner)
-            for attr in ("button",):            # DateEdit's calendar, a path row's 选择…
-                extra = getattr(w, attr, None)
-                if isinstance(extra, QWidget) and extra is not inner:
-                    chain.append(extra)
+            extra = getattr(w, "button", None)      # DateEdit's calendar, a path row's 选择…
+            if isinstance(extra, QWidget) and extra is not inner:
+                chain.append(extra)
         chain += self.extra_focus
         chain += [b for b in self.button_row() if b not in chain]
         return chain
@@ -259,9 +262,41 @@ class _FormDialog(_Shell):
         for a, b in zip(chain, chain[1:]):
             QWidget.setTabOrder(a, b)
 
+    def fit_labels(self) -> None:
+        """Widen the label column when a label is longer than the profile's
+        (English "Current Password"), so no label is cut off; the inset
+        hairlines move with it."""
+        labels = self.card.findChildren(QLabel, "FieldLabel")
+        if not labels:
+            return
+        for lab in labels:
+            lab.ensurePolished()
+        width = labels[0].minimumWidth()
+        grow = max(lab.fontMetrics().horizontalAdvance(lab.text()) + 2 for lab in labels) - width
+        if grow <= 0:
+            return
+        for lab in labels:
+            lab.setFixedWidth(width + grow)
+        for sep in _layouts(self.card.layout()):
+            line = sep.itemAt(0).widget() if sep.count() == 1 else None
+            if line is not None and line.objectName() == "Hairline":
+                m = sep.contentsMargins()
+                sep.setContentsMargins(m.left() + grow, m.top(), m.right(), m.bottom())
+
     def showEvent(self, event) -> None:
+        self.fit_labels()
         self.apply_tab_order()
         super().showEvent(event)
+
+
+def _layouts(lay):
+    """Every layout inside ``lay``, including those of its child widgets."""
+    for i in range(lay.count()):
+        item = lay.itemAt(i)
+        sub = item.layout() or (item.widget().layout() if item.widget() is not None else None)
+        if sub is not None:
+            yield sub
+            yield from _layouts(sub)
 
 
 class ContactDialog(_FormDialog):
@@ -352,23 +387,6 @@ class MailDialog(_FormDialog):
         return mail.parse_addresses(self.to.currentText())[0], " ".join(self.subject.text().split())
 
 
-class ReminderSettingsDialog(_FormDialog):
-    def __init__(self, parent, due_days: int):
-        super().__init__(parent, tr("提醒设置"), tr("只影响「今天」里怎么列，不改任何文件。"), tr("保存"))
-        self.due = Stepper(self)
-        self.due.setRange(0, 365)
-        self.due.setValue(due_days)
-        self.due.setSuffix(tr(" 天"))
-        self.add_row(tr("提前列出"), self.due)
-        tip = _label(tr("下次联系和待办截止日期在这么多天之内，就列在「即将到来」。联系频率在每个人的资料里设置。"),
-                     "Hint")
-        self.body.insertWidget(1, tip)
-        self.due.setFocus()
-
-    def values(self) -> int:
-        return self.due.value()
-
-
 class ExchangeDialog(_FormDialog):
     """Record one exchange, or change one (``current``).  金额 stays out of
     sight until 「＋ 金额」 is clicked, or the entry already has one."""
@@ -413,6 +431,7 @@ class ExchangeDialog(_FormDialog):
         lab.setWordWrap(False)
         lab.setFixedWidth(_editor().label_width())
         lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        _editor().name_field(lab, self.amount, tr("金额"))
         row.addWidget(lab)
         row.addWidget(self.amount, 1)
         av.addLayout(row)
@@ -575,6 +594,64 @@ class ChoiceDialog(_Shell):
         return self.choice
 
 
+class Disclosure(QToolButton):
+    """A disclosure triangle with its label (HIG Disclosure controls):
+    points right while closed, down while open."""
+
+    def __init__(self, text: str, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("Disclosure")
+        self.setText(text)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.toggled.connect(self._arrow)
+        self._arrow(False)
+
+    def _arrow(self, on: bool) -> None:
+        self.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+
+
+def add_diff_view(dlg: _Shell, diff) -> None:
+    """Put a closed 显示差异 disclosure in an alert, so the differences are
+    read in the alert itself instead of a second window on top of it (HIG
+    Alerts: an accessory view; Sheets: one at a time).  ``diff()`` is asked
+    only when it is first opened."""
+    dlg.diff_toggle = Disclosure(tr("显示差异"), dlg)
+    dlg.diff_box = QWidget(dlg)
+    v = QVBoxLayout(dlg.diff_box)
+    v.setContentsMargins(0, 0, 0, 0)
+    v.setSpacing(6)
+    v.addWidget(_label(tr("以 - 开头的行是磁盘上的版本，以 + 开头的是你这里的版本。"), "Hint"))
+    dlg.diff_view = QPlainTextEdit(dlg.diff_box)
+    dlg.diff_view.setObjectName("DiffView")
+    dlg.diff_view.setReadOnly(True)
+    dlg.diff_view.setTabChangesFocus(True)
+    dlg.diff_view.setAccessibleName(tr("和磁盘上的版本对比"))
+    dlg.diff_view.setMinimumHeight(240)
+    v.addWidget(dlg.diff_view, 1)
+    dlg.diff_box.setVisible(False)
+    dlg.body.addWidget(dlg.diff_toggle, 0, Qt.AlignmentFlag.AlignLeft)
+    dlg.body.addWidget(dlg.diff_box, 1)
+    chain = [dlg.diff_toggle, dlg.diff_view] + dlg.button_row()
+    for a, b in zip(chain, chain[1:]):
+        QWidget.setTabOrder(a, b)
+    closed_width = []
+
+    def toggled(on: bool) -> None:
+        if on and not dlg.diff_view.toPlainText():
+            dlg.diff_view.setPlainText(diff() or tr("（没有差异）"))
+        if on:
+            closed_width[:] = [dlg.width()]
+        dlg.diff_box.setVisible(on)
+        dlg.layout().activate()         # the new minimum height, before resizing
+        width = max(dlg.width(), 720) if on else (closed_width[0] if closed_width else dlg.width())
+        dlg.resize(width, dlg.layout().totalHeightForWidth(width))
+
+    dlg.diff_toggle.toggled.connect(toggled)
+
+
 class UninstallDialog(_Shell):
     """List what forest put on this machine; remove it only on 卸载."""
 
@@ -642,15 +719,22 @@ class Prompter:
                             [("discard", tr("不保存"), "danger"), ("cancel", tr("取消"), ""),
                              ("save", tr("保存"), "primary")]).exec_choice()
 
-    def conflict(self, parent, name: str, reason: str) -> str:
+    def conflict(self, parent, name: str, reason: str, diff=None) -> str:
+        """The file changed or went away on disk: "reload", "copy" or
+        "cancel".  ``diff()`` gives the differences, shown in the alert under
+        a disclosure (HIG Alerts: up to three buttons)."""
         if reason == "deleted":
             text = tr("这个文件已经被删除或改名。为了安全，没有保存。你可以把这里的版本另存为一个新文件。")
             choices = [("cancel", tr("取消"), ""), ("copy", tr("另存为副本"), "primary")]
         else:
             text = tr("这个文件在别处被修改过。为了不覆盖那边的修改，没有保存。")
-            choices = [("diff", tr("查看差异…"), "aside"), ("reload", tr("放弃修改"), "danger"),
-                       ("cancel", tr("取消"), ""), ("copy", tr("另存为副本"), "primary")]
-        return ChoiceDialog(parent, tr("「{name}」在别处被改过", name=name), text, choices).exec_choice()
+            choices = [("reload", tr("放弃修改"), "danger"), ("cancel", tr("取消"), ""),
+                       ("copy", tr("另存为副本"), "primary")]
+        dlg = ChoiceDialog(parent, tr("「{name}」在别处被改过", name=name), text, choices)
+        if diff is not None and reason != "deleted":
+            add_diff_view(dlg, diff)
+            dlg.button_for["copy"].setFocus()
+        return dlg.exec_choice()
 
     def show_diff(self, parent, title: str, text: str) -> None:
         dlg = _Shell(parent, title, tr("以 - 开头的行是磁盘上的版本，以 + 开头的是你这里的版本。"), width=760)
@@ -682,10 +766,6 @@ class Prompter:
         dlg = MailDialog(parent, addresses, subject, name)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
-    def reminder_settings(self, parent, due_days: int):
-        dlg = ReminderSettingsDialog(parent, due_days)
-        return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
-
     def exchange(self, parent, today: dt.date, current=None):
         dlg = ExchangeDialog(parent, today, current)
         return dlg.values() if dlg.exec() == QDialog.DialogCode.Accepted else None
@@ -701,6 +781,10 @@ class Prompter:
     def choose_library(self, parent, start: str) -> str | None:
         path = pickers.folder(parent, tr("选择库目录（里面有 people 文件夹的那个）"), start)
         return path or None
+
+    def choice(self, parent, title: str, text: str, choices: list[tuple[str, str, str]]) -> str:
+        """A question with named answers; see ``ChoiceDialog``."""
+        return ChoiceDialog(parent, title, text, choices).exec_choice()
 
     def info(self, parent, title: str, text: str) -> None:
         ChoiceDialog(parent, title, text, [("ok", tr("好"), "primary")]).exec_choice()

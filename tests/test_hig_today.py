@@ -6,6 +6,7 @@ Layout relations only, no pixel values.  All people are fictional
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 
 import pytest
@@ -294,3 +295,114 @@ def test_tab_walks_the_page_top_to_bottom(win):
     assert stops[:len(expected)] == expected
     assert page.quick.person in stops[len(expected):]
     assert all(s.accessibleName() or (hasattr(s, "text") and s.text()) for s in stops)
+
+
+def test_a_rebuild_keeps_the_keyboard_on_the_same_row(win):
+    """When the page is shown again with nothing to undo, the keyboard stays
+    on the row at the same place rather than falling to the window's top."""
+    page = active(win)
+    row = page.rows[1]
+    keyboard_to(win, row.focus_target())
+    page.show_today(page.data, 7, list(win.people.values()))
+    QApplication.processEvents()
+    assert win.focusWidget() is page.rows[1].focus_target()
+    assert row not in page.rows                             # a new row, same place
+
+
+def in_view(page, widget):
+    view = page.scroll.viewport()
+    top = widget.mapTo(view, QPoint(0, 0)).y()
+    return top >= 0 and top + widget.height() <= view.height()
+
+
+def test_focus_moved_for_the_user_is_scrolled_into_view(win):
+    """When the page moves the keyboard focus (to 撤销 at the top after an
+    action, or back to a row), it scrolls there: the focus is never off
+    screen (HIG Focus and selection)."""
+    win.resize(720, 520)
+    page = active(win)
+    last = page.rows[-1].focus_target()
+    keyboard_to(win, last)
+    page.scroll.ensureWidgetVisible(last)
+    QApplication.processEvents()
+    assert not in_view(page, page.btn_settings)
+    page.show_undo("done")
+    page._keyboard_focus(page.undo_button)
+    QApplication.processEvents()
+    assert win.focusWidget() is page.undo_button and in_view(page, page.undo_button)
+    page._keyboard_focus(last)
+    QApplication.processEvents()
+    assert in_view(page, last)
+
+
+# ------------------------------------------- round 2: findings 7, 9 and 10
+def find_buttons(page):
+    return [b for b in page.findChildren(QtWidgets.QPushButton, "FindPerson") if not b.isHidden()]
+
+
+def test_hints_that_name_a_profile_setting_have_a_button_to_it(app, lib):
+    """「联系频率」 is set in a profile: the hint comes with 查找联系人, which
+    the window turns into its search field (HIG Writing: a button, not a
+    description of where the setting is)."""
+    page = make_page(people_of(lib))
+    assert "好久不见" in page.section_titles()            # nobody has a 联系频率 yet
+    [button] = find_buttons(page)
+    assert button.text() == "查找联系人"
+    asked = []
+    page.find_person_requested.connect(lambda: asked.append(True))
+    button.click()
+    assert asked == [True]
+    page.deleteLater()
+
+
+def test_an_empty_page_offers_the_way_to_a_profile(app, lib):
+    people = people_of(lib)
+    page = tv.TodayPage()
+    page.show_today(td.Today(TODAY, [], [], [], [], []), 7, people)
+    assert page.findChild(QLabel, "EmptyTitle") is not None
+    assert [b.text() for b in page.findChildren(QtWidgets.QPushButton, "FindPerson")] == ["查找联系人"]
+    page.deleteLater()
+    # With nobody in the library there is no one to find.
+    page = make_page([])
+    assert page.findChildren(QtWidgets.QPushButton, "FindPerson") == []
+    page.deleteLater()
+
+
+def test_fields_to_fix_point_to_the_profile_not_a_text_editor(app, lib):
+    rename(lib, "lena-fischer", "next_contact: 2027-03-08", "next_contact: soon")
+    page = make_page(people_of(lib))
+    rows = page.rows_in("资料写法不对")
+    assert rows and all(r.button.text() == "查看资料" and r.menu_button.isHidden() for r in rows)
+    hints = [h.text() for h in page.findChildren(QLabel, "Hint")]
+    assert any("查看资料" in h for h in hints)
+    assert not any("文本编辑器" in h for h in hints)
+    # Something to fix is not 「nothing to do」.
+    assert page.findChild(QLabel, "EmptyTitle") is None
+    page.deleteLater()
+
+
+def test_a_read_only_row_keeps_its_status(app, lib):
+    people = people_of(lib)
+    page = make_page(people)
+    overdue = page.rows_in(tv.SECTION_TODAY)[0]
+    status = overdue.pill.text()
+    page.deleteLater()
+    for p in people:
+        if p.stem == overdue.stem:
+            p.read_only_reason = "symlink"
+    page = make_page(people)
+    r = page.rows_in(tv.SECTION_TODAY)[0]
+    assert r.pill.text() == "只读"
+    assert status in r.detail.text() and status in r.accessibleDescription()
+    page.deleteLater()
+
+
+def test_postpone_dialog_button_repeats_its_title(app):
+    """推迟提醒 opens a dialog whose button says the same, not a bare 推迟
+    (HIG Writing: build language patterns)."""
+    from forest.gui.dialogs import PostponeDialog
+    day = TODAY + dt.timedelta(days=1)
+    for title in ("推迟提醒", tv.CHANGE_DUE, tv.SET_DUE):
+        dlg = PostponeDialog(None, i18n.tr(title), "?", day, day)
+        assert dlg.ok_button.text() == i18n.tr(title)
+        dlg.deleteLater()

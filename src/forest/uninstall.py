@@ -1,4 +1,4 @@
-"""设置 › 卸载 forest…: find and remove what forest put on this machine.
+"""库 › 卸载 Forest…: find and remove what forest put on this machine.
 
 What it removes, and nothing else:
 
