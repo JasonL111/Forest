@@ -275,7 +275,7 @@ def test_export_dialog_checks_the_passphrase(app, tmp_path):
     assert "12" in d.validate() and "还差 7 个" in d.hint.text()
     d.pass1.setText(PASS)
     d.pass2.setText(PASS + "x")
-    assert d.validate() == "两次输入的口令不一样"
+    assert d.validate() == "两次输入的密码不一样"
     d.pass2.setText(PASS)
     assert d.validate() == ""
     d.show_box.setChecked(True)
