@@ -234,6 +234,23 @@ class NoticeBar(QFrame):
             callback()
 
 
+class _PageStack(QStackedWidget):
+    """The content pages.  Only the page on screen sets how narrow the
+    window can get: a hidden page (an empty person form in a long English
+    layout, say) must not keep the window wider than the page in view needs
+    (HIG Layout: adapt to the window's size)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def minimumSizeHint(self):
+        page = self.currentWidget()
+        if page is None:
+            return super().minimumSizeHint()
+        return page.minimumSizeHint().expandedTo(page.minimumSize())
+
+
 class _RecentRow(QPushButton):
     """A welcome-page row: a button sized by the two labels inside it."""
 
@@ -584,7 +601,7 @@ class MainWindow(StorageActions, QMainWindow):
         self.reminders_page.act.connect(self.today_action)
         self.reminders_page.undo_requested.connect(self.undo_today)
 
-        self.content = QStackedWidget()
+        self.content = _PageStack()
         self.content.addWidget(self.empty)
         self.content.addWidget(self.editor)
         self.content.addWidget(self.reminders_page)
@@ -654,7 +671,8 @@ class MainWindow(StorageActions, QMainWindow):
 
     def _build_menu(self) -> None:
         """HIG The menu bar: every command is in a menu, with its shortcut,
-        in the standard order: 库 (File), 编辑, 显示, 联系人, 设置, 窗口, 帮助."""
+        in the standard order: 库 (File), 编辑, 显示, 联系人, 窗口, 帮助.  设置… is
+        in 库, as Linux has no app menu."""
         bar = self.menuBar()
         m = bar.addMenu(tr("库"))
         m.setToolTipsVisible(True)
@@ -2274,24 +2292,14 @@ class MainWindow(StorageActions, QMainWindow):
             e.action == contacts_import.MERGE and e.match == self.current.stem for e in entries)
         if merging_current and not self._confirm_leave():
             return False
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            out = import_dialog.write(self.library, entries)
-        finally:
-            QApplication.restoreOverrideCursor()
+        out = import_dialog.write_with_progress(self, self.library, entries,
+                                                paused=lambda: self.idle_lock.running)
         for stem in out.created + out.merged:
             self.avatars.forget(stem)
         self.rescan()
         if merging_current:
             self.reload_current(force=True)
-        text = tr("新建 {created} 人，合并 {merged} 人，跳过 {skipped} 人。",
-                  created=len(out.created), merged=len(set(out.merged)), skipped=out.skipped)
-        if out.kept:
-            text += trn("\n合并时有 {n} 项和库里不一样，保留了库里的。", out.kept)
-        if out.failed:
-            text += trn("\n{n} 人没有写入：{names}。请检查库的状态、空间和权限。", len(out.failed),
-                        names=tr("、").join(out.failed[:5]) + (tr("等") if len(out.failed) > 5 else ""))
-        self.prompter.info(self, tr("导入完成") if not out.failed else tr("部分没有导入"), text)
+        self.prompter.info(self, *import_dialog.result_message(out))
         if len(out.created) == 1 and not out.merged:
             self.open_person(out.created[0])
         return bool(out.created or out.merged)

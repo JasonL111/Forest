@@ -228,3 +228,112 @@ def test_welcome_rows_fit_their_two_lines(app, tmp_path, monkeypatch):
         assert where.geometry().top() >= name.geometry().bottom()
     assert rows[1].geometry().top() >= rows[0].geometry().bottom()
     w.hide()
+
+
+# ---- the window can be 720 px wide in English, sidebar shown
+def test_english_window_fits_720_with_the_sidebar(app, lib, tmp_path, monkeypatch):
+    from forest import i18n, settings as settings_mod
+    from test_gui import FakePrompter, TODAY
+    for var, sub in (("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_RUNTIME_DIR", "run")):
+        (tmp_path / sub).mkdir(mode=0o700, exist_ok=True)
+        monkeypatch.setenv(var, str(tmp_path / sub))
+    i18n.set_language("en")
+    try:
+        w = MainWindow(settings_mod.Settings(), settings_path=tmp_path / "cfg" / "settings.json",
+                       prompter=FakePrompter(), today=lambda: TODAY)
+        assert w.open_library(lib)
+        _shown(w, app)
+        w.resize(720, 700)
+        app.processEvents()
+        w.toggle_sidebar()                               # shown by hand in a narrow window
+        for show in (w.show_reminders, w.show_capture, lambda: w.open_person("lena-fischer")):
+            show()
+            w.resize(720, 700)
+            app.processEvents()
+            page = w.content.currentWidget()
+            assert w.width() == 720 and not w.sidebar.isHidden()
+            assert page.width() >= page.minimumSizeHint().width()
+        w.close()
+    finally:
+        i18n.set_language("zh")
+
+
+def test_only_the_page_on_screen_sets_the_minimum_width(win, app):
+    _shown(win, app)
+    win.show_reminders()
+    page = win.content.currentWidget()
+    other = win.editor
+    assert other is not page
+    other.setMinimumWidth(2000)                          # a hidden page, however wide
+    try:
+        assert win.content.minimumSizeHint().width() < 2000
+        assert win.minimumSizeHint().width() < 2000
+    finally:
+        other.setMinimumWidth(0)
+    win.hide()
+
+
+# ---- 6. selection: an accent highlight with focus, grey without
+def _active(win, app):
+    from test_gui import wait_for
+    _shown(win, app)
+    assert wait_for(app, win.isActiveWindow, timeout=5.0)
+
+
+def _focus(app, widget):
+    from test_gui import wait_for
+    widget.setFocus()
+    assert wait_for(app, widget.hasFocus, timeout=5.0)
+
+
+def _row_colour(win, app, stem):
+    from forest.gui import theme
+    win.select(stem)
+    app.processEvents()
+    item = win.list.currentItem()
+    rect = win.list.visualItemRect(item)
+    img = win.list.viewport().grab().toImage()
+    return img.pixelColor(rect.right() - 8, rect.center().y()).name(), theme.current()
+
+
+def test_selected_contact_is_accent_with_focus_and_grey_without(win, app):
+    _active(win, app)
+    _focus(app, win.list)
+    colour, t = _row_colour(win, app, "lena-fischer")
+    assert colour == t.accent.lower()
+    _focus(app, win.search)
+    colour, t = _row_colour(win, app, "lena-fischer")
+    assert colour == t.list_unfocused.lower()
+    win.hide()
+
+
+def test_current_page_row_is_grey_without_focus_and_accent_with_it(win, app):
+    win.show_reminders()
+    _active(win, app)
+    row = win.nav_reminders
+    _focus(app, win.search)
+    assert row.isChecked() and not row.property("strong")
+    _focus(app, row)
+    assert row.property("strong") and row.text_label.property("strong")
+    win.hide()
+
+
+# ---- 7. what a screen reader hears
+def test_sidebar_controls_have_names_and_the_badge_is_spoken(win):
+    assert win.search.accessibleName() and win.list.accessibleName()
+    assert win.tag_filter.accessibleName() != win.tag_filter.currentText()
+    win.nav_reminders.set_count(3)
+    assert "3" in win.nav_reminders.accessibleName()
+    win.nav_reminders.set_count(0)
+    assert win.nav_reminders.accessibleName() == win.nav_reminders.text_label.text()
+
+
+# ---- 9. moving to the Trash needs no alert and can be undone
+def test_move_to_trash_asks_nothing_and_undo_brings_it_back(win, lib, app):
+    assert win.select("lena-fischer")
+    before = len(win.prompter.asked)
+    assert win.move_to_trash()
+    assert len(win.prompter.asked) == before            # no alert
+    assert "lena-fischer" not in win.people and win.notice.action.isVisibleTo(win.notice)
+    win.notice.action.click()
+    assert "lena-fischer" in win.people and win.current.stem == "lena-fischer"
