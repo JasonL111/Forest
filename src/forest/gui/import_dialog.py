@@ -14,7 +14,7 @@ from time import monotonic
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QDialog, QHBoxLayout, QHeaderView, QProgressBar,
-    QTableWidget, QTableWidgetItem,
+    QStyledItemDelegate, QTableWidget, QTableWidgetItem,
 )
 
 from .. import contacts_import as ci
@@ -28,10 +28,12 @@ from .widgets import ChevronCombo
 
 COL_ACTION, COL_NAME, COL_DETAIL, COL_STEM, COL_NOTE = range(5)
 COMBO_PAD = 48            # the theme's padding, margins and drawn chevron around the text
-# Widths the text columns get when there is room; in a narrower window they
-# shrink together so 说明, which says why a row looks like a duplicate, stays readable.
+# The most the text columns take, each sized to its content up to this; in a
+# narrower window they shrink together so 说明, which says why a row looks like
+# a duplicate, stays readable.
 COLUMN_WIDTHS = {COL_NAME: 180, COL_DETAIL: 170, COL_STEM: 140}
 NOTE_MIN = 240
+MIN_SCALE = 0.6
 
 
 def _reason(why: str) -> str:
@@ -58,6 +60,15 @@ def summary_lines(result: ci.ParseResult, entries: list[ci.Entry], file_name: st
     return lines
 
 
+class _ElideEnd(QStyledItemDelegate):
+    """Names and sentences keep their start when cut short; the table
+    itself cuts in the middle, so addresses and file names keep both ends."""
+
+    def initStyleOption(self, option, index) -> None:
+        super().initStyleOption(option, index)
+        option.textElideMode = Qt.TextElideMode.ElideRight
+
+
 class _RowFocus(QObject):
     """Selects a row when the combo in it gets keyboard focus, so the row
     being changed is visible (HIG Focus and selection)."""
@@ -80,7 +91,7 @@ class ImportDialog(_Shell):
     def __init__(self, parent, result: ci.ParseResult, entries: list[ci.Entry], file_name: str,
                  names: dict[str, str], exists):
         super().__init__(parent, tr("导入联系人"), "\n".join(summary_lines(result, entries, file_name)),
-                         width=820)
+                         width=680)
         self.resize(980, 580)
         self.entries = entries
         self._exists = exists
@@ -113,8 +124,11 @@ class ImportDialog(_Shell):
         t.verticalHeader().setVisible(False)
         t.setShowGrid(False)
         t.setWordWrap(False)
-        # Names, file names and addresses keep both ends when a column is narrow.
+        # File names and addresses keep both ends when a column is narrow.
         t.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self._elide_end = _ElideEnd(t)
+        for col in (COL_NAME, COL_NOTE):
+            t.setItemDelegateForColumn(col, self._elide_end)
         t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         # Tab moves between the dialog's controls; arrows move within the table.
@@ -135,6 +149,7 @@ class ImportDialog(_Shell):
         for c in self.combos:
             c.setMinimumWidth(combo_width)
         t.setColumnWidth(COL_ACTION, combo_width + 10)
+        self.preferred_widths: dict[int, int] = {}
         self._auto_columns, self._sizing = True, False
         self._fit_columns()
         h.sectionResized.connect(self._column_resized)
@@ -150,13 +165,27 @@ class ImportDialog(_Shell):
         self.ok_button = self.add_button(tr("导入"), self._try_accept, primary=True)
         self._update_count()
 
+    def _measure_columns(self) -> None:
+        """Short names and numbers leave their spare room to 说明.  A skipped
+        row's file name counts too: it shows once the row is set to 新建."""
+        t, h = self.table, self.table.horizontalHeader()
+        t.ensurePolished()
+        h.ensurePolished()
+        fm = t.fontMetrics()
+        stems = max((fm.horizontalAdvance(e.stem) for e in self.entries), default=0)
+        for col, cap in COLUMN_WIDTHS.items():
+            content = t.sizeHintForColumn(col) if col != COL_STEM else stems
+            self.preferred_widths[col] = min(cap, max(content, h.sectionSizeHint(col)) + 16)
+
     def _fit_columns(self) -> None:
         if not self._auto_columns:
             return
+        if not self.preferred_widths:
+            self._measure_columns()
         room = self.table.viewport().width() - self.table.columnWidth(COL_ACTION) - NOTE_MIN
-        scale = min(1.0, max(0.6, room / sum(COLUMN_WIDTHS.values())))
+        scale = min(1.0, max(MIN_SCALE, room / sum(self.preferred_widths.values())))
         self._sizing = True
-        for col, width in COLUMN_WIDTHS.items():
+        for col, width in self.preferred_widths.items():
             self.table.setColumnWidth(col, int(width * scale))
         self._sizing = False
 
@@ -254,13 +283,10 @@ class ImportDialog(_Shell):
         self.ok_button.setEnabled(n > 0)
 
     # ------------------------------------------------------------- accept
-    def validate(self) -> str:
-        return check_stems(self.entries, self._exists)
-
     def _recheck(self) -> None:
         """Once an error shows, keep it current while the names are fixed."""
         if self.error.isVisible():
-            row, msg = find_stem_problem(self.entries, self._exists)
+            msg = find_stem_problem(self.entries, self._exists)[1]
             self.error.setText(msg)
             self.error.setVisible(bool(msg))
 
@@ -441,13 +467,15 @@ def write_with_progress(parent, library, entries: list[ci.Entry], paused=lambda:
 
     def tick() -> None:
         nonlocal done
+        if paused():
+            # Locked: the windows are hidden and nothing can be written.  A
+            # stop asked for just before is handled once it is unlocked.
+            timer.setInterval(PAUSED_POLL_MS)     # don't spin meanwhile
+            return
+        timer.setInterval(0)
         if dlg.stop_requested:
             dlg.done(QDialog.DialogCode.Rejected)
             return
-        if paused():
-            timer.setInterval(PAUSED_POLL_MS)     # don't spin while the library is locked
-            return
-        timer.setInterval(0)
         # At least one note per turn, then as many as fit in TICK_SECONDS.
         deadline = monotonic() + TICK_SECONDS
         while done < len(todo):

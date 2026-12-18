@@ -77,7 +77,12 @@ def test_merge_label_is_short_and_combos_line_up(app, lib_dir):
     h = dlg.table.horizontalHeader()
     assert h.sectionResizeMode(COL_ACTION) == QHeaderView.ResizeMode.Interactive
     assert dlg.table.columnWidth(COL_ACTION) >= widths.pop()
-    assert dlg.table.textElideMode() == Qt.TextElideMode.ElideMiddle
+    assert dlg.table.textElideMode() == Qt.TextElideMode.ElideMiddle   # addresses, file names
+    for col in (COL_NAME, COL_NOTE):                                     # names, sentences
+        delegate = dlg.table.itemDelegateForColumn(col)
+        option = QtWidgets.QStyleOptionViewItem()
+        delegate.initStyleOption(option, dlg.table.model().index(0, col))
+        assert option.textElideMode == Qt.TextElideMode.ElideRight
     dlg.deleteLater()
 
 
@@ -87,11 +92,14 @@ def test_explanation_column_keeps_room_in_a_narrow_window(app, lib_dir):
     dlg.resize(dlg.minimumWidth(), 520)
     app.processEvents()
     t = dlg.table
+    assert dlg.width() <= 720                               # fits over a 720 px window
     assert t.columnWidth(COL_NOTE) >= import_dialog.NOTE_MIN
-    assert t.columnWidth(COL_NAME) < import_dialog.COLUMN_WIDTHS[COL_NAME]
+    assert t.columnWidth(COL_NAME) < dlg.preferred_widths[COL_NAME]
     dlg.resize(1100, 600)
     app.processEvents()
-    assert t.columnWidth(COL_NAME) == import_dialog.COLUMN_WIDTHS[COL_NAME]
+    for col, width in dlg.preferred_widths.items():         # sized to content, within a cap
+        assert t.columnWidth(col) == width <= import_dialog.COLUMN_WIDTHS[col]
+    assert t.columnWidth(COL_NOTE) > import_dialog.NOTE_MIN  # the spare room goes to 说明
     t.setColumnWidth(COL_NAME, 260)                         # the person's own width stays
     dlg.resize(dlg.minimumWidth(), 520)
     app.processEvents()
@@ -259,6 +267,32 @@ def test_nothing_is_written_while_the_library_is_locked(app, lib_dir, monkeypatc
     monkeypatch.setattr(import_dialog, "PAUSED_POLL_MS", 1)
     out = import_dialog.write_with_progress(None, library, entries, paused=paused)
     assert locked["ticks"] > 5 and len(out.created) == n
+
+
+def test_a_stop_during_the_lock_waits_for_the_unlock(app, lib_dir, monkeypatch):
+    """The lock hides every window; the progress window must not close (and
+    be shown again by the unlock) behind it."""
+    library, taken = _library(lib_dir)
+    entries = _plan_many(library, taken, import_dialog.PROGRESS_FROM + 5)
+    state = {"ticks": 0, "dlg": None}
+
+    class Remember(WriteProgressDialog):
+        def __init__(self, *a):
+            super().__init__(*a)
+            state["dlg"] = self
+            self.request_stop()                     # asked for just before the lock
+
+    def paused():
+        state["ticks"] += 1
+        if state["ticks"] <= 3:
+            assert state["dlg"].result() == 0 and state["dlg"].isVisible()
+            return True
+        return False
+
+    monkeypatch.setattr(import_dialog, "WriteProgressDialog", Remember)
+    monkeypatch.setattr(import_dialog, "PAUSED_POLL_MS", 1)
+    out = import_dialog.write_with_progress(None, library, entries, paused=paused)
+    assert state["ticks"] > 3 and out.stopped and not out.created
 
 
 def test_progress_window_has_a_named_bar_and_no_close_button(app):
