@@ -452,54 +452,12 @@ class ModelPage(QWidget):
         self.rows.clear()
         current = self.ctl.current_model().name
         for m in self.ctl.store.list():
-            row = _ModelRow(self, m.name)
-            row.title.setText(m.label)
-            parts = []
-            if m.preset:
-                parts.append(tr(m.preset.note))
-                parts.append(human_size(m.preset.size))
-            elif m.size is not None:
-                parts.append(human_size(m.size))
-            row.base_detail = " · ".join(parts)
-            downloading = self.ctl.downloading(m.name)
-            if downloading:
-                parts.append(tr("正在下载"))
-            elif not m.present:
-                parts.append(tr("未下载"))
-            elif m.expected is None:
-                parts.append(tr("尚未信任"))
-            else:
-                parts.append(tr("已下载"))
-            row.detail.setText(" · ".join(parts))
-            error = self.ctl.errors.get(m.name, "")
-            row.error.setText(error)
-            row.error.setVisible(bool(error))
-            row.radio.setChecked(m.name == current)
-            row.radio.setAccessibleName(m.label)
-            row.radio.setAccessibleDescription(" · ".join(x for x in (row.detail.text(), error) if x))
-            row.radio.toggled.connect(lambda on, n=m.name: on and self.ctl.choose(n))
-            self.group.addButton(row.radio)
-            row.bar.setVisible(downloading)
-            if downloading:
-                row.action.setText(tr("取消"))
-                row.action.clicked.connect(lambda _=False, n=m.name: self._cancel_download(n))
-            elif m.preset and not m.present:
-                row.action.setText(tr("重试") if error else tr("下载"))
-                row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.download(n))
-            elif not m.preset and m.expected is None:
-                row.action.setText(tr("信任…"))
-                row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.trust(n))
-            else:
-                row.action.setVisible(False)
-            if row.action.text():
-                row.action.setAccessibleName(f"{row.action.text()} {m.label}")
-            if m.present and not downloading:
-                row.delete.setVisible(True)
-                row.delete.setAccessibleName(tr("删除 {label}", label=m.label))
-                row.delete.setToolTip("<qt>" + escape(tr("从模型文件夹删掉 {name}，腾出 {size}", name=m.name, size=human_size(m.size or 0))) + "</qt>")
-                row.delete.clicked.connect(lambda _=False, n=m.name: self.ctl.delete_model(n))
-            self.rows[m.name] = row
-            self.models_card.add_row(None, row, inset=18 + 28)
+            self._add_model_row(m, current)
+            voice = self.ctl.store.voice(m)
+            # The voice part sits under its model, once there is a model to
+            # load it with (or it is already there).
+            if voice is not None and (m.present or voice.present or self.ctl.downloading(voice.name)):
+                self._add_voice_row(voice)
         self.folder.setText(tr("模型文件夹：{dir}。自己的 .gguf 文件放进去即可。", dir=self.ctl.store.dir))
         self._tab_order()
         self.show_status(self.ctl.status)
@@ -532,6 +490,96 @@ class ModelPage(QWidget):
         if not w.isVisibleTo(self) or not w.isEnabled():
             w = self.rows[keep[0]].radio
         w.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _add_voice_row(self, v) -> None:
+        """One indented row for a model's voice part: no radio button (it is
+        not a model to choose), only 下载, 取消 or 删除."""
+        row = _ModelRow(self, v.name)
+        policy = row.radio.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        row.radio.setSizePolicy(policy)
+        row.radio.hide()
+        row.title.setText(tr("语音组件"))
+        parts = [tr("速记页的「听写」要用"), human_size(v.voice.size)]
+        row.base_detail = " · ".join(parts)
+        downloading = self.ctl.downloading(v.name)
+        if downloading:
+            parts.append(tr("正在下载"))
+        elif not v.present:
+            parts.append(tr("未下载"))
+        else:
+            parts.append(tr("已下载"))
+        row.detail.setText(" · ".join(parts))
+        error = self.ctl.errors.get(v.name, "")
+        row.error.setText(error)
+        row.error.setVisible(bool(error))
+        row.bar.setVisible(downloading)
+        if downloading:
+            row.action.setText(tr("取消"))
+            row.action.setAccessibleName(f"{tr('取消')} {v.label}")
+            row.action.clicked.connect(lambda _=False, n=v.name: self._cancel_download(n))
+        elif not v.present:
+            row.action.setText(tr("重试") if error else tr("下载"))
+            row.action.setAccessibleName(tr("下载 {label} 的语音组件", label=v.voice.label))
+            row.action.clicked.connect(lambda _=False, n=v.name: self.ctl.download(n))
+        else:
+            row.action.setVisible(False)
+            row.delete.setVisible(True)
+            row.delete.setAccessibleName(tr("删除 {label} 的语音组件", label=v.voice.label))
+            row.delete.setToolTip("<qt>" + escape(tr("从模型文件夹删掉 {name}，腾出 {size}", name=v.name, size=human_size(v.size or 0))) + "</qt>")
+            row.delete.clicked.connect(lambda _=False, n=v.name: self.ctl.delete_model(n))
+        self.rows[v.name] = row
+        self.models_card.add_row(None, row, inset=18 + 28)
+
+    def _add_model_row(self, m, current: str) -> None:
+        row = _ModelRow(self, m.name)
+        row.title.setText(m.label)
+        parts = []
+        if m.preset:
+            parts.append(tr(m.preset.note))
+            parts.append(human_size(m.preset.size))
+        elif m.size is not None:
+            parts.append(human_size(m.size))
+        row.base_detail = " · ".join(parts)
+        downloading = self.ctl.downloading(m.name)
+        if downloading:
+            parts.append(tr("正在下载"))
+        elif not m.present:
+            parts.append(tr("未下载"))
+        elif m.expected is None:
+            parts.append(tr("尚未信任"))
+        else:
+            parts.append(tr("已下载"))
+        row.detail.setText(" · ".join(parts))
+        error = self.ctl.errors.get(m.name, "")
+        row.error.setText(error)
+        row.error.setVisible(bool(error))
+        row.radio.setChecked(m.name == current)
+        row.radio.setAccessibleName(m.label)
+        row.radio.setAccessibleDescription(" · ".join(x for x in (row.detail.text(), error) if x))
+        row.radio.toggled.connect(lambda on, n=m.name: on and self.ctl.choose(n))
+        self.group.addButton(row.radio)
+        row.bar.setVisible(downloading)
+        if downloading:
+            row.action.setText(tr("取消"))
+            row.action.clicked.connect(lambda _=False, n=m.name: self._cancel_download(n))
+        elif m.preset and not m.present:
+            row.action.setText(tr("重试") if error else tr("下载"))
+            row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.download(n))
+        elif not m.preset and m.expected is None:
+            row.action.setText(tr("信任…"))
+            row.action.clicked.connect(lambda _=False, n=m.name: self.ctl.trust(n))
+        else:
+            row.action.setVisible(False)
+        if row.action.text():
+            row.action.setAccessibleName(f"{row.action.text()} {m.label}")
+        if m.present and not downloading:
+            row.delete.setVisible(True)
+            row.delete.setAccessibleName(tr("删除 {label}", label=m.label))
+            row.delete.setToolTip("<qt>" + escape(tr("从模型文件夹删掉 {name}，腾出 {size}", name=m.name, size=human_size(m.size or 0))) + "</qt>")
+            row.delete.clicked.connect(lambda _=False, n=m.name: self.ctl.delete_model(n))
+        self.rows[m.name] = row
+        self.models_card.add_row(None, row, inset=18 + 28)
 
     # --------------------------------------------------------------- events
     def _start_clicked(self) -> None:
@@ -633,7 +681,7 @@ class ModelPage(QWidget):
             return
         if total <= 0:                       # the server or caller gave no size
             m = self.ctl.store.get(name)
-            total = m.preset.size if m and m.preset else 0
+            total = m.preset.size if m and m.preset else (m.voice.size if m and m.voice else 0)
         value = permille(done, total)
         if value is None:
             row.bar.setRange(0, 0)           # size unknown: busy bar

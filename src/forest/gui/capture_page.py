@@ -5,9 +5,13 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import date
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor, QIcon, QIconEngine, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut,
+    QTextCursor,
+)
 from PySide6.QtWidgets import (
+    QProgressBar,
     QWidget,
     QHBoxLayout,
     QVBoxLayout,
@@ -27,6 +31,9 @@ from ..i18n import tr, tr_noop, trn
 from ..llm.capture import Session, Capacity, InvalidResponse, identity
 from ..vault import batch
 from ..llm import client
+from ..llm.dictation import LlamaTranscriber, join
+from .. import mic
+from . import theme
 from .labels import field_label
 from .theme import VALUE_INSET
 from .exchanges import type_label
@@ -142,6 +149,50 @@ def target_text(p):
     return " · ".join(filter(None, (
         p.field("name"), p.field("org"), p.field("role"), p.field("location"),
     )))
+
+
+LIMIT = 2000           # characters in one 速记
+SHORTEST = 0.5         # seconds: anything shorter is a click, not speech
+
+
+class MicIcon(QIconEngine):
+    """A microphone drawn in the current text colour, like the sidebar's
+    icons, so it follows light and dark without image files."""
+
+    def paint(self, painter, rect, mode, state):
+        t = theme.current()
+        color = QColor(t.secondary if mode == QIcon.Mode.Disabled else t.text)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(rect.topLeft())
+        painter.scale(rect.width() / 16, rect.height() / 16)
+        pen = QPen(color, 1.4)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.setBrush(color)
+        painter.drawRoundedRect(QRectF(5.5, 1.5, 5, 8.5), 2.5, 2.5)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        arc = QPainterPath(QPointF(3, 7.5))
+        arc.cubicTo(3, 11.5, 13, 11.5, 13, 7.5)
+        painter.drawPath(arc)
+        painter.drawLine(QPointF(8, 11), QPointF(8, 14.5))
+        painter.restore()
+
+    def pixmap(self, size, mode, state):
+        pm = QPixmap(size)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        self.paint(p, pm.rect(), mode, state)
+        p.end()
+        return pm
+
+    def clone(self):
+        return MicIcon()
+
+
+def clock(seconds):
+    seconds = int(seconds)
+    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 class Problem(ValueError):
@@ -434,6 +485,8 @@ class CapturePage(QWidget):
     result = Signal(object, object, object)
     referenced = Signal(object, str)
     step = Signal(object, int, int)
+    mic_ended = Signal(object, str)          # recording, error
+    transcribed = Signal(object, str, str)   # stop event, text, error
 
     def __init__(self, win):
         super().__init__()
@@ -494,6 +547,28 @@ class CapturePage(QWidget):
         status_row.addWidget(self.busy_bar, 0, Qt.AlignmentFlag.AlignVCenter)
         self.status = caption("", "CaptureStatus")
         status_row.addWidget(self.status, 1)
+        # While listening: a red dot, the time and the input level, so it is
+        # always plain that the microphone is on.
+        self.listening = QWidget()
+        strip = QHBoxLayout(self.listening)
+        strip.setContentsMargins(0, 0, 0, 0)
+        strip.setSpacing(8)
+        self.dot = QLabel()
+        self.dot.setObjectName("RecordingDot")
+        self.dot.setFixedSize(8, 8)
+        strip.addWidget(self.dot)
+        self.elapsed = caption("", "CaptureStatus")
+        strip.addWidget(self.elapsed)
+        self.level = QProgressBar()
+        self.level.setObjectName("ThinProgress")
+        self.level.setTextVisible(False)
+        self.level.setRange(0, 100)
+        self.level.setFixedWidth(96)
+        self.level.setAccessibleName(tr("输入音量"))
+        strip.addWidget(self.level, 0, Qt.AlignmentFlag.AlignVCenter)
+        strip.addStretch()
+        self.listening.hide()
+        left.addWidget(self.listening)
         # A disclosure above the list it opens (HIG Disclosure controls).
         row = line(left)
         self.ref_button = link(row, "", self.refs_toggle)
@@ -512,13 +587,34 @@ class CapturePage(QWidget):
         row.setSpacing(4)
         link(row, tr("模型管理"), win.show_model)
         row.addStretch()
+        self.dictate = button(row, tr("听写"), self.listen)
+        self.dictate.setObjectName("DictateButton")
+        self.dictate.setIcon(QIcon(MicIcon()))
+        self.dictate.setIconSize(QSize(15, 15))
+        self.dictate.setToolTip(tr("用麦克风说，本机模型把话转成文字放进速记。录音只在内存里，转完就清掉。"))
         self.analyze = button(row, tr("智能整理"), self.start)
         self.analyze.setProperty("primary", True)
         self.cancel = button(row, tr("取消"), self.cancel_run)
-        # Esc stops a run, like Cancel (HIG Keyboards); only while one runs.
-        self.esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.cancel.click,
+        # Esc stops a run, like Cancel, or dictation, like its 取消 (HIG
+        # Keyboards); only while one of them runs.
+        self.esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.escape_pressed,
                              context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.esc.setEnabled(False)
+        # Shown instead of 听写 and 智能整理 while dictating.  As in a macOS
+        # dialog, 取消 comes before the default button.
+        self.dictate_cancel = button(row, tr("取消"), self.stop_listening)
+        self.dictate_cancel.setObjectName("DictateCancel")
+        self.dictate_done = button(row, tr("完成"), self.finish_listening)
+        self.dictate_done.setProperty("primary", True)
+        self.dictate_cancel.hide()
+        self.dictate_done.hide()
+        self.recording = None        # mic.Recording while listening or transcribing
+        self.voice_stop = None       # threading.Event of the running transcription
+        self.voice_waiting = False   # waiting for the model to start
+        self.voice_at = 0            # where the text goes
+        self.tick = QTimer(self)
+        self.tick.setInterval(100)
+        self.tick.timeout.connect(self.listen_tick)
         left.addStretch(4)
         row = line(right)
         row.addWidget(caption(tr("归档建议"), "CaptureHeading"))
@@ -540,6 +636,8 @@ class CapturePage(QWidget):
         self.result.connect(self.finished)
         self.referenced.connect(self.reference)
         self.step.connect(self.show_step)
+        self.mic_ended.connect(self.listen_ended)
+        self.transcribed.connect(self.place)
         self.invalidate()
 
     def set_status(self, text, error=None):
@@ -590,6 +688,7 @@ class CapturePage(QWidget):
 
     def reset(self):
         """Privacy wipe (lock, another library, after saving): no undo."""
+        self.stop_listening()
         self.input.clear()
         self.input.document().clearUndoRedoStacks()
         self.invalidate()
@@ -655,24 +754,217 @@ class CapturePage(QWidget):
         self.composer.setMaximumWidth(610)
         self.input.setMaximumHeight(268)
         self.count_text()
-        self.set_status("")
+        if not self.dictating():
+            self.set_status("")
         self.ref_label()
         self.busy(False)
 
     def busy(self, value):
+        dictating = self.dictating()
         self.cancel.setVisible(value)
-        self.analyze.setVisible(not value)
+        self.analyze.setVisible(not value and not dictating)
+        self.dictate.setVisible(not dictating)
+        self.dictate.setEnabled(not value)
         self.scroll.setEnabled(not value)
         # Typing can't cancel a run by accident; Cancel and Esc stop it.
-        self.input.setReadOnly(value)
+        self.input.setReadOnly(value or dictating)
         self.busy_bar.setVisible(value)
-        self.esc.setEnabled(value)
+        self.busy_bar.setAccessibleName(tr("正在整理…"))
+        self.esc.setEnabled(value or dictating)
         text = self.input.toPlainText()
         self.analyze.setEnabled(not value and bool(text.strip()) and len(text) <= LIMIT)
-        self.clear_button.setEnabled(not value and (bool(text) or bool(self.cards)))
+        self.clear_button.setEnabled(not value and not dictating and (bool(text) or bool(self.cards)))
         if value:
             self.set_status(tr("正在整理…"))
         self.summary()
+
+    # ----------------------------------------------------------- dictation
+    def dictating(self):
+        return self.recording is not None
+
+    def listen(self):
+        """听写: record until 完成, then let the local model write it out."""
+        if self.dictating() or self.stop or self.waiting or not self.dictate.isEnabled():
+            return
+        state = self.models.voice_state()
+        if state == "unsupported":
+            self.set_status(tr("当前模型不能听写。请在模型管理里换成 Gemma 4 12B 或 E4B。"))
+            return
+        if state == "missing":
+            self.set_status(tr("听写要用模型的语音组件。请先在模型管理里下载。"))
+            return
+        if len(self.input.toPlainText()) >= LIMIT:
+            self.set_status(tr("速记已经有 2000 字，放不下更多了。"))
+            return
+        try:
+            rec = mic.Recording(on_end=lambda error: self.mic_ended.emit(rec, error))
+            rec.start()
+        except mic.MicError as e:
+            self.set_status(str(e))
+            return
+        self.recording = rec
+        self.voice_at = self.input.textCursor().position()
+        self.input.setReadOnly(True)
+        self.dictate_done.setEnabled(True)
+        self.set_status("")
+        self.listen_tick()
+        self.listening.show()
+        self.tick.start()
+        self.dictating_buttons(True)
+
+    def escape_pressed(self):
+        if self.dictating():
+            self.stop_listening()
+        else:
+            self.cancel.click()
+
+    def dictating_buttons(self, on):
+        self.dictate_cancel.setVisible(on)
+        self.dictate_done.setVisible(on)
+        self.busy(False)
+        if on:
+            self.dictate_done.setFocus()
+
+    def listen_tick(self):
+        rec = self.recording
+        if rec is None:
+            return
+        left = mic.MAX_SECONDS - rec.seconds
+        text = tr("正在听写 {time}", time=clock(rec.seconds))
+        if left <= 10:
+            text += " · " + tr("还能说 {n} 秒", n=int(left))
+        self.elapsed.setText(text)
+        self.level.setValue(int(rec.level * 100))
+
+    def listen_ended(self, rec, error):
+        """The recording thread stopped by itself: the time ran out or the
+        microphone went away."""
+        if rec is not self.recording or self.listening.isHidden():
+            return
+        if error:
+            self.stop_listening()
+            self.set_status(error)
+        elif rec.full:
+            self.finish_listening()
+
+    def finish_listening(self):
+        rec = self.recording
+        if rec is None or self.listening.isHidden():
+            return
+        rec.stop()
+        self.tick.stop()
+        self.listening.hide()
+        self.dictate_done.setEnabled(False)
+        if rec.seconds < SHORTEST:
+            self.stop_listening()
+            self.set_status(tr("没有录到声音。"))
+            return
+        self.set_status(tr("正在转写…"))
+        # The same spinning bar as 整理, so it is plain that work goes on.
+        self.busy_bar.setAccessibleName(tr("正在转写…"))
+        self.busy_bar.show()
+        self.transcribe()
+
+    def transcribe(self):
+        """Send the recording to the model, starting it (with its voice part)
+        first if it is not running yet."""
+        state = self.models.voice_state()
+        if state not in ("ok", "restart"):
+            self.stop_listening()
+            self.set_status(tr("听写要用模型的语音组件。请先在模型管理里下载。"))
+            return
+        if self.models.status.phase != "ready" or state == "restart":
+            m = self.models.current_model()
+            if not m.present or m.expected is None or self.models.status.phase == "stopping":
+                self.stop_listening()
+                self.set_status(tr("请在模型管理中检查模型。"))
+                return
+            self.set_status(tr("正在加载模型和语音组件…"))
+            if state == "restart":
+                self.models.reload_with_voice()
+            elif not self.models.busy():
+                self.models.start()
+            if self.models.status.phase in ("failed", "idle", "exited"):
+                self.stop_listening()
+                self.set_status(tr("模型没有启动，录音已清除。"))
+                return
+            self.voice_waiting = True
+            return
+        rec = self.recording
+        stop = self.voice_stop = threading.Event()
+        server = self.models.server
+        transcriber = LlamaTranscriber(server.socket_path, server.key)
+        sock, key = server.socket_path, server.key
+
+        def work():
+            text, error = "", ""
+            audio = rec.audio()
+            try:
+                if not client.audio_input(sock, key):
+                    error = tr("模型没有加载能听音频的语音组件。请在模型管理里重新下载语音组件。")
+                else:
+                    text = transcriber.transcribe(audio, stop.is_set)
+            except client.ClientError:
+                error = tr("模型连接异常，请检查模型状态后重试。")
+            except Exception:
+                error = tr("转写失败")
+            finally:
+                audio.release()
+                rec.wipe()
+            if not stop.is_set():
+                self.transcribed.emit(stop, text, error)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def place(self, stop, text, error):
+        """Put what the model heard at the cursor, for review before 整理."""
+        if stop is not self.voice_stop:
+            return
+        self.voice_stop = None
+        self.recording = None
+        self.input.setReadOnly(False)
+        self.dictating_buttons(False)
+        if error:
+            self.set_status(error)
+            return
+        if not text:
+            self.set_status(tr("没有听出文字。"))
+            return
+        current = self.input.toPlainText()
+        at = min(self.voice_at, len(current))
+        if at and not current[at - 1].isspace():
+            text = join([current[at - 1], text])[1:]   # a space between words only
+        cursor = self.input.textCursor()
+        cursor.setPosition(at)
+        cursor.insertText(text)   # one undo step, like typing
+        self.input.setTextCursor(cursor)
+        self.input.setFocus()
+        # Over the limit, all of it stays so it can be shortened (HIG
+        # Entering data), as with typed text.
+        self.set_status(tr("超过 2000 字，请缩短后再整理。") if len(current) + len(text) > LIMIT
+                        else tr("听写的内容已放进速记。检查一下再整理。"))
+
+    def stop_listening(self):
+        """取消, Esc, 清空, lock, library switch, close: the microphone goes
+        off and the recording is wiped."""
+        rec, self.recording = self.recording, None
+        if self.voice_stop:
+            self.voice_stop.set()
+        self.voice_stop = None
+        self.voice_waiting = False
+        self.tick.stop()
+        self.listening.hide()
+        if rec is not None:
+            rec.cancel()
+            self.input.setReadOnly(False)
+            self.set_status("")
+            self.dictating_buttons(False)
+
+    def hideEvent(self, event):
+        # Leaving the page turns the microphone off, so it is never on
+        # where it cannot be seen.
+        self.stop_listening()
+        super().hideEvent(event)
 
     def start(self):
         if not self.analyze.isEnabled() or not self.win.library:
@@ -694,6 +986,8 @@ class CapturePage(QWidget):
         self.run(None)
 
     def run(self, card):
+        if self.dictating():
+            return
         self.busy(True)
         if self.models.status.phase != "ready":
             m = self.models.current_model()
@@ -758,6 +1052,13 @@ class CapturePage(QWidget):
 
     def model_changed(self, status):
         self.model.setText(self.model_text(status))
+        if self.voice_waiting and status.phase in ("ready", "failed", "idle", "exited"):
+            self.voice_waiting = False
+            if status.phase == "ready":
+                self.transcribe()
+            else:
+                self.stop_listening()
+                self.set_status(tr("模型没有启动，录音已清除。"))
         if self.stop and status.phase != "ready":
             self.cancel_run()
             self.set_status(tr("模型已停止，整理未完成。请重新启动模型后再试。"))

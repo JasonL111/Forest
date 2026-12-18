@@ -27,6 +27,7 @@ from ..vault.naming import is_valid_stem, suggest_stem
 from . import avatars, pickers
 from . import exchanges as X
 from .widgets import ChevronCombo, DateEdit
+from ..llm.presets import VoicePart
 
 
 def _editor():
@@ -809,7 +810,12 @@ class Prompter:
     def confirm_download(self, parent, preset) -> bool:
         text = (tr("约 {size}，从 Hugging Face 的 {repo} 下载到本机的模型文件夹。下载完会核对 SHA-256，不对就删掉。",
                    size=human_size(preset.size), repo=preset.repo))
-        return ChoiceDialog(parent, tr("下载 {label}？", label=preset.label), text,
+        if isinstance(preset, VoicePart):
+            title = tr("下载 {label} 的语音组件？", label=preset.label)
+            text += tr("\n\n有了它，速记页的「听写」才能把你说的话转成文字。录音只在内存里，不存盘，也不联网。")
+        else:
+            title = tr("下载 {label}？", label=preset.label)
+        return ChoiceDialog(parent, title, text,
                             [("cancel", tr("取消"), ""), ("ok", tr("下载"), "primary")]).exec_choice() == "ok"
 
     def trust_model(self, parent, name: str, size: int) -> str | None:

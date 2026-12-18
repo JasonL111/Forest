@@ -6,7 +6,8 @@ fully sandboxed instance of this same app with:
 
 * no network (``--no-network``) and no filesystem access at all;
 * only the GPU (``--sandbox-flag=share-gpu``), no display, sound or D-Bus;
-* one model file, read-only (``--sandbox-expose-path-ro``);
+* one model file, read-only (``--sandbox-expose-path-ro``), and its voice
+  part, read-only, when you downloaded one;
 * the socket directory, read-write (``--sandbox-expose-path``);
 * the API key as an inherited pipe (``--forward-fd``), never a file;
 * an empty environment (``--clear-env``);
@@ -66,7 +67,8 @@ def hidden_paths() -> list[str]:
 
 
 def spawn_argv(spawn: str, server: str, model: Path, socket_dir: Path, key_fd: int | None,
-               inner_args: list[str], *, gpu: bool = True, digest: str | None = None) -> list[str]:
+               inner_args: list[str], *, gpu: bool = True, digest: str | None = None,
+               voice: Path | None = None, voice_digest: str | None = None) -> list[str]:
     server_path = Path(server)
     if not server_path.is_absolute() or not str(server_path).startswith(("/app/", "/usr/")):
         raise SubSandboxError(tr("llama-server 不在 Flatpak 应用里"))
@@ -74,19 +76,34 @@ def spawn_argv(spawn: str, server: str, model: Path, socket_dir: Path, key_fd: i
     socket_dir = Path(socket_dir)
     if not model.is_absolute() or not socket_dir.is_absolute():
         raise SubSandboxError(tr("内部错误：路径不是绝对路径"))
+    if voice is not None:
+        voice = Path(voice)
+        if not voice.is_absolute():
+            raise SubSandboxError(tr("内部错误：路径不是绝对路径"))
+        if (digest is None) != (voice_digest is None):
+            raise SubSandboxError(tr("内部错误：语音组件没有对应的 SHA-256"))
     a = [spawn, "--sandbox", "--no-network", "--watch-bus", "--clear-env",
          "--env=LANG=C.UTF-8", "--directory=/"]
     if gpu:
         a.append("--sandbox-flag=share-gpu")
-    a += [f"--sandbox-expose-path-ro={model}", f"--sandbox-expose-path={socket_dir}"]
+    a.append(f"--sandbox-expose-path-ro={model}")
+    if voice is not None:
+        a.append(f"--sandbox-expose-path-ro={voice}")
+    a.append(f"--sandbox-expose-path={socket_dir}")
     if key_fd is not None:
         a.append(f"--forward-fd={key_fd}")
     a += [flatpak.PYTHON, "-I", "-S", flatpak.GUARD]
     if gpu:
         a.append("--gpu")
+    # Each --sha256 belongs to the --ro path in the same place.
     if digest is not None:
         a += ["--sha256", digest]
-    a += ["--ro", str(model), "--rw", str(socket_dir)]
+        if voice is not None:
+            a += ["--sha256", voice_digest]
+    a += ["--ro", str(model)]
+    if voice is not None:
+        a += ["--ro", str(voice)]
+    a += ["--rw", str(socket_dir)]
     for h in hidden_paths():
         a += ["--hidden", h]
     a += ["--", str(server_path), *inner_args]
@@ -94,11 +111,12 @@ def spawn_argv(spawn: str, server: str, model: Path, socket_dir: Path, key_fd: i
 
 
 def server_config(model: Path, socket_dir: Path, key_fd: int, ctx: int, backend: str,
-                  kv_q8: bool) -> argvmod.ServerConfig:
+                  kv_q8: bool, voice: Path | None = None) -> argvmod.ServerConfig:
     """Inside the sub-sandbox the exposed paths keep their names, and the
     forwarded pipe keeps its number."""
     return argvmod.ServerConfig(str(model), ctx, str(socket_dir / "llama.sock"),
-                                f"/dev/fd/{key_fd}", backend, kv_q8)
+                                f"/dev/fd/{key_fd}", backend, kv_q8,
+                                str(voice) if voice is not None else None)
 
 
 def guard_failure(text: str) -> str:

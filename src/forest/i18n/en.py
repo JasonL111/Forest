@@ -1410,6 +1410,37 @@ EN: dict[str, str | tuple[str, str]] = {
     # ---- end hig:settings-model
     # ---- hig:assistant-capture (new strings for this area go here)
     "Ctrl+Enter 发送": "Ctrl+Enter to send",
+    # Dictation (听写)
+    '正在听写 {time}': 'Listening {time}',
+    '输入音量': 'Input level',
+    '听写': 'Dictate',
+    '用麦克风说，本机模型把话转成文字放进速记。录音只在内存里，转完就清掉。': "Speak into the microphone and the local model writes it into Capture. The recording stays in memory and is cleared once it's written out.",
+    '正在转写…': 'Writing out what you said…',
+    '当前模型不能听写。请在模型管理里换成 Gemma 4 12B 或 E4B。': "This model can't take dictation. In Manage models, switch to Gemma 4 12B or E4B.",
+    '听写要用模型的语音组件。请先在模型管理里下载。': "Dictation needs the model's voice part. Download it in Manage models first.",
+    '速记已经有 2000 字，放不下更多了。': 'Capture already has 2,000 characters, so nothing more fits.',
+    '还能说 {n} 秒': '{n} s left',
+    '没有录到声音。': 'Nothing was recorded.',
+    '正在加载模型和语音组件…': 'Loading the model and its voice part…',
+    '没有听出文字。': "The model didn't hear any words.",
+    '听写的内容已放进速记。检查一下再整理。': 'What you said is in Capture. Check it before you analyze it.',
+    '模型没有启动，录音已清除。': "The model didn't start, and the recording was cleared.",
+    '模型没有加载能听音频的语音组件。请在模型管理里重新下载语音组件。': "The model didn't load a voice part that can hear audio. Download the voice part again in Manage models.",
+    '转写失败': "Couldn't write out the recording",
+    '下载 {label} 的语音组件？': 'Download the Voice Part for {label}?',
+    '\n\n有了它，速记页的「听写」才能把你说的话转成文字。录音只在内存里，不存盘，也不联网。': '\n\nWith it, Dictate in Capture can turn what you say into text. The recording stays in memory, is never saved to disk and never goes online.',
+    '语音组件': 'Voice Part',
+    '速记页的「听写」要用': 'Used by Dictate in Capture',
+    '下载 {label} 的语音组件': 'Download the voice part for {label}',
+    '删除 {label} 的语音组件': 'Delete the voice part for {label}',
+    '内部错误：语音组件没有对应的 SHA-256': 'Internal error: the voice part has no SHA-256',
+    '{model} 语音组件': '{model} Voice Part',
+    '语音组件尚未校验': "The voice part hasn't been checked",
+    '打不开麦克风。请检查系统的声音设置里有没有可用的输入设备。': "Couldn't open the microphone. Check that your sound settings have an input device.",
+    '麦克风中途断开了。': 'The microphone stopped partway through.',
+    '找不到 PulseAudio（libpulse-simple），用不了麦克风。': "PulseAudio (libpulse-simple) isn't installed, so the microphone can't be used.",
+    '内部错误：要开放的文件不对': 'Internal error: the files to open are wrong',
+    '内部错误：SHA-256 和文件对不上': "Internal error: the SHA-256 values don't match the files",
     # ---- end hig:assistant-capture
     # ---- hig:import (new strings for this area go here)
     # ---- end hig:import

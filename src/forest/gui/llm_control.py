@@ -20,7 +20,7 @@ from .. import settings as settings_mod
 from ..i18n import tr, tr_noop
 from ..llm import client, download
 from ..llm.models import HashMismatch, ModelFile, ModelStore, UnknownModel, sha256_file
-from ..llm.presets import CPU_BACKEND, PRESETS, by_filename
+from ..llm.presets import CPU_BACKEND, PRESETS, by_filename, voice_by_filename
 from ..llm.server import LaunchOptions, LlamaServer, ServerError, State
 
 TEST_PROMPT = tr_noop("用一句话介绍你自己。")
@@ -124,6 +124,25 @@ class ModelController(QObject):
         for k, v in kw.items():
             setattr(self.settings, k, v)
         self.save_settings()
+
+    def voice_part(self) -> ModelFile | None:
+        """The current model's voice part (present or not); None when the
+        model has none."""
+        return self.store.voice(self.current_model())
+
+    def voice_state(self) -> str:
+        """What 听写 needs before it can turn speech into text:
+        unsupported (this model has no voice part), missing (not downloaded),
+        restart (the running model was started without it), or ok (it is
+        loaded, or will be at the next start)."""
+        v = self.voice_part()
+        if v is None:
+            return "unsupported"
+        if not v.present:
+            return "missing"
+        if self.running() and not self.server.voice:
+            return "restart"
+        return "ok"
 
     def busy(self) -> bool:
         return self.status.phase in ("checking", "verifying", "loading", "stopping")
@@ -263,15 +282,19 @@ class ModelController(QObject):
         self._cancel_verify.clear()
         self._set(Status("verifying", tr("正在核对模型文件…"), progress=0))
         opts = self._options()
+        # A downloaded voice part is loaded with its model, so 听写 works
+        # without a restart.  It is hashed like the model itself.
+        voice = self.store.voice(m)
+        voice = voice if voice is not None and voice.present else None
 
-        self._pending = (m, opts)
+        self._pending = (m, opts, voice)
 
         def work():
             # Hashing runs here; the process itself is started on the GUI
             # thread (see LlamaServer.start).
             try:
                 self.server.verify(m, progress=lambda d, t: self._verify_progress.emit(int(d * 100 / max(t, 1))),
-                                   cancelled=self._cancel_verify.is_set)
+                                   cancelled=self._cancel_verify.is_set, voice=voice)
                 self._started.emit("")
             except HashMismatch:
                 self._started.emit("hash")
@@ -294,9 +317,9 @@ class ModelController(QObject):
         elif err:
             self._set(Status("failed", tr("没能启动"), hint=err))
         else:
-            m, opts = self._pending
+            m, opts, voice = self._pending
             try:
-                self.server.start(m, opts, verify=False)
+                self.server.start(m, opts, verify=False, voice=voice)
             except (ServerError, OSError, ValueError) as e:
                 self._set(Status("failed", tr("没能启动"), hint=str(e) or type(e).__name__))
                 return
@@ -357,6 +380,14 @@ class ModelController(QObject):
             self.server.clear()
         self.start()
 
+    def reload_with_voice(self) -> None:
+        """Stop a model that was started before its voice part was there
+        and start it again with it."""
+        if self.voice_state() != "restart" or self.busy():
+            return
+        self.stop(wait=True)
+        self.start()
+
     # ---------------------------------------------------------- one test line
     def test_line(self) -> None:
         """A fixed question that contains nothing from the notes."""
@@ -380,7 +411,7 @@ class ModelController(QObject):
         return filename in self._downloads
 
     def download(self, filename: str) -> None:
-        preset = by_filename(filename)
+        preset = by_filename(filename) or voice_by_filename(filename)
         if preset is None or filename in self._downloads:
             return
         if not self.prompter.confirm_download(self.parent_widget(), preset):
@@ -414,7 +445,7 @@ class ModelController(QObject):
         else:
             self.errors.pop(filename, None)
         self._folder_seen = self._folder_snapshot()
-        p = by_filename(filename)
+        p = by_filename(filename) or voice_by_filename(filename)
         safelog.event("model_download_failed" if err else "model_download_done", self.server.log,
                       model=p.key if p else "custom")
         self.models_changed.emit()
@@ -438,7 +469,10 @@ class ModelController(QObject):
         if self.busy():
             self.prompter.info(parent, tr("启动中，暂时不能删除"), tr("模型正在检查、启动或停止，等它停下来再删。"))
             return
-        in_use = self.running() and self.server.model_name == filename
+        voice = voice_by_filename(filename)
+        in_use = self.running() and (self.server.model_name == filename or bool(
+            voice and self.server.voice and by_filename(self.server.model_name or "")
+            and by_filename(self.server.model_name).voice == voice))
         if not self.prompter.delete_model(parent, m.label, m.name, m.size or 0, in_use):
             return
         if in_use:
@@ -450,7 +484,8 @@ class ModelController(QObject):
             self.prompter.info(parent, tr("没能删除 {label}", label=m.label), tr("{name}：{reason}", name=m.name, reason=reason))
             self.models_changed.emit()
             return
-        safelog.event("model_deleted", self.server.log, model=m.preset.key if m.preset else "custom")
+        key = m.preset.key if m.preset else (m.voice.key if m.voice else "custom")
+        safelog.event("model_deleted", self.server.log, model=key)
         self.errors.pop(filename, None)
         self._folder_seen = self._folder_snapshot()
         if not m.preset and self.settings.model == filename:
@@ -463,7 +498,7 @@ class ModelController(QObject):
         """Record the hash of a model file you put in the folder yourself,
         optionally checked against an official value you paste."""
         m = self.store.get(filename)
-        if m.preset or not m.present:
+        if m.preset or m.voice or not m.present:
             return
         official = self.prompter.trust_model(self.parent_widget(), m.name, m.size or 0)
         if official is None:

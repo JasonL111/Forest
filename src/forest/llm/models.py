@@ -20,7 +20,7 @@ from typing import Callable
 from .. import paths
 from ..i18n import tr
 from ..vault.library import atomic_create, atomic_replace
-from .presets import PRESETS, Preset, by_filename
+from .presets import PRESETS, Preset, VoicePart, by_filename, voice_by_filename
 
 HASH_FILE = "model-hashes.json"
 CHUNK = 4 * 1024 * 1024
@@ -45,6 +45,7 @@ class ModelFile:
     preset: Preset | None
     expected: str | None    # pinned or recorded SHA-256, None = not trusted yet
     size: int | None        # None when the file is missing
+    voice: VoicePart | None = None   # set when this file is a preset's voice part
 
     @property
     def present(self) -> bool:
@@ -52,6 +53,8 @@ class ModelFile:
 
     @property
     def label(self) -> str:
+        if self.voice:
+            return tr("{model} 语音组件", model=self.voice.label)
         return self.preset.label if self.preset else self.name
 
 
@@ -112,7 +115,7 @@ class ModelStore:
                 if isinstance(k, str) and isinstance(v, str) and is_sha256(v)}
 
     def record(self, name: str, digest: str) -> None:
-        if by_filename(name):
+        if by_filename(name) or voice_by_filename(name):
             raise ValueError(tr("预设模型的哈希写在程序里，不能改"))
         if not is_sha256(digest) or "/" in name or name.startswith("."):
             raise ValueError(tr("哈希要是 64 位十六进制"))
@@ -134,13 +137,23 @@ class ModelStore:
     def _file(self, name: str, recorded: dict[str, str]) -> ModelFile:
         path = self.dir / name
         preset = by_filename(name)
+        voice = voice_by_filename(name)
         try:
             st = path.lstat()
             size = st.st_size if os.path.isfile(path) and not path.is_symlink() else None
         except OSError:
             size = None
+        if voice:
+            return ModelFile(name, path, None, voice.sha256, size, voice)
         expected = preset.sha256 if preset else recorded.get(name)
         return ModelFile(name, path, preset, expected, size)
+
+    def voice(self, model: ModelFile) -> ModelFile | None:
+        """The voice part of a preset model (present or not), or None when
+        the model has none."""
+        if model.preset is None or model.preset.voice is None:
+            return None
+        return self._file(model.preset.voice.filename, {})
 
     def list(self) -> list[ModelFile]:
         """Presets first (present or not), then other .gguf files in the folder."""
@@ -170,7 +183,7 @@ class ModelStore:
         name is not trusted by mistake.
         """
         if (not name or "/" in name or "\0" in name or name.startswith(".")
-                or not name.endswith(".gguf")):
+                or not (name.endswith(".gguf") or voice_by_filename(name))):
             raise UnknownModel(tr("只能删模型文件夹里的 .gguf 文件"))
         path = self.dir / name
         st = os.lstat(path)
@@ -179,7 +192,7 @@ class ModelStore:
         if os.path.realpath(path) != os.path.join(os.path.realpath(self.dir), name):
             raise UnknownModel(tr("这个文件不在模型文件夹里，不删"))
         os.unlink(path)
-        if not by_filename(name):
+        if not by_filename(name) and not voice_by_filename(name):
             self.forget(name)
         return st.st_size
 
@@ -189,7 +202,8 @@ class ModelStore:
             raise UnknownModel(tr("模型文件不存在"))
         if m.expected is None:
             raise UnknownModel(tr("这个模型文件还没有记录哈希"))
-        if m.preset and m.size != m.preset.size:
+        pinned = m.preset.size if m.preset else (m.voice.size if m.voice else None)
+        if pinned is not None and m.size != pinned:
             raise HashMismatch(m.expected, tr("大小不对：{size} 字节", size=m.size))
         with open_model(m.path) as stream:
             before = identity(stream)

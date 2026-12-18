@@ -1,6 +1,7 @@
 """Model download: the only module in forest that opens a network connection.
 
-It runs only when you click 下载, only for the three preset files, and only
+It runs only when you click 下载, only for the preset files and their pinned
+voice parts, and only
 follows redirects to Hugging Face's own hosts.  The file is written to
 ``<name>.part``, checked against the pinned size and SHA-256, and only then
 renamed into place.  Any failure, expected or not, deletes the partial file.
@@ -19,7 +20,7 @@ from typing import Callable
 from urllib.parse import urlsplit
 
 from ..i18n import tr
-from .presets import Preset
+from .presets import Preset, VoicePart
 
 ALLOWED_HOSTS = ("huggingface.co", "us.aws.cdn.hf.co")
 CHUNK = 1024 * 1024
@@ -51,7 +52,7 @@ def _opener() -> urllib.request.OpenerDirector:
                                        urllib.request.HTTPSHandler())
 
 
-def download(preset: Preset, models_dir: Path,
+def download(preset: Preset | VoicePart, models_dir: Path,
              progress: Callable[[int, int], None] | None = None,
              cancelled: Callable[[], bool] | None = None,
              opener=None) -> Path:

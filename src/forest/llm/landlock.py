@@ -86,13 +86,15 @@ def restrict(rules: list[tuple[str, int]], abi: int) -> None:
 
 def install(model: str, socket_dir: str, *,
             key: str | None = None, extra: tuple[str, ...] = (),
-            flatpak: bool = False) -> int:
+            flatpak: bool = False, voice: str | None = None) -> int:
     abi = abi_version()
     if not abi:
         print(f"{STATUS} unavailable; primary sandbox retained", file=sys.stderr, flush=True)
         return 0
     rules = [("/usr", READ_TREE | EXECUTE), (model, READ),
              (socket_dir, LIST | MAKE_SOCK | REMOVE_FILE)]
+    if voice is not None:
+        rules.append((voice, READ))         # the model's voice part: read only
     rules.extend((p, READ_TREE | EXECUTE) for p in extra)
     if flatpak:
         rules.append(("/app", READ_TREE | EXECUTE))
@@ -145,12 +147,17 @@ def main(argv: list[str]) -> int:
     # The caller constructs these paths and the command, after setting up
     # bubblewrap. Positional strings are never interpreted by a shell.
     try:
+        voice = None
+        if argv[:1] == ["--voice"]:
+            voice, argv = argv[1], argv[2:]
+            if not os.path.isabs(voice):
+                raise ValueError
         marker = argv.index("--")
         model, run, key, *extra = argv[:marker]
         command = argv[marker + 1:]
         if not command or not all(os.path.isabs(p) for p in (model, run, command[0], *extra)):
             raise ValueError
-        install(model, run, key=key or None, extra=tuple(extra))
+        install(model, run, key=key or None, extra=tuple(extra), voice=voice)
         os.execve(command[0], command, os.environ)
     except OSError as e:
         print(f"{FAILURE} errno {e.errno}", file=sys.stderr, flush=True)

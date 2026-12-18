@@ -3345,3 +3345,164 @@ def test_capture_unreadable_person_does_not_block_others(win, monkeypatch):
     alex, sam = page.cards
     assert sam.effect.text() == "暂不归档此人。" and not sam.items
     assert page.save.isEnabled() and page.count.text() == "已选择 2 项 · 1 人暂不归档"
+
+
+# ------------------------------------------------------------- voice 速记
+@pytest.fixture()
+def dictation_env(win, app, monkeypatch):
+    """听写 with a fake microphone and a fake model that hears 你好世界."""
+    from forest import mic
+    from forest.gui.llm_control import Status
+    from forest.llm import client
+    import sys
+    sys.path.insert(0, str(TESTS_DIR))
+    from test_voice import FakeSource
+    made = []
+    real = mic.Recording
+
+    def recording(on_end):
+        r = real(FakeSource(), max_seconds=3, on_end=on_end)
+        made.append(r)
+        return r
+    monkeypatch.setattr(mic, "Recording", recording)
+    sent = []
+
+    def transcribe(sock, key, wav, prompt, should_stop, max_tokens):
+        sent.append((len(wav), max_tokens))
+        return "" if max_tokens == 1 else "你好世界"
+    monkeypatch.setattr(client, "transcribe", transcribe)
+    monkeypatch.setattr(client, "audio_input", lambda sock, key: True)
+    monkeypatch.setattr(win.models, "voice_state", lambda: "ok")
+    monkeypatch.setattr(win.models, "status", Status("ready", "OK"))
+    win.show()
+    win.show_capture()
+    return win.capture_page, made, sent
+
+
+def test_dictation_puts_text_at_the_cursor(win, app, dictation_env):
+    page, made, sent = dictation_env
+    page.input.setPlainText("今天见了陈雨。")
+    page.input.moveCursor(page.input.textCursor().MoveOperation.End)
+    assert page.dictate.isVisible() and page.dictate.text() == "听写" and not page.esc.isEnabled()
+    page.dictate.click()
+    rec = made[-1]
+    assert page.dictating() and not page.listening.isHidden() and page.input.isReadOnly()
+    assert page.dictate.isHidden() and page.analyze.isHidden() and page.esc.isEnabled()
+    assert page.dictate_done.isVisible() and page.dictate_cancel.isVisible()
+    # 取消 before the default button, as in a macOS dialog
+    app.processEvents()
+    assert page.dictate_cancel.x() < page.dictate_done.x()
+    assert wait_for(app, lambda: rec.seconds >= 0.6)
+    page.listen_tick()
+    assert page.elapsed.text().startswith("正在听写 0:0") and page.level.value() > 0
+    page.dictate_done.click()
+    assert page.busy_bar.isVisible() and page.busy_bar.accessibleName() == "正在转写…"
+    assert wait_for(app, lambda: not page.dictating())
+    assert page.busy_bar.isHidden()
+    assert page.input.toPlainText() == "今天见了陈雨。你好世界"
+    assert not page.input.isReadOnly() and page.analyze.isVisible() and page.analyze.isEnabled()
+    assert "检查一下再整理" in page.status.text()
+    assert not any(rec.buffer) and rec.length == 0          # wiped
+    assert [m for _, m in sent] == [400, 1]                  # then overwritten with silence
+
+
+def test_dictation_cancel_hide_and_close_wipe_the_recording(win, app, dictation_env):
+    page, made, sent = dictation_env
+    for leave in (lambda: page.dictate_cancel.click(), lambda: page.esc.activated.emit(),
+                  lambda: win.show_assistant(), lambda: page.reset()):
+        win.show_capture()
+        page.input.setPlainText("draft")
+        page.dictate.click()
+        rec = made[-1]
+        assert wait_for(app, lambda: rec.length > 0)
+        leave()
+        assert not page.dictating() and page.listening.isHidden() and not page.input.isReadOnly()
+        assert not any(rec.buffer) and rec.source.closed
+    assert sent == []
+
+
+def test_dictation_messages(win, app, dictation_env, monkeypatch):
+    page, made, sent = dictation_env
+    monkeypatch.setattr(win.models, "voice_state", lambda: "unsupported")
+    page.dictate.click()
+    assert not made and "Gemma 4 12B 或 E4B" in page.status.text()
+    monkeypatch.setattr(win.models, "voice_state", lambda: "missing")
+    page.dictate.click()
+    assert not made and "下载" in page.status.text()
+    monkeypatch.setattr(win.models, "voice_state", lambda: "ok")
+    page.input.setPlainText("字" * 2000)
+    page.dictate.click()
+    assert not made and "2000" in page.status.text()
+    # too short to be speech
+    page.input.setPlainText("")
+    page.dictate.click()
+    page.dictate_done.click()
+    assert not page.dictating() and page.status.text() == "没有录到声音。"
+    assert not any(made[-1].buffer) and sent == []
+    # past 2000 characters everything stays, to be shortened
+    page.input.setPlainText("字" * 1998)
+    page.input.moveCursor(page.input.textCursor().MoveOperation.End)
+    page.dictate.click()
+    assert wait_for(app, lambda: made[-1].seconds >= 0.6)
+    page.dictate_done.click()
+    assert wait_for(app, lambda: not page.dictating())
+    assert page.input.toPlainText() == "字" * 1998 + "你好世界" and "缩短" in page.status.text()
+
+
+def test_dictation_starts_the_model_with_its_voice_part(win, app, dictation_env, monkeypatch):
+    from forest.gui.llm_control import Status
+    page, made, sent = dictation_env
+    started = []
+
+    def start():
+        started.append(True)
+        win.models._set(Status("loading", "加载中"))
+    monkeypatch.setattr(win.models, "start", start)
+    monkeypatch.setattr(win.models, "status", Status("idle", "未启动"))
+    monkeypatch.setattr(win.models, "current_model",
+                        lambda: type("M", (), {"present": True, "expected": "x"})())
+    page.dictate.click()
+    assert wait_for(app, lambda: made[-1].seconds >= 0.6)
+    page.dictate_done.click()
+    assert started and page.status.text() == "正在加载模型和语音组件…" and page.dictating()
+    win.models._set(Status("ready", "就绪"))
+    assert wait_for(app, lambda: not page.dictating())
+    assert page.input.toPlainText() == "你好世界"
+    # a model that does not come up: the recording is cleared
+    page.dictate.click()
+    assert wait_for(app, lambda: made[-1].seconds >= 0.6)
+    win.models._set(Status("idle", "未启动"))
+    page.dictate_done.click()
+    win.models._set(Status("failed", "没能启动"))
+    assert not page.dictating() and "录音已清除" in page.status.text()
+    assert not any(made[-1].buffer)
+
+
+def test_model_page_voice_part_row(win, app, model_env, monkeypatch):
+    import forest.gui.llm_control as lc
+    from forest.llm.presets import PRESETS
+    ctl, add = model_env
+    v = PRESETS[0].voice
+    win.show_model()
+    page = win.model_page
+    assert v.filename not in page.rows                 # no model yet: no voice row
+    add(PRESETS[0].filename, trust=False)
+    row = page.rows[v.filename]
+    assert row.title.text() == "语音组件" and row.radio.isHidden()
+    assert "未下载" in row.detail.text() and row.action.text() == "下载"
+    calls = []
+
+    def fake_download(part, models_dir, progress=None, cancelled=None):
+        calls.append(part.key)
+        (models_dir / part.filename).write_bytes(b"x")
+    monkeypatch.setattr(lc.download, "download", fake_download)
+    row.action.click()
+    assert win.prompter.asked[-1] == ("confirm_download", v.key) and not calls
+    win.prompter.queue("confirm_download", True)
+    page.rows[v.filename].action.click()
+    assert wait_for(app, lambda: "已下载" in page.rows[v.filename].detail.text())
+    assert calls == [v.key]
+    assert ctl.voice_state() == "ok" and ctl.voice_part().present
+    page.rows[v.filename].delete.click()
+    assert win.prompter.asked[-1][0] == "delete_model"
+    assert (ctl.store.dir / v.filename).exists()       # the fake prompter said no
