@@ -5,10 +5,9 @@ grey) rounded cards on a soft background, a clear type scale and hairline
 separators.  Light and dark follow the desktop's colour scheme, and the
 accent colour is the desktop's own highlight colour.  No third-party
 artwork is used.  Letters and digits use JetBrains Mono and Chinese uses
-Source Han Sans (思源黑体) by default, or the slightly larger LXGW WenKai
-(霞鹜文楷) when chosen under 设置 › 中文字体; the system font covers everything
-else.  The AppImage and the Flatpak ship all three (SIL OFL); the AppImage loads them for this process
-only.  Avatars are drawn, or are the person's own picture clipped to the
+Source Han Sans (思源黑体); the system font covers everything else.  The
+AppImage and the Flatpak ship both (SIL OFL); the AppImage loads them for
+this process only.  Avatars are drawn, or are the person's own picture clipped to the
 same circle.
 """
 
@@ -144,21 +143,17 @@ GREEN_TEXT_DARK = "#7ad48f"
 
 
 # ------------------------------------------------------------------ font
-# Chinese uses one of two fonts, chosen under 设置 › 中文字体.  Both are SIL
-# OFL and ship in the AppImage and the Flatpak; run from a checkout they are
-# used when installed.  The first name in each list is the bundled family;
-# the others are the same design installed under another name.
+# Chinese uses Source Han Sans (SIL OFL), shipped in the AppImage and the
+# Flatpak; run from a checkout it is used when installed.  The first name is
+# the bundled family; the others are the same design installed under
+# another name.  Settings that still name another font fall back to it.
 CHINESE_FONTS = {
     "sourcehan": (tr_noop("思源黑体"), ("Source Han Sans CN", "Source Han Sans SC", "Source Han Sans",
                              "Noto Sans CJK SC")),
-    "wenkai": (tr_noop("霞鹜文楷"), ("LXGW WenKai", "LXGW WenKai Screen", "LXGW WenKai GB", "LXGW WenKai Lite")),
 }
-# Qt caches the engine that falls back from JetBrains Mono to the Chinese
-# font by the first family alone, so after a switch it would keep drawing
-# the old Chinese font.  A different (otherwise harmless) style strategy per
-# choice gives each its own cache entry.
-_STRATEGY = {"wenkai": QFont.StyleStrategy.PreferDefault,
-             "sourcehan": QFont.StyleStrategy.PreferQuality}
+# Kept per font so that a second Chinese font, if one is ever added, gets
+# its own entry in Qt's fallback cache (keyed by the first family alone).
+_STRATEGY = {"sourcehan": QFont.StyleStrategy.PreferQuality}
 LATIN_FAMILIES = ("JetBrains Mono", "JetBrains Mono NL")
 # Every value on the profile starts at the same x.  A text field draws its
 # text VALUE_PAD px inside a 1 px (transparent) border, so anything else in
@@ -201,18 +196,12 @@ def load_bundled_fonts() -> list[str]:
 
 def ui_font(base: QFont, chinese: str = DEFAULT_CHINESE_FONT) -> QFont:
     """``base`` (the system UI font) with JetBrains Mono and the chosen
-    Chinese font in front when they are installed. WenKai needs one extra
-    type size for comparable readability; weight is left unchanged."""
+    Chinese font in front when they are installed."""
     families = font_families(base.family(), QFontDatabase.families(), chinese)
     f = QFont(base)
     if families and families != base.families():
         f.setFamilies(families)
     f.setStyleStrategy(_STRATEGY.get(chinese, _STRATEGY[DEFAULT_CHINESE_FONT]))
-    if chinese == "wenkai":
-        if f.pointSizeF() > 0:
-            f.setPointSizeF(f.pointSizeF() + 1)
-        elif f.pixelSize() > 0:
-            f.setPixelSize(f.pixelSize() + 1)
     return f
 
 
@@ -272,18 +261,6 @@ def current() -> Tokens:
     if th is not None:
         return th.t
     return tokens(system_is_dark(app) if app else False)
-
-
-def set_chinese_font(chinese: str) -> None:
-    """Switch the Chinese font of the running app (设置 › 中文字体)."""
-    app = QApplication.instance()
-    th = getattr(app, "_forest_theme", None) if app else None
-    if th is not None:
-        th.set_chinese(chinese)
-    elif app is not None:
-        if not hasattr(app, "_forest_unthemed_font"):
-            app._forest_unthemed_font = QFont(app.font())
-        app.setFont(ui_font(app._forest_unthemed_font, chinese))
 
 
 def install(app: QApplication, chinese: str = DEFAULT_CHINESE_FONT) -> Theme:
@@ -721,10 +698,10 @@ QProgressBar#ImportProgress {{ background: {t.field}; border: none; border-radiu
 QProgressBar#ImportProgress::chunk {{ background: {t.accent}; border-radius: 3px; }}
 /* end hig:import */
 """
-    if chinese == "wenkai" or scale != 1.0:
+    if scale != 1.0:
         # Explicit pixel sizes override QApplication's font. Adjust those
         # text sizes too, without resizing padding, borders or icons.
-        return re.sub(r"(font-size: )(\d+)px", lambda m: f"{m[1]}{round(int(m[2]) * scale) + (chinese == 'wenkai')}px", css)
+        return re.sub(r"(font-size: )(\d+)px", lambda m: f"{m[1]}{round(int(m[2]) * scale)}px", css)
     return css
 
 

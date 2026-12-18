@@ -116,16 +116,13 @@ def test_general_changes_apply_at_once(sw, win, app):
     sw.open("general")
     assert not [b for b in sw.findChildren(QtWidgets.QPushButton) if b.text() in ("好", "取消", "保存")]
     g = sw.general
-    i = g.font.findData("wenkai")
-    g.font.setCurrentIndex(i)
-    g.font.activated.emit(i)
-    assert win.settings.chinese_font == "wenkai" and saved(win)["chinese_font"] == "wenkai"
+    assert g.findChildren(QtWidgets.QComboBox) == [g.language]     # one Chinese font: no picker
     i = g.language.findData("en")
     g.language.setCurrentIndex(i)
     g.language.activated.emit(i)
     assert win.settings.ui_language == "en" and saved(win)["ui_language"] == "en"
     assert win.prompter.asked[-1][0] == "language_restart"
-    assert g.language.accessibleName() == "界面语言" and g.font.accessibleName() == "中文字体"
+    assert g.language.accessibleName() == "界面语言"
     assert sw.reminders.due.accessibleName() == "提前列出"
     # each language is named in itself
     assert [g.language.itemText(k) for k in range(1, 3)] == ["中文", "English"]
@@ -339,7 +336,7 @@ def test_trust_mismatch_is_said_in_the_row(win, app, model_env):
 def test_strings_have_english(app):
     from forest import i18n
     from forest.i18n.en import EN
-    for key in ("通用", "提醒", "本地模型", "界面语言", "中文字体", "高级选项", "上下文长度", "显示文件夹",
+    for key in ("通用", "提醒", "本地模型", "界面语言", "高级选项", "上下文长度", "显示文件夹",
                 "试问一句", "重新启动模型", "停止下载 {label}？", "继续下载", "停止下载", "出错",
                 "模型意外停止了", "尚未信任", "下载进度", "{reason}。可以再试一次。", "重试"):
         assert key in EN, key

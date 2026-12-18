@@ -71,7 +71,6 @@ Components bundled with the AppImage and Flatpak retain their own licenses. Both
 | llama.cpp | MIT |
 | bubblewrap | LGPL-2.0-or-later |
 | JetBrains Mono | OFL-1.1 |
-| LXGW WenKai | OFL-1.1 |
 | Source Han Sans | OFL-1.1 |
 | PyYAML | MIT |
 | cryptography | Apache-2.0 or BSD-3-Clause |
