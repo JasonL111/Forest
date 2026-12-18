@@ -532,3 +532,178 @@ def test_return_does_not_answer_a_destructive_alert(app, shown):
     assert dlg.choice == "cancel" and dlg.isVisible()
     QTest.keyClick(app.focusWidget() or dlg, Qt.Key.Key_Escape)
     assert dlg.choice == "cancel" and not dlg.isVisible()
+
+
+# ------------------------------------------------------ 11. unfinished capture filing
+class _Opener(storage.StorageActions, QtWidgets.QWidget):
+    """The main window's part that opens a library (it is a QWidget too)."""
+
+    def __init__(self):
+        QtWidgets.QWidget.__init__(self)
+        self.told = []
+        test = self
+
+        class P:
+            def info(self, parent, title, text):
+                test.told.append(title)
+        self.prompter = P()
+
+
+def _journal(monkeypatch, pending=True, fails=False):
+    recovered = []
+
+    def recover(lib):
+        if fails:
+            raise OSError
+        recovered.append(lib)
+    monkeypatch.setattr(storage, "batch", type("B", (), {
+        "pending": staticmethod(lambda lib: pending), "recover": staticmethod(recover)}))
+    return recovered
+
+
+def test_unfinished_capture_alert_names_the_situation_and_has_no_default(app, monkeypatch):
+    seen, recovered = _captured(monkeypatch), _journal(monkeypatch)
+    assert not _Opener().recover_capture("lib") and recovered == []
+    dlg = seen[0]
+    assert dlg.windowTitle() == "上次速记归档没有完成"
+    ok = dlg.button_for["ok"]
+    assert ok.text() == "恢复并打开" and _row(dlg) == [dlg.button_for["cancel"], ok]
+    assert not any(b.isDefault() or b.autoDefault() for b in _row(dlg))
+
+
+def test_unfinished_capture_restores_then_opens(app, monkeypatch):
+    seen, recovered = _captured(monkeypatch, "ok"), _journal(monkeypatch)
+    assert _Opener().recover_capture("lib") and recovered == ["lib"] and len(seen) == 1
+
+
+def test_unfinished_capture_failure_says_the_library_did_not_open(app, monkeypatch):
+    _captured(monkeypatch, "ok")
+    _journal(monkeypatch, fails=True)
+    opener = _Opener()
+    assert not opener.recover_capture("lib") and opener.told == ["没能恢复这个库"]
+
+
+def test_no_alert_without_an_unfinished_filing(app, monkeypatch):
+    seen, _ = _captured(monkeypatch), _journal(monkeypatch, pending=False)
+    assert _Opener().recover_capture("lib") and seen == []
+
+
+# ------------------------------------------------------ 12. trash
+class _Entry:
+    def __init__(self, name, deleted):
+        self.name, self.deleted = name, deleted
+
+
+class _TrashLib:
+    def __init__(self, *names):
+        from forest.vault import trash
+        self.entries = [_Entry(n, 1_700_000_000 - i) for i, n in enumerate(names)]
+        self.removed = []
+        self.days = trash.DAYS[1]
+
+    def retention(self):
+        return self.days
+
+    def trashed(self):
+        return list(self.entries)
+
+    def set_retention(self, days):
+        self.days = days
+
+    def remove_entry(self, entry, restore):
+        self.entries.remove(entry)
+        self.removed.append((entry.name, restore))
+
+
+def _trash(shown, *names):
+    win = QtWidgets.QWidget()
+    win.library = _TrashLib(*names)
+    win.prompter = None
+    dlg = shown(storage.TrashDialog(win))
+    dlg._win = win          # keep the parent alive
+    return dlg
+
+
+def test_trash_buttons_need_a_selection_and_done_is_the_trailing_default(shown):
+    dlg = _trash(shown, "a.md", "b.md")
+    assert _row(dlg) == [dlg.delete_button, dlg.restore_button, dlg.done_button]
+    assert dlg.done_button.isDefault() and dlg.done_button.property("primary")
+    assert dlg.delete_button.property("danger") and dlg.delete_button.text().endswith("…")
+    assert not dlg.restore_button.isDefault() and not dlg.restore_button.autoDefault()
+    assert not dlg.delete_button.isEnabled() and not dlg.restore_button.isEnabled()
+    dlg.list.setCurrentRow(0)
+    assert dlg.delete_button.isEnabled() and dlg.restore_button.isEnabled()
+
+
+def test_return_in_the_trash_list_does_not_restore(app, shown):
+    dlg = _trash(shown, "a.md")
+    assert app.focusWidget() is dlg.list
+    dlg.list.setCurrentRow(0)
+    QTest.keyClick(dlg.list, Qt.Key.Key_Return)
+    assert dlg._win.library.removed == [] and dlg.result() == QDialog.DialogCode.Accepted
+
+
+def test_restoring_keeps_focus_in_the_list(app, shown):
+    dlg = _trash(shown, "a.md", "b.md")
+    dlg.list.setCurrentRow(0)
+    dlg.restore_button.setFocus()
+    dlg.restore_button.click()
+    app.processEvents()
+    assert dlg._win.library.removed == [("a.md", True)]
+    assert app.focusWidget() is dlg.list and not dlg.restore_button.isEnabled()
+
+
+def test_empty_trash_says_so_and_focuses_done(app, shown):
+    dlg = _trash(shown)
+    assert dlg.empty.isVisible() and not dlg.list.isVisible()
+    assert app.focusWidget() is dlg.done_button
+
+
+def test_trash_retention_is_a_labeled_row(shown):
+    dlg = _trash(shown, "a.md")
+    assert dlg.days.accessibleName() == "保留时间"
+
+
+# ------------------------------------------------------ 13. avatar crop from the keyboard
+def _crop(shown):
+    image = QImage(400, 300, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.gray)
+    return shown(CropDialog(None, image))
+
+
+def test_crop_view_takes_focus_first_and_tabs_to_the_buttons(app, shown):
+    dlg = _crop(shown)
+    assert dlg.view.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    assert app.focusWidget() is dlg.view
+    assert _tab_walk(app, dlg.view, 4) == [dlg.view, dlg.slider, dlg.cancel_button, dlg.ok_button]
+
+
+def test_arrow_keys_move_the_photo_and_shift_moves_further(app, shown):
+    dlg = _crop(shown)
+    view = dlg.view
+    x = view.centre.x()
+    QTest.keyClick(view, Qt.Key.Key_Right)
+    small = x - view.centre.x()
+    QTest.keyClick(view, Qt.Key.Key_Left)
+    assert small > 0 and view.centre.x() == pytest.approx(x)
+    QTest.keyClick(view, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    assert x - view.centre.x() > 4 * small
+
+
+def test_plus_and_minus_zoom_and_the_slider_follows(app, shown):
+    dlg = _crop(shown)
+    view = dlg.view
+    QTest.keyClick(view, Qt.Key.Key_Plus)
+    assert view.zoom > 1 and dlg.slider.value() == round(view.zoom * 100)
+    QTest.keyClick(view, Qt.Key.Key_Minus)
+    assert view.zoom == pytest.approx(1.0) and dlg.slider.value() == 100
+
+
+# ------------------------------------------------------ 14. focus on the default button
+@pytest.mark.parametrize("dark", [False, True])
+def test_focus_ring_shows_on_the_accent_default_button(dark):
+    t = theme.tokens(dark)
+    qss = theme.stylesheet(t)
+    assert t.focus_on_accent.lower() != t.accent.lower()
+    assert f'QPushButton[primary="true"]:focus {{ border: 2px solid {t.focus_on_accent}; }}' in qss
+    assert f"QPushButton:focus, QPushButton[flat=\"true\"]:focus {{ border: 2px solid {t.focus_ring};" in qss

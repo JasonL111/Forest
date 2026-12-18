@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QListWidget
 
 from .. import vaultcrypt as vc
 from ..i18n import tr, trn
-from ..vault import Library, trash
+from ..vault import Library, batch, trash
 from ..vault.encrypted import META, PrivateLibrary
 from . import pickers
 from .dialogs import ChoiceDialog, _card, _label, _Shell
@@ -150,7 +150,7 @@ class IdleLock(QObject):
 
 class StorageActions:
     def storage_menu(self, menu):
-        menu.addAction(tr("新建标准库…"), lambda: self.new_library(False))
+        menu.addAction(tr("新建库…"), lambda: self.new_library(False))
         menu.addAction(tr("新建加密库…"), lambda: self.new_library(True))
         self.act_convert = menu.addAction(tr("复制当前库为加密库…"), lambda: self.new_library(True, True))
         self.private_actions = [
@@ -163,6 +163,27 @@ class StorageActions:
     @staticmethod
     def private_marker(root):
         return os.path.lexists(root / META)
+
+    def recover_capture(self, lib) -> bool:
+        """A capture filing that stopped halfway: offer to undo it before the
+        library opens.  The alert says what happened and what not restoring
+        means (HIG Alerts); it has no default button, so it is read first,
+        because a library that isn't the user's own should not be restored.
+        True when the library may open."""
+        if not batch.pending(lib):
+            return True
+        if not confirm(self, tr("上次速记归档没有完成"),
+                       tr("可以把这次归档改过的笔记恢复原样，并移除它新建的人物。"
+                          "如果这个库不是你自己的，请不要恢复。不恢复就不会打开这个库。"),
+                       tr("恢复并打开"), default=False):
+            return False
+        try:
+            batch.recover(lib)
+        except Exception:
+            self.prompter.info(self, tr("没能恢复这个库"),
+                               tr("库没有打开。可能有文件在别处改过，或者没有写入权限。"))
+            return False
+        return True
 
     def unlock_private(self, root):
         def attempt(secret):
@@ -317,6 +338,8 @@ class TrashDialog(_Shell):
         try:
             self.lib.remove_entry(self.items[index], restore=restore)
             self.refresh()
+            # the pressed button is now disabled: keep focus somewhere useful
+            (self.list if self.items else self.done_button).setFocus()
         except FileExistsError:
             self.win.prompter.info(self, tr("没能恢复这条笔记"), tr("已有同名笔记。请先改名或处理那条笔记，回收站里的版本仍保留。"))
         except OSError:
