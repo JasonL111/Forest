@@ -3396,7 +3396,9 @@ def test_dictation_puts_text_at_the_cursor(win, app, dictation_env):
     page.listen_tick()
     assert page.elapsed.text().startswith("正在听写 0:0") and page.level.value() > 0
     page.dictate_done.click()
+    assert page.busy_bar.isVisible() and page.busy_bar.accessibleName() == "正在转写…"
     assert wait_for(app, lambda: not page.dictating())
+    assert page.busy_bar.isHidden()
     assert page.input.toPlainText() == "今天见了陈雨。你好世界"
     assert not page.input.isReadOnly() and page.analyze.isVisible() and page.analyze.isEnabled()
     assert "检查一下再整理" in page.status.text()

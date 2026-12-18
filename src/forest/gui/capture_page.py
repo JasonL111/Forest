@@ -769,6 +769,7 @@ class CapturePage(QWidget):
         # Typing can't cancel a run by accident; Cancel and Esc stop it.
         self.input.setReadOnly(value or dictating)
         self.busy_bar.setVisible(value)
+        self.busy_bar.setAccessibleName(tr("正在整理…"))
         self.esc.setEnabled(value or dictating)
         text = self.input.toPlainText()
         self.analyze.setEnabled(not value and bool(text.strip()) and len(text) <= LIMIT)
@@ -859,6 +860,9 @@ class CapturePage(QWidget):
             self.set_status(tr("没有录到声音。"))
             return
         self.set_status(tr("正在转写…"))
+        # The same spinning bar as 整理, so it is plain that work goes on.
+        self.busy_bar.setAccessibleName(tr("正在转写…"))
+        self.busy_bar.show()
         self.transcribe()
 
     def transcribe(self):
