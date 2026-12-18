@@ -71,6 +71,61 @@ def stand_in_bwrap(tmp_path, monkeypatch):
     return use
 
 
+# A real modal dialog in a test waits for a click that never comes.  Qt's
+# nested event loop never hands control back to Python, so pytest-timeout's
+# signal method cannot stop it and the whole suite stops at that test.  While
+# a test runs, a Qt timer (which does run inside that nested loop) closes any
+# modal dialog still open after MODAL_LIMIT seconds and fails the test with
+# its title, so the rest of the suite carries on.  Tests answer dialogs
+# through fakes (FakePrompter, ask_choice) or close them from a timer within
+# milliseconds, far below the limit.
+MODAL_LIMIT = 5.0
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    if "PySide6.QtWidgets" not in sys.modules:
+        return (yield)
+    import time
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+    if QApplication.instance() is None:
+        return (yield)
+    seen: dict[int, float] = {}
+    stuck: list[str] = []
+
+    def check():
+        w = QApplication.activeModalWidget()
+        if w is None:
+            return
+        first = seen.setdefault(id(w), time.monotonic())
+        if time.monotonic() - first >= MODAL_LIMIT:
+            stuck.append(w.windowTitle() or type(w).__name__)
+            w.close()
+            if hasattr(w, "reject"):
+                w.reject()
+
+    timer = QTimer()
+    timer.setInterval(250)
+    timer.timeout.connect(check)
+    timer.start()
+
+    def fail_if_stuck():
+        timer.stop()
+        if stuck:
+            pytest.fail(f"a modal dialog waited {MODAL_LIMIT:g} s for a click and was closed: "
+                        + ", ".join(repr(t) for t in stuck) + " (answer it with a fake in the test)",
+                        pytrace=False)
+
+    try:
+        result = yield
+    except Exception:
+        fail_if_stuck()
+        raise
+    fail_if_stuck()
+    return result
+
+
 # PySide6 can crash while the interpreter shuts down, after every test has
 # passed and the results are written (Qt freeing widgets after Python's own
 # objects are gone).  Once pytest is completely done, leave without that
