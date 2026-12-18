@@ -1377,4 +1377,18 @@ EN: dict[str, str | tuple[str, str]] = {
     "重复": "Repeat",
     "当天": "On the Day",
     "设置加密库密码": "Set a Library Password",
+    # ---- hig:dialogs (new strings for this area go here)
+    # ---- end hig:dialogs
+    # ---- hig:main-window (new strings for this area go here)
+    # ---- end hig:main-window
+    # ---- hig:today (new strings for this area go here)
+    # ---- end hig:today
+    # ---- hig:person (new strings for this area go here)
+    # ---- end hig:person
+    # ---- hig:settings-model (new strings for this area go here)
+    # ---- end hig:settings-model
+    # ---- hig:assistant-capture (new strings for this area go here)
+    # ---- end hig:assistant-capture
+    # ---- hig:import (new strings for this area go here)
+    # ---- end hig:import
 }
