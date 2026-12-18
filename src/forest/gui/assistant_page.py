@@ -157,11 +157,14 @@ class PeopleEdit(QWidget):
             chips.append(b)
         # Tab reaches the chips in the order they are shown, before the
         # name box (HIG Keyboards: focus follows the visual order).
+        # setTabOrder ignores a widget that takes no focus, so start from
+        # the last focusable widget before this one.
         prev = self.input.previousInFocusChain()
-        while prev is not None and prev in old:
+        while prev is not self.input and (
+                prev in old or not prev.focusPolicy() & Qt.FocusPolicy.TabFocus):
             prev = prev.previousInFocusChain()
         for a, b in zip([prev, *chips], [*chips, self.input]):
-            if a is not None:
+            if a is not self.input:
                 QWidget.setTabOrder(a, b)
         if had_focus:
             self.input.setFocus()      # a removed chip hands the keyboard on
@@ -312,7 +315,7 @@ class AssistantPage(QWidget):
         self.question.setTabChangesFocus(True)
         self.question.setFixedHeight(max(86, self.question.fontMetrics().lineSpacing() * 3 + 24))
         self.question.textChanged.connect(self._schedule)
-        self.send_hint = _label(tr("Enter 发送，Shift+Enter 换行"), "Hint")
+        self.send_hint = _label(tr("Ctrl+Enter 发送"), "Hint")
         self.btn_stop = _button(tr("停止"))
         self.btn_stop.clicked.connect(self.ctl.stop)
         # Esc stops an answer (HIG Keyboards: Esc cancels the current
@@ -589,15 +592,6 @@ class AssistantPage(QWidget):
 
     def eventFilter(self, watched, event):
         if (watched is self.question and event.type() == QEvent.Type.KeyPress
-                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)):
-            mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
-            if mods == Qt.KeyboardModifier.ShiftModifier:
-                self.question.insertPlainText("\n")       # a new line, never U+2028
-                return True
-            if mods == Qt.KeyboardModifier.NoModifier:
-                self.send()                                # does nothing when it can't send
-                return True
-        if (watched is self.question and event.type() == QEvent.Type.KeyPress
                 and event.text() == "@" and self.current_task() == prompts.CHAT):
             cursor = self.question.textCursor()
             before = self.question.toPlainText()[:cursor.position()]
@@ -797,7 +791,7 @@ class AssistantPage(QWidget):
         self.esc.setEnabled(busy)
         # The busy state shows once, in the answer card; this line says how
         # to stop, why Send is off, or how to send.
-        self.send_hint.setText(tr("按 Esc 停止") if busy else (why or tr("Enter 发送，Shift+Enter 换行")))
+        self.send_hint.setText(tr("按 Esc 停止") if busy else (why or tr("Ctrl+Enter 发送")))
         self.busy_bar.setVisible(busy and self._accept_turn)
         # The answer's actions appear once there is an answer to act on,
         # instead of sitting there disabled while it streams.
