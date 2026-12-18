@@ -136,6 +136,13 @@ class FakePrompter:
         self.asked.append(("info", title))
         self.info_text = text
 
+    def choice(self, title, text, choices):
+        """Stands in for MainWindow.ask_choice, which would open a real
+        ChoiceDialog and wait for a click."""
+        self.asked.append(("choice", title, [c[0] for c in choices]))
+        self.choice_text = text
+        return self._next("choice", "cancel")
+
     def language_restart(self, parent, lang, can_restart):
         self.asked.append(("language_restart", lang, can_restart))
         return self._next("language_restart", "later")
@@ -159,6 +166,7 @@ def win(app, lib, tmp_path, monkeypatch):
     prompter = FakePrompter()
     w = MainWindow(settings_mod.Settings(), settings_path=tmp_path / "cfg" / "settings.json",
                    prompter=prompter, today=lambda: TODAY)
+    w.ask_choice = prompter.choice
     assert w.open_library(lib)
     yield w
     w.editor.set_person(None)
