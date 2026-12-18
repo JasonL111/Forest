@@ -294,3 +294,41 @@ def test_tab_walks_the_page_top_to_bottom(win):
     assert stops[:len(expected)] == expected
     assert page.quick.person in stops[len(expected):]
     assert all(s.accessibleName() or (hasattr(s, "text") and s.text()) for s in stops)
+
+
+def test_a_rebuild_keeps_the_keyboard_on_the_same_row(win):
+    """When the page is shown again with nothing to undo, the keyboard stays
+    on the row at the same place rather than falling to the window's top."""
+    page = active(win)
+    row = page.rows[1]
+    keyboard_to(win, row.focus_target())
+    page.show_today(page.data, 7, list(win.people.values()))
+    QApplication.processEvents()
+    assert win.focusWidget() is page.rows[1].focus_target()
+    assert row not in page.rows                             # a new row, same place
+
+
+def in_view(page, widget):
+    view = page.scroll.viewport()
+    top = widget.mapTo(view, QPoint(0, 0)).y()
+    return top >= 0 and top + widget.height() <= view.height()
+
+
+def test_focus_moved_for_the_user_is_scrolled_into_view(win):
+    """When the page moves the keyboard focus (to 撤销 at the top after an
+    action, or back to a row), it scrolls there: the focus is never off
+    screen (HIG Focus and selection)."""
+    win.resize(720, 520)
+    page = active(win)
+    last = page.rows[-1].focus_target()
+    keyboard_to(win, last)
+    page.scroll.ensureWidgetVisible(last)
+    QApplication.processEvents()
+    assert not in_view(page, page.btn_settings)
+    page.show_undo("done")
+    page._keyboard_focus(page.undo_button)
+    QApplication.processEvents()
+    assert win.focusWidget() is page.undo_button and in_view(page, page.undo_button)
+    page._keyboard_focus(last)
+    QApplication.processEvents()
+    assert in_view(page, last)

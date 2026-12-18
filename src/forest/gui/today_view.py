@@ -12,7 +12,7 @@ from html import escape
 
 import datetime as dt
 
-from PySide6.QtCore import QDate, QEvent, QLocale, Qt, Signal
+from PySide6.QtCore import QDate, QEvent, QLocale, Qt, QTimer, Signal
 from PySide6.QtGui import QAccessible, QAccessibleEvent, QKeySequence, QPainter
 from PySide6.QtWidgets import (
     QComboBox, QCompleter, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
@@ -106,6 +106,7 @@ class _ElidedLabel(QLabel):
                                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                                   self.palette(), self.isEnabled(), self.shown_text(),
                                   self.foregroundRole())
+        painter.end()
 
 
 def due_text(days: int) -> tuple[str, str]:
@@ -169,7 +170,6 @@ class _Row(QFrame):
             pill, tone = tr("只读"), "neutral"
         self.tone = tone
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(self._tooltip())
         h = QHBoxLayout(self)
         h.setContentsMargins(ROW_PAD, 4, ROW_PAD, 4)
         h.setSpacing(12)
@@ -186,6 +186,7 @@ class _Row(QFrame):
         text.addWidget(self.title)
         text.addWidget(self.detail)
         h.addLayout(text, 1)
+        self.setToolTip(self._tooltip())
         self.pill = _label(pill, "Pill")
         self.pill.setProperty("tone", tone or "plain")
         self.pill.setVisible(bool(pill))
@@ -266,10 +267,11 @@ class _Row(QFrame):
         return self.menu_button
 
     def _tooltip(self) -> str:
+        """What a click does, after the full title and detail when the row
+        is too narrow to show them."""
         lines = []
-        title, detail = getattr(self, "title", None), getattr(self, "detail", None)
-        if title is not None and (title.is_elided() or (not detail.isHidden() and detail.is_elided())):
-            lines += [title.text()] + ([detail.text()] if detail.text() else [])
+        if self.title.is_elided() or (self.detail.text() and self.detail.is_elided()):
+            lines += [t for t in (self.title.text(), self.detail.text()) if t]
         if self.read_only:
             lines.append(tr("这个文件只能看，不能在这里修改。"))
         else:
@@ -598,6 +600,13 @@ class TodayPage(QWidget):
         the next action is again treated as a keyboard one."""
         widget.setFocus(Qt.FocusReason.OtherFocusReason)
         self.window().setAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange, True)
+        # Scroll it into view once the rebuilt page is laid out: the focus
+        # has to be where the user can see it (HIG Focus and selection).
+        QTimer.singleShot(0, self, lambda: self._reveal(widget))
+
+    def _reveal(self, widget: QWidget) -> None:
+        if self.window().focusWidget() is widget:      # still focused, so still alive
+            self.scroll.ensureWidgetVisible(widget)
 
     def _keyboard_row(self) -> int | None:
         """The row whose button has the keyboard focus, if the user got
@@ -645,6 +654,9 @@ class TodayPage(QWidget):
         self.column_lay.addWidget(self._quick_card)
         if data.bad_fields:
             self._bad_section(data.bad_fields)
+        # Lay the new sections out now: otherwise the first pass squeezes
+        # the headings to nothing until the scroll area catches up.
+        self.column_lay.activate()
         if acted is not None and self.rows:
             self._keyboard_focus(self.rows[min(acted, len(self.rows) - 1)].focus_target())
 
