@@ -384,3 +384,40 @@ def test_icon_buttons_draw_a_focus_ring(app):
         app.processEvents()
         assert button.hasFocus() and button.grab().toImage() != plain
     host.close()
+
+
+def test_english_buttons_and_menus_are_title_case_with_ellipses(win, app):
+    # Strings table: commands that open a dialog end in "…"; the inline
+    # follow-up edit says Done, not a second Save.
+    i18n.set_language(i18n.EN_)
+    try:
+        assert win.select("alex-morgan")
+        ed = win.editor
+        ed.refresh()
+        # (The header is built once; a language change takes a restart.)
+        assert i18n.tr(ed.btn_contact.text()) == "Log an Interaction…"
+        assert i18n.tr(ed.btn_exchange.text()) == "Log an Exchange…"
+        assert ed.btn_add_field.text() == "+ Add Field…"
+        assert ed.exchanges.menu_buttons[0].toolTip() == "More Actions"
+        assert [a.text() for a in ed.exchanges.menu_buttons[0].menu().actions()] == ["Edit…", "Delete"]
+        assert ed.age_label.placeholderText() == "Calculated from a full birthday"
+        assert ed.add_task("Mail the book", dt.date(2027, 3, 10))
+        index = next(i for i, t in enumerate(ed._tasks) if t.title == "Mail the book")
+        ed.promises.start_edit(index)
+        assert ed.promises.edit_entry.btn.text() == "Done"
+        ed.promises.cancel_edit()
+    finally:
+        i18n.set_language(i18n.ZH)
+        win.editor.refresh()
+
+
+def test_leaving_the_person_forgets_what_was_deleted(win):
+    # Locking or closing the library leaves the person (set_person(None)):
+    # the undo bar must not keep the deleted item's text around.
+    assert win.select("alex-morgan")
+    ed = win.editor
+    assert ed.add_task("寄书", dt.date(2027, 3, 10))
+    index = next(i for i, t in enumerate(ed._tasks) if t.title == "寄书")
+    assert ed.delete_task(index) and ed.can_undo()
+    ed.set_person(None)
+    assert not ed.can_undo() and ed.undo_label.text() == "" and ed.undo_bar.isHidden()
