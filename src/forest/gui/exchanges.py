@@ -38,13 +38,6 @@ def type_label(kind: str) -> str:
     return tr(TYPE_LABELS[kind]) if kind in TYPE_LABELS else kind
 
 
-def type_tone(entry: Exchange) -> str:
-    """Every type gets the same neutral pill: the words already say who gave
-    and who received, and a colour would read as a status (HIG Color: don't
-    rely on colour alone, and keep its meaning consistent)."""
-    return "neutral"
-
-
 def _label(text: str, name: str, wrap: bool = False) -> QLabel:
     lab = QLabel()
     lab.setTextFormat(Qt.TextFormat.PlainText)
@@ -198,8 +191,11 @@ class ExchangePanel(QWidget):
         return btn
 
     def _pill(self, e: Exchange) -> QLabel:
+        # Every type gets the same neutral pill: the words already say who
+        # gave and who received, and a colour would read as a status (HIG
+        # Color: don't rely on colour alone; keep its meaning consistent).
         pill = _label(type_label(e.kind), "Pill")
-        pill.setProperty("tone", type_tone(e))
+        pill.setProperty("tone", "neutral")
         if e.kind in TYPE_TIPS:
             pill.setToolTip(tr(TYPE_TIPS[e.kind]))
         return pill

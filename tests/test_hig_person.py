@@ -206,6 +206,24 @@ def test_important_dates_read_as_content_with_a_menu_and_undo(win):
     assert ImportantDate.decode(win.current.doc.get(KEY)[0]).title == "周年纪念"
 
 
+def test_important_date_is_asked_without_the_editor_running_a_dialog(win):
+    # The window can answer through its Prompter, as for exchanges; Cancel
+    # (None) changes nothing.
+    from forest.important_dates import KEY, ImportantDate
+
+    assert win.select("lena-fischer")
+    ed = win.editor
+    asked = []
+    anniversary = ImportantDate("周年纪念", dt.date(2020, 3, 15), "yearly", 7)
+    ed.ask_important_date = lambda today, current: asked.append(current) or anniversary
+    ed._date_rows.findChild(QtWidgets.QPushButton, "AddImportantDate").click()
+    assert asked == [None] and ImportantDate.decode(win.current.doc.get(KEY)[0]) == anniversary
+    ed.ask_important_date = lambda today, current: asked.append(current)
+    ed.important_date_menus()["更多操作：周年纪念"].menu().actions()[0].trigger()
+    assert asked[-1] == anniversary
+    assert [ImportantDate.decode(r) for r in win.current.doc.get(KEY)] == [anniversary]
+
+
 def test_profile_tab_order_follows_the_page(win, app):
     assert win.select("alex-morgan")
     ed = win.editor
@@ -270,7 +288,12 @@ def test_person_page_fits_a_720_px_window(win, app):
     win.show()
     app.processEvents()
     app.processEvents()
-    assert ed.exchanges.compact
+    x = ed.exchanges
+    # Two lines per row exactly when the table can't keep its cells readable;
+    # where that falls depends on the font in use (narrow JetBrains Mono fits
+    # the table, a wider fallback font does not).
+    assert x.compact == (x.width() < x.compact_width())
+    assert x.compact or all(c.width() >= c.minimumWidth() for row in x.row_labels for c in row)
     page = ed.pages.widget(0)
     assert page.widget().minimumSizeHint().width() <= page.viewport().width()   # no sideways scrolling
     win.hide()

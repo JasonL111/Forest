@@ -97,6 +97,12 @@ def label_width() -> int:
 _label_widths: dict[tuple[str, str], int] = {}
 
 
+def _ask_date(parent: QWidget, today: dt.date,
+              current: dates.ImportantDate | None) -> dates.ImportantDate | None:
+    dialog = DateDialog(parent, today, current)
+    return dialog.entry if dialog.exec() else None
+
+
 def _as_list(v) -> list[str]:
     if v is None or v == "":
         return []
@@ -301,6 +307,11 @@ class PersonEditor(QWidget):
         self._tasks: list[bodyops.Task] = []
         self._exchanges: list[bodyops.Exchange] = []
         self.due_days: Callable[[], int] = lambda: rem.DEFAULT_DUE_DAYS
+        # Asks for an important date; the window can answer through its
+        # Prompter, like the exchange dialog.
+        self.ask_important_date: Callable[[dt.date, dates.ImportantDate | None],
+                                          dates.ImportantDate | None] = \
+            lambda today, current: _ask_date(self, today, current)
 
         # ---- header
         self.avatar_image: Callable[[str], object] = lambda stem: None   # own picture, if any
@@ -890,12 +901,12 @@ class PersonEditor(QWidget):
             return
         entries = dates.records(p.doc.get(dates.KEY))
         current = dates.ImportantDate.decode(entries[index]) if index is not None else None
-        dialog = DateDialog(self, self._today(), current)
-        if dialog.exec() and self.person is p and dialog.entry is not None:
+        entry = self.ask_important_date(self._today(), current)
+        if entry is not None and self.person is p:
             if index is None:
-                entries.append(dialog.entry.encode())
+                entries.append(entry.encode())
             else:
-                entries[index] = dialog.entry.encode()
+                entries[index] = entry.encode()
             self._save_important_dates(entries)
 
     def _delete_important_date(self, index: int) -> None:
