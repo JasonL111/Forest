@@ -804,6 +804,7 @@ class AssistantPage(QWidget):
         self.btn_mail.setEnabled(done)
         self.btn_retry.setVisible(not busy and self._failed)
         self.btn_retry.setEnabled(not why or why == tr("先写下问题"))
+        self.btn_retry.setToolTip("" if self.btn_retry.isEnabled() else why)
 
     def send(self) -> None:
         if self._timer.isActive():
@@ -919,7 +920,7 @@ class AssistantPage(QWidget):
         if not self._answer or self.ctl.busy():
             return
         self._copy_secret(self._answer)
-        self.answer_state.setText(tr("已复制。剪贴板管理器可能保留副本。"))
+        self._set_state(tr("已复制。剪贴板管理器可能保留副本。"))
 
     def prepare_mail(self) -> None:
         """Open the draft in the mail program: one stored address goes
@@ -952,7 +953,7 @@ class AssistantPage(QWidget):
         if blanks:
             notes.append(tr("草稿里还有 {blanks} 要换掉。", blanks=tr("、").join(blanks[:3])))
         self._mail_note = " ".join(notes)
-        self.answer_state.setText(tr("正在打开邮件程序…"))
+        self._set_state(tr("正在打开邮件程序…"))
         self.mailer.compose(to, subject, body, self._window_id())
 
     def _window_id(self) -> str:
@@ -965,7 +966,7 @@ class AssistantPage(QWidget):
             text = tr("已在邮件程序里打开，检查后在那边发送。")
         else:
             text = tr("没能打开邮件程序：{how}。可以用「复制」手动粘贴。", how=how)
-        self.answer_state.setText(" ".join(t for t in (text, self._mail_note) if t))
+        self._set_state(" ".join(t for t in (text, self._mail_note) if t), error=not ok)
 
     def _confirm_link(self, url: str) -> bool:
         return self.prompter is not None and self.prompter.confirm_link(self.window(), url)

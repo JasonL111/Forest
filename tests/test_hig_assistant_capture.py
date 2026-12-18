@@ -487,3 +487,99 @@ def test_large_text_draft_row_fits_narrow_column(win, app, width):
         page.deleteLater()
     finally:
         i18n.set_language("zh")
+
+
+# ------------------------------------------------------------- round 2
+def test_answer_links_work_from_the_keyboard_and_tab_moves_on(win, app):
+    shown(win, app)
+    assert win.show_assistant()
+    page = win.assistant_page
+    fake_model(page)
+    pick_task(page, prompts.CHAT)
+    page.question.setPlainText("hello")
+    page.send()
+    finish(page, text="See [the site](https://example.com) for more.")
+    asked = []
+    page.answer._confirm = lambda url: (asked.append(url), False)[1]
+    win.activateWindow()
+    page.answer.setFocus()
+    app.processEvents()
+    QTest.keyClick(page.answer, Qt.Key.Key_Tab)           # Tab moves to the link
+    assert page.answer.hasFocus() and page.answer.textCursor().hasSelection()
+    QTest.keyClick(page.answer, Qt.Key.Key_Return)        # opens only after confirming
+    assert asked == ["https://example.com"]
+    QTest.keyClick(page.answer, Qt.Key.Key_Tab)           # past the last link: on to the buttons
+    app.processEvents()
+    assert win.focusWidget() is not page.answer
+    win.hide()
+
+
+def test_status_after_an_error_drops_the_error_tone(win):
+    assert win.show_assistant()
+    page = win.assistant_page
+    fake_model(page)
+    pick_task(page, prompts.CHAT)
+    page.question.setPlainText("hello")
+    page.send()
+    finish(page, text="Partial", err="连接断开")
+    assert page.answer_state.property("tone") == "error" and page.btn_copy.isVisibleTo(page)
+    page.btn_copy.click()
+    assert page.answer_state.property("tone") is None
+    page._mail_opened(False, "xdg-email")
+    assert page.answer_state.property("tone") == "error"
+    page._mail_opened(True, "")
+    assert page.answer_state.property("tone") is None
+
+
+def test_retry_says_why_it_is_off(win):
+    assert win.show_assistant()
+    page = win.assistant_page
+    fake_model(page)
+    pick_task(page, prompts.CHAT)
+    page.question.setPlainText("hello")
+    page.send()
+    finish(page, err="连接断开")
+    assert page.btn_retry.isEnabled() and not page.btn_retry.toolTip()
+    page.ctl.ready = lambda: False
+    page._update_buttons()
+    assert not page.btn_retry.isEnabled() and page.btn_retry.toolTip() == "模型就绪后才能发送"
+
+
+@pytest.mark.parametrize("how", ["cancel", "esc", "model"])
+def test_capture_stopping_a_person_retry_keeps_the_review(win, monkeypatch, how):
+    from types import SimpleNamespace
+    from forest.llm.capture import Match
+    assert win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex likes tea")
+    monkeypatch.setattr(page, "run", lambda card: None)
+    page.start()
+    page.stop = threading.Event()
+    page.finished(page.stop, None, ([Match("Alex", [], "new", failed=True)], ""))
+    cards = list(page.cards)
+    page.busy(True)                                # the card's 重新整理此人 is running
+    stop = page.stop = threading.Event()
+    if how == "cancel":
+        page.cancel.click()
+    elif how == "esc":
+        page.esc.activated.emit()
+    else:
+        page.model_changed(SimpleNamespace(phase="exited", text="已停止"))
+    assert stop.is_set() and page.stop is None
+    assert page.cards == cards and page.review.isVisibleTo(page)
+    assert not page.input.isReadOnly() and page.analyze.isVisibleTo(page)
+    if how == "model":
+        assert page.status.property("tone") == "error"
+    else:
+        assert page.status.text() == ""
+
+
+def test_capture_cancelling_a_first_analysis_leaves_no_review(win):
+    assert win.show_capture()
+    page = win.capture_page
+    page.input.setPlainText("Alex likes tea")
+    page.busy(True)
+    stop = page.stop = threading.Event()
+    page.cancel.click()
+    assert stop.is_set() and not page.cards and not page.review.isVisibleTo(page)
+    assert page.input.toPlainText() == "Alex likes tea"

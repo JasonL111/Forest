@@ -406,7 +406,7 @@ class CapturePage(QWidget):
         row.addStretch()
         self.analyze = button(row, tr("智能整理"), self.start)
         self.analyze.setProperty("primary", True)
-        self.cancel = button(row, tr("取消"), self.invalidate)
+        self.cancel = button(row, tr("取消"), self.cancel_run)
         # Esc stops a run, like Cancel (HIG Keyboards); only while one runs.
         self.esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.cancel.click,
                              context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -505,6 +505,21 @@ class CapturePage(QWidget):
         self.input.setFocus()
         if had:
             self.set_status(tr("已清空。按 Ctrl+Z 可恢复原文。"))
+
+    def cancel_run(self):
+        """Cancel, Esc or a stopped model: end the run.  A per-person retry
+        keeps the review and its edits (HIG Feedback: no unexpected data
+        loss); a first analysis has nothing to keep."""
+        if not self.cards:
+            self.invalidate()
+            return
+        if self.stop:
+            self.stop.set()
+        self.stop = None
+        self.waiting = False
+        self.pending = None
+        self.busy(False)
+        self.stale_notice()
 
     def show_step(self, stop, done, total):
         if stop is self.stop and total > 1:
@@ -636,7 +651,7 @@ class CapturePage(QWidget):
     def model_changed(self, status):
         self.model.setText(self.model_text(status))
         if self.stop and status.phase != "ready":
-            self.invalidate()
+            self.cancel_run()
             self.set_status(tr("模型已停止，整理未完成。请重新启动模型后再试。"))
         if self.waiting and status.phase in ("ready", "failed", "idle", "exited"):
             self.waiting = False
