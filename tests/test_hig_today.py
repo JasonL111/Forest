@@ -26,7 +26,10 @@ from forest.vault.library import Library  # noqa: E402
 from test_gui import TODAY, app, lib, wait_for, win  # noqa: E402,F401
 
 LONG_NAME = "Maximiliane Alexandra von Hohenstein-Waldenburg"
-LONG_TASK = "寄一份病虫害识别的论文清单，包括近五年在广西和云南桉树种植园里的监测方法和防治效果对比"
+# Latin words too: on a machine without a CJK font the Chinese part takes
+# almost no width, and the title would fit.
+LONG_TASK = ("寄一份病虫害识别的论文清单，包括近五年在广西和云南桉树种植园里的监测方法和防治效果对比"
+             " (eucalyptus plantation pest monitoring and control, five-year comparison)")
 
 
 def people_of(root):
