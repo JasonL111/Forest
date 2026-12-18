@@ -13,11 +13,11 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Callable
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFontMetrics, QIcon
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
-    QApplication, QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout,
+    QApplication, QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QMenu,
+    QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout,
     QWidget,
 )
 
@@ -71,7 +71,10 @@ GROUPS: list[tuple[str, list[str]]] = [
     (L.GROUP_OTHER, ["met", "met_via", "introduced_by"]),  # other keys follow
 ]
 field_label = L.field_label
-PROMISES_AFTER = L.GROUP_CONTACT
+# The two growing activity lists (待跟进事项, 人情往来) come after all the
+# field cards, so the profile's fields stay together and near the top (HIG
+# Layout: group related items; order content by importance).
+PROMISES_AFTER = L.GROUP_OTHER
 # last_contact / next_contact / next_reason are kept in the file untouched but
 # not shown as fields: contact is logged with 记一次互动, which sets last_contact.
 HIDDEN_KEYS = {"last_contact", "next_contact", "next_reason"}
@@ -92,6 +95,12 @@ def label_width() -> int:
 
 
 _label_widths: dict[tuple[str, str], int] = {}
+
+
+def _ask_date(parent: QWidget, today: dt.date,
+              current: dates.ImportantDate | None) -> dates.ImportantDate | None:
+    dialog = DateDialog(parent, today, current)
+    return dialog.entry if dialog.exec() else None
 
 
 def _as_list(v) -> list[str]:
@@ -173,9 +182,31 @@ class _Card(QFrame):
             lab.setFixedWidth(label_width())
             lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             row.addWidget(lab)
+            name_field(lab, widget, label)
         row.addWidget(widget, 1)
         self.lay.addLayout(row)
         self._rows += 1
+
+
+def focus_target(widget: QWidget) -> QWidget:
+    """The part of a compound field that takes the keyboard: the text box of
+    a DateEdit or DaysEdit, the input of a TagEdit, a path row's edit."""
+    for attr in ("line", "input", "edit"):
+        inner = getattr(widget, attr, None)
+        if isinstance(inner, QWidget):
+            return inner
+    return widget
+
+
+def name_field(label: QLabel, widget: QWidget, text: str) -> None:
+    """Tie a row's visible label to its field, so a screen reader announces
+    the field by that label and the label's mnemonic focuses it (HIG
+    Accessibility: label every element)."""
+    target = focus_target(widget)
+    label.setBuddy(target)
+    for w in {widget, target}:
+        if not w.accessibleName():
+            w.setAccessibleName(text)
 
 
 class _Segmented(QFrame):
@@ -230,6 +261,20 @@ class _AvatarButton(QPushButton):
         self.setToolTip(tr("点击更换头像") if on else "")
         self.setAccessibleName(self.toolTip() or tr("头像"))
 
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        # The ring is drawn here, round like the picture: a style sheet's
+        # border on a button this size comes out square (HIG Focus and
+        # selection: a 2 px ring that follows the control's shape).
+        if not self.isEnabled() or not (self.hasFocus() or self.underMouse()):
+            return
+        t = theme.current()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(t.focus_ring if self.hasFocus() else t.secondary), 2))
+        p.drawEllipse(QRectF(self.rect()).adjusted(1, 1, -1, -1))
+        p.end()
+
     def setPixmap(self, image):
         self._image = image
         self.setIconSize(image.deviceIndependentSize().toSize())
@@ -262,6 +307,11 @@ class PersonEditor(QWidget):
         self._tasks: list[bodyops.Task] = []
         self._exchanges: list[bodyops.Exchange] = []
         self.due_days: Callable[[], int] = lambda: rem.DEFAULT_DUE_DAYS
+        # Asks for an important date; the window can answer through its
+        # Prompter, like the exchange dialog.
+        self.ask_important_date: Callable[[dt.date, dates.ImportantDate | None],
+                                          dates.ImportantDate | None] = \
+            lambda today, current: _ask_date(self, today, current)
 
         # ---- header
         self.avatar_image: Callable[[str], object] = lambda stem: None   # own picture, if any
@@ -281,8 +331,8 @@ class PersonEditor(QWidget):
         names.addWidget(self.hint)
         names.addStretch(1)
 
-        self.btn_contact = QPushButton(tr("记一次互动"))
-        self.btn_exchange = QPushButton(tr("记一次往来"))
+        self.btn_contact = QPushButton(tr("记一次互动…"))
+        self.btn_exchange = QPushButton(tr("记一次往来…"))
         for b in (self.btn_contact, self.btn_exchange):
             b.setProperty("pill", True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -295,11 +345,15 @@ class PersonEditor(QWidget):
         self.header_actions.setSpacing(10)
         self.header_actions.addWidget(self.btn_contact)
         self.header_actions.addWidget(self.btn_exchange)
+        # Stacked under the name, the buttons keep their own width, at the left.
+        self.header_actions.addStretch(1)
         self.header_row = QHBoxLayout()
         self.header_row.setSpacing(12)
         self.header_row.addLayout(top, 1)
         self.header_row.addLayout(self.header_actions)
         self.title.setWordWrap(True)
+        # A long name wraps instead of setting the window's minimum width.
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.subtitle.setWordWrap(True)
         self.hint.setWordWrap(True)
 
@@ -321,6 +375,27 @@ class PersonEditor(QWidget):
         self.banner.setWordWrap(True)
         self.banner.setVisible(False)
 
+        # After a delete on this page: what went, and a way to take it back
+        # (HIG Undo and redo; Forest's rule: undo rather than confirm).  It
+        # stays until the next delete, a save, or another person.
+        self._undo = None
+        self.undo_bar = QFrame()
+        self.undo_bar.setObjectName("UndoBar")
+        ub = QHBoxLayout(self.undo_bar)
+        ub.setContentsMargins(14, 6, 8, 6)
+        self.undo_label = _label("", "UndoText")
+        self.undo_label.setWordWrap(True)
+        self.undo_button = QPushButton(tr("撤销"))
+        self.undo_button.setProperty("flat", True)
+        self.undo_button.setToolTip("Ctrl+Z")
+        self.undo_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.undo_button.clicked.connect(self.undo)
+        ub.addWidget(self.undo_label, 1)
+        ub.addWidget(self.undo_button, 0)
+        self.undo_bar.hide()
+        # Ctrl+Z outside a text box reaches undo() through the window's
+        # Edit › Undo (a second shortcut here would make Ctrl+Z ambiguous).
+
         header = QWidget()
         hv = QVBoxLayout(header)
         hv.setContentsMargins(4, 32, 4, 12)
@@ -328,6 +403,8 @@ class PersonEditor(QWidget):
         hv.addLayout(self.header_row)
         hv.addWidget(self.banner)
         hv.addLayout(bar)
+        hv.addWidget(self.undo_bar)
+        self._header, self._header_top, self._header_bar = header, top, bar
 
         # ---- profile page
         self.column = QWidget()
@@ -343,6 +420,7 @@ class PersonEditor(QWidget):
         self.promises.edited.connect(self.edit_task)
         self.promises.postponed.connect(self.postpone_task)
         self.promises.deleted.connect(self.delete_task)
+        self.promises.rows_changed.connect(self._fix_tab_order)
         # The promise panel outlives each rebuilt form (so a half-typed promise
         # survives a save).  Between forms it waits inside this hidden holder:
         # a widget with no parent that is shown becomes a window of its own.
@@ -355,6 +433,7 @@ class PersonEditor(QWidget):
         self.exchanges.add_requested.connect(self.btn_exchange.click)
         self.exchanges.edit_requested.connect(self.exchange_edit_requested)
         self.exchanges.delete_requested.connect(self.delete_exchange)
+        self.exchanges.rows_changed.connect(self._fix_tab_order)
         self.btn_delete = QPushButton(tr("删除…"), self._parked)
         self.btn_delete.setProperty("danger", True)
         self.btn_delete.setToolTip(tr("移入回收站，可恢复"))
@@ -406,14 +485,33 @@ class PersonEditor(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self._layout_header()
+
+    def _layout_header(self) -> None:
+        """Name and actions side by side when they fit, else stacked."""
         direction = QBoxLayout.Direction
+        for w in (self.title, self.btn_contact, self.btn_exchange):
+            w.ensurePolished()          # measure with the style sheet's font
         available = min(COLUMN_WIDTH, self.width() - 56) - 8
         actions = self.btn_contact.sizeHint().width() + self.btn_exchange.sizeHint().width() + 10
-        identity = self.avatar.width() + 16 + self.fontMetrics().horizontalAdvance("M" * 16)
-        self.header_row.setDirection(direction.TopToBottom if available < identity + actions + 12
+        # The name as it is (up to most of the row): a long name puts the
+        # actions on a row of their own instead of squeezing into a column.
+        name = self.title.fontMetrics().horizontalAdvance(self.title.text() or "M" * 16)
+        identity = max(self.avatar.width() + 16 + min(name, int(available * 0.6)),
+                       self._header_top.minimumSize().width())
+        # (24: the row's spacing plus room for the measured name to breathe.)
+        self.header_row.setDirection(direction.TopToBottom if available < identity + actions + 24
                                      else direction.LeftToRight)
         self.header_actions.setDirection(direction.TopToBottom if available < actions
                                          else direction.LeftToRight)
+        # The header asks only for what it needs once stacked, so the
+        # side-by-side row never holds the window wider than that (HIG
+        # Layout: adapt gracefully); it stacks before it would be squeezed.
+        widest = max(b.sizeHint().width() for b in (self.btn_contact, self.btn_exchange))
+        margins = self._header.layout().contentsMargins()
+        self._header.setMinimumWidth(max(widest, self._header_top.minimumSize().width(),
+                                         self._header_bar.minimumSize().width())
+                                     + margins.left() + margins.right())
 
     def show_page(self, index: int) -> None:
         self.tabs.buttons[index].setChecked(True)
@@ -424,6 +522,7 @@ class PersonEditor(QWidget):
         if person is not self.person:
             self.promises.reset_input()
             self.exchanges.collapse()
+            self.clear_undo()
         self.person = person
         self.refresh()
 
@@ -451,8 +550,47 @@ class PersonEditor(QWidget):
                 self.hide_banner()
             self._update_header()
             self.set_dirty(False)
+            self.clear_undo()
+            self._fix_tab_order()
         finally:
             self._loading = False
+
+    # ----------------------------------------------------------- keyboard
+    def _focus_chain(self) -> list[QWidget]:
+        """The profile's controls that take Tab, top to bottom as drawn."""
+        out: list[QWidget] = []
+
+        def walk_layout(lay: QLayout) -> None:
+            for i in range(lay.count()):
+                item = lay.itemAt(i)
+                if item.widget() is not None:
+                    walk_widget(item.widget())
+                elif item.layout() is not None:
+                    walk_layout(item.layout())
+
+        def walk_widget(w: QWidget) -> None:
+            if w.isHidden():
+                return
+            if w.focusPolicy() & Qt.FocusPolicy.TabFocus and w.isEnabled():
+                out.append(w)
+            if w.layout() is not None:
+                walk_layout(w.layout())
+
+        walk_layout(self.column_lay)
+        return out
+
+    def _fix_tab_order(self) -> None:
+        """Rows built after the form (follow-ups, exchanges, important
+        dates) would come last in the Tab order; put the whole profile back
+        in the order it is drawn (HIG Keyboards)."""
+        chain = self._focus_chain()
+        prev: QWidget = self.btn_save
+        for w in [self.undo_button] if not self.undo_bar.isHidden() else []:
+            QWidget.setTabOrder(prev, w)
+            prev = w
+        for w in chain:
+            QWidget.setTabOrder(prev, w)
+            prev = w
 
     def _clear_form(self) -> None:
         self.btn_add_field = None
@@ -507,7 +645,9 @@ class PersonEditor(QWidget):
                         self.age_label = QLineEdit()
                         self.age_label.setObjectName("AgeValue")
                         self.age_label.setReadOnly(True)
-                        self.age_label.setPlaceholderText(tr("未填写"))
+                        # Not a field to fill in: say where the value comes from.
+                        self.age_label.setPlaceholderText(tr("填写完整生日后自动计算"))
+                        self.age_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                         self.age_label.setAccessibleName(field_label(key))
                         card.add_row(field_label(key), self.age_label)
                         continue
@@ -523,6 +663,8 @@ class PersonEditor(QWidget):
                     if isinstance(original, str) and not _single_line_ok(original):
                         editable = False
                     widget = self._make_widget(kind, original, editable, present, key)
+                    if isinstance(widget, TagEdit):
+                        widget.removed.connect(lambda v, i, k=key, w=widget: self._tag_removed(k, w, v, i))
                     if key == "birthday" and isinstance(widget, QLineEdit):
                         widget.textChanged.connect(self.refresh_date_display)
                     shown = widget
@@ -581,6 +723,8 @@ class PersonEditor(QWidget):
         btn.setProperty("field_key", key)
         btn.clicked.connect(lambda _=False, k=key: self.remove_field(k))
         h.addWidget(btn)
+        # The row's label names the field inside, not this holder.
+        box.edit = focus_target(widget)
         return box
 
     def remove_buttons(self) -> dict[str, QToolButton]:
@@ -699,32 +843,57 @@ class PersonEditor(QWidget):
             if entry is None:
                 unreadable = True
                 continue
+            # The date itself reads as content (title in body text, the
+            # details under it in secondary text); its actions sit behind the
+            # same ⋯ menu as follow-ups and exchanges (HIG Typography: use
+            # weight, size and colour for hierarchy).
             row = QWidget()
+            row.setObjectName("ImportantDateRow")
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
-            label = _inset_label(" · ".join((entry.title, entry.date.isoformat(),
-                                            tr(REPEAT_LABELS[entry.repeat]), lead_label(entry.lead))), "Hint")
-            label.setWordWrap(True)
-            h.addWidget(label, 1)
+            text = QVBoxLayout()
+            text.setContentsMargins(0, 0, 0, 0)
+            text.setSpacing(1)
+            title = _inset_label(entry.title, "ReminderTitle")
+            title.setWordWrap(True)
+            detail = _inset_label(" · ".join((entry.date.isoformat(), tr(REPEAT_LABELS[entry.repeat]),
+                                              lead_label(entry.lead))), "ReminderDetail")
+            detail.setWordWrap(True)
+            text.addWidget(title)
+            text.addWidget(detail)
+            h.addLayout(text, 1)
             if editable:
-                for text, callback in ((tr("编辑"), self._edit_important_date),
-                                       (tr("删除"), self._delete_important_date)):
-                    btn = QPushButton(text)
-                    btn.setProperty("flat", True)
-                    btn.setAccessibleName(f"{text}: {entry.title}")
-                    btn.clicked.connect(lambda _=False, i=index, cb=callback: cb(i))
-                    h.addWidget(btn)
+                btn = QToolButton()
+                btn.setObjectName("RowMenu")
+                btn.setText("⋯")
+                btn.setToolTip(tr("更多操作"))
+                btn.setAccessibleName(tr("更多操作：{item}", item=entry.title))
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+                menu = QMenu(btn)
+                menu.addAction(tr("编辑…"), lambda i=index: self._edit_important_date(i))
+                menu.addAction(tr("删除"), lambda i=index: self._delete_important_date(i))
+                btn.setMenu(menu)
+                h.addWidget(btn, 0, Qt.AlignmentFlag.AlignVCenter)
             lay.addWidget(row)
         if unreadable:
             warning = _inset_label(tr("部分重要日期无法在界面中读取，原始内容已保留。"), "Hint")
             warning.setWordWrap(True)
             lay.addWidget(warning)
         if editable:
-            btn = QPushButton(tr("＋ 添加重要日期"))
+            btn = QPushButton(tr("＋ 添加重要日期…"))
             btn.setObjectName("AddImportantDate")
             btn.setProperty("flat", True)
             btn.clicked.connect(lambda: self._edit_important_date())
             lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fix_tab_order()
+
+    def important_date_menus(self) -> dict[str, QToolButton]:
+        """The ⋯ button of each important date, by its title."""
+        if self._date_rows is None:
+            return {}
+        return {b.accessibleName(): b for b in self._date_rows.findChildren(QToolButton)
+                if b.objectName() == "RowMenu"}
 
     def _edit_important_date(self, index=None) -> None:
         p = self.person
@@ -732,12 +901,12 @@ class PersonEditor(QWidget):
             return
         entries = dates.records(p.doc.get(dates.KEY))
         current = dates.ImportantDate.decode(entries[index]) if index is not None else None
-        dialog = DateDialog(self, self._today(), current)
-        if dialog.exec() and self.person is p and dialog.entry is not None:
+        entry = self.ask_important_date(self._today(), current)
+        if entry is not None and self.person is p:
             if index is None:
-                entries.append(dialog.entry.encode())
+                entries.append(entry.encode())
             else:
-                entries[index] = dialog.entry.encode()
+                entries[index] = entry.encode()
             self._save_important_dates(entries)
 
     def _delete_important_date(self, index: int) -> None:
@@ -746,15 +915,21 @@ class PersonEditor(QWidget):
             return
         entries = dates.records(p.doc.get(dates.KEY))
         if 0 <= index < len(entries):
+            before = list(entries)
+            entry = dates.ImportantDate.decode(entries[index])
             del entries[index]
-            self._save_important_dates(entries)
+            if self._save_important_dates(entries):
+                self._offer_undo(tr("已删除「{item}」", item=entry.title if entry else ""),
+                                 ("dates", p, before, list(entries)))
 
-    def _save_important_dates(self, entries: list[str]) -> None:
+    def _save_important_dates(self, entries: list[str]) -> bool:
         # Like custom fields, this marks the same contact document dirty. No new
         # sidecar file, autosave, background service or unencrypted storage.
         if self.person.set(dates.KEY, entries):
             self._refresh_important_date_rows()
             self.edited.emit()
+            return True
+        return False
 
     def _add_promises(self) -> None:
         card = _Card()
@@ -838,7 +1013,9 @@ class PersonEditor(QWidget):
                 lab.setText("")
             return
         name = self._value("name") or p.stem
-        self.title.setText(name)
+        if name != self.title.text():
+            self.title.setText(name)
+            self._layout_header()
         self.avatar.setPixmap(theme.avatar_pixmap(name, p.stem, 68, max(2.0, self.devicePixelRatioF()),
                                                   self.avatar_image(p.stem)))
         self.avatar.set_clickable(p.read_only_reason is None)
@@ -1008,7 +1185,10 @@ class PersonEditor(QWidget):
             e, day, kind, item, occasion, note, amount))
 
     def delete_exchange(self, index: int) -> bool:
-        return self._change_exchanges(index, lambda e: self.person.delete_exchange(e))
+        shown = self.exchange_at(index)
+        return self._with_undo(
+            lambda: self._change_exchanges(index, lambda e: self.person.delete_exchange(e)),
+            tr("已删除「{item}」", item=shown.item if shown else ""))
 
     # ----------------------------------------------------------- promises
     def _change_promises(self, index: int | None, change: Callable[[bodyops.Task | None], None]) -> bool:
@@ -1079,7 +1259,78 @@ class PersonEditor(QWidget):
         return self._change_promises(index, lambda t: self.person.postpone_task(t, due))
 
     def delete_task(self, index: int) -> bool:
-        return self._change_promises(index, lambda t: self.person.delete_task(t))
+        shown = self._tasks[index] if 0 <= index < len(self._tasks) else None
+        return self._with_undo(
+            lambda: self._change_promises(index, lambda t: self.person.delete_task(t)),
+            tr("已删除「{item}」", item=(shown.title or shown.text) if shown else ""))
+
+    # --------------------------------------------------------------- undo
+    def _with_undo(self, change: Callable[[], bool], text: str) -> bool:
+        """Run a delete on the notes and offer to take it back."""
+        p = self.person
+        if p is None or p.read_only_reason:
+            return False
+        self.flush()
+        before = p.body
+        if not change():
+            return False
+        self._offer_undo(text, ("body", p, before, p.body))
+        return True
+
+    def _tag_removed(self, key: str, widget: TagEdit, value: str, index: int) -> None:
+        if not self._loading:
+            self._offer_undo(tr("已移除「{item}」", item=value), ("tag", self.person, key, widget, value, index))
+
+    def _offer_undo(self, text: str, undo: tuple) -> None:
+        self._undo = undo
+        self.undo_label.setText(text)
+        self.undo_bar.show()
+        self._fix_tab_order()
+
+    def clear_undo(self) -> None:
+        # The label names what was deleted: don't keep that text around.
+        self._undo = None
+        self.undo_bar.hide()
+        self.undo_label.clear()
+
+    def can_undo(self) -> bool:
+        return self._undo is not None
+
+    def undo(self) -> bool:
+        """Take back the last delete, if nothing has changed it since."""
+        undo, p = self._undo, self.person
+        had_focus = self.undo_bar.isAncestorOf(QApplication.focusWidget())
+        self.clear_undo()
+        if undo is None or p is None or undo[1] is not p or p.read_only_reason:
+            return False
+        kind = undo[0]
+        ok = False
+        if kind == "body":
+            before, after = undo[2], undo[3]
+            self.flush()
+            if p.body == after:
+                p.set_body(before)
+                self._reload_body()
+                ok = True
+        elif kind == "dates":
+            before, after = undo[2], undo[3]
+            if dates.records(p.doc.get(dates.KEY)) == after and p.doc.is_editable(dates.KEY):
+                ok = self._save_important_dates(before)
+        elif kind == "tag":
+            key, widget, value, index = undo[2:]
+            b = self.binding(key)
+            if b is not None and b.widget is widget and value not in widget.values():
+                widget.insert(index, value)
+                ok = True
+        if not ok:
+            self.message.emit(tr("内容已改动，无法撤销。"))
+            return False
+        self.edited.emit()
+        if had_focus:                     # the bar that had focus is gone
+            target = self.btn_save if self.btn_save.isEnabled() else next(iter(self._focus_chain()), None)
+            if target is not None:
+                target.setFocus(Qt.FocusReason.OtherFocusReason)
+        return True
 
     # ------------------------------------------------------------ preview
     def _toggle_preview(self, on: bool) -> None:

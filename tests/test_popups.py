@@ -69,7 +69,7 @@ def test_every_combo_box_is_rounded(app, sheet):
 def test_menus_and_submenus_are_rounded(app, sheet):
     menu = QMenu()
     menu.setStyleSheet(sheet)
-    for text in ("打开库…", "新建标准库…", "退出"):
+    for text in ("打开库…", "新建库…", "退出"):
         menu.addAction(text)
     sub = menu.addMenu("最近的库")
     sub.addAction("/tmp/a")

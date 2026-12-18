@@ -5,10 +5,9 @@ grey) rounded cards on a soft background, a clear type scale and hairline
 separators.  Light and dark follow the desktop's colour scheme, and the
 accent colour is the desktop's own highlight colour.  No third-party
 artwork is used.  Letters and digits use JetBrains Mono and Chinese uses
-Source Han Sans (思源黑体) by default, or the slightly larger LXGW WenKai
-(霞鹜文楷) when chosen under 设置 › 中文字体; the system font covers everything
-else.  The AppImage and the Flatpak ship all three (SIL OFL); the AppImage loads them for this process
-only.  Avatars are drawn, or are the person's own picture clipped to the
+Source Han Sans (思源黑体); the system font covers everything else.  The
+AppImage and the Flatpak ship both (SIL OFL); the AppImage loads them for
+this process only.  Avatars are drawn, or are the person's own picture clipped to the
 same circle.
 """
 
@@ -51,6 +50,23 @@ class Tokens:
     warn_bg: str
     warn_text: str
     chip: str
+
+    @property
+    def focus_ring(self) -> str:
+        """Keyboard focus: the accent, as macOS draws it.  On a control that is
+        itself filled with the accent (a primary button) the ring is drawn in a
+        darker or lighter accent so it still shows."""
+        return self.accent
+
+    @property
+    def focus_on_accent(self) -> str:
+        return _mix(self.accent, self.text, 0.55)
+
+    @property
+    def list_unfocused(self) -> str:
+        """A selected list row while the list does not have keyboard focus:
+        neutral grey, so the accent stays a sign of focus."""
+        return _mix(self.sidebar, self.text, 0.13 if self.dark else 0.10)
 
     @property
     def selection(self) -> str:
@@ -127,21 +143,17 @@ GREEN_TEXT_DARK = "#7ad48f"
 
 
 # ------------------------------------------------------------------ font
-# Chinese uses one of two fonts, chosen under 设置 › 中文字体.  Both are SIL
-# OFL and ship in the AppImage and the Flatpak; run from a checkout they are
-# used when installed.  The first name in each list is the bundled family;
-# the others are the same design installed under another name.
+# Chinese uses Source Han Sans (SIL OFL), shipped in the AppImage and the
+# Flatpak; run from a checkout it is used when installed.  The first name is
+# the bundled family; the others are the same design installed under
+# another name.  Settings that still name another font fall back to it.
 CHINESE_FONTS = {
     "sourcehan": (tr_noop("思源黑体"), ("Source Han Sans CN", "Source Han Sans SC", "Source Han Sans",
                              "Noto Sans CJK SC")),
-    "wenkai": (tr_noop("霞鹜文楷"), ("LXGW WenKai", "LXGW WenKai Screen", "LXGW WenKai GB", "LXGW WenKai Lite")),
 }
-# Qt caches the engine that falls back from JetBrains Mono to the Chinese
-# font by the first family alone, so after a switch it would keep drawing
-# the old Chinese font.  A different (otherwise harmless) style strategy per
-# choice gives each its own cache entry.
-_STRATEGY = {"wenkai": QFont.StyleStrategy.PreferDefault,
-             "sourcehan": QFont.StyleStrategy.PreferQuality}
+# Kept per font so that a second Chinese font, if one is ever added, gets
+# its own entry in Qt's fallback cache (keyed by the first family alone).
+_STRATEGY = {"sourcehan": QFont.StyleStrategy.PreferQuality}
 LATIN_FAMILIES = ("JetBrains Mono", "JetBrains Mono NL")
 # Every value on the profile starts at the same x.  A text field draws its
 # text VALUE_PAD px inside a 1 px (transparent) border, so anything else in
@@ -184,18 +196,12 @@ def load_bundled_fonts() -> list[str]:
 
 def ui_font(base: QFont, chinese: str = DEFAULT_CHINESE_FONT) -> QFont:
     """``base`` (the system UI font) with JetBrains Mono and the chosen
-    Chinese font in front when they are installed. WenKai needs one extra
-    type size for comparable readability; weight is left unchanged."""
+    Chinese font in front when they are installed."""
     families = font_families(base.family(), QFontDatabase.families(), chinese)
     f = QFont(base)
     if families and families != base.families():
         f.setFamilies(families)
     f.setStyleStrategy(_STRATEGY.get(chinese, _STRATEGY[DEFAULT_CHINESE_FONT]))
-    if chinese == "wenkai":
-        if f.pointSizeF() > 0:
-            f.setPointSizeF(f.pointSizeF() + 1)
-        elif f.pixelSize() > 0:
-            f.setPixelSize(f.pixelSize() + 1)
     return f
 
 
@@ -255,18 +261,6 @@ def current() -> Tokens:
     if th is not None:
         return th.t
     return tokens(system_is_dark(app) if app else False)
-
-
-def set_chinese_font(chinese: str) -> None:
-    """Switch the Chinese font of the running app (设置 › 中文字体)."""
-    app = QApplication.instance()
-    th = getattr(app, "_forest_theme", None) if app else None
-    if th is not None:
-        th.set_chinese(chinese)
-    elif app is not None:
-        if not hasattr(app, "_forest_unthemed_font"):
-            app._forest_unthemed_font = QFont(app.font())
-        app.setFont(ui_font(app._forest_unthemed_font, chinese))
 
 
 def install(app: QApplication, chinese: str = DEFAULT_CHINESE_FONT) -> Theme:
@@ -342,7 +336,10 @@ QPushButton#NavRow {{ background: transparent; border: 1px solid transparent; bo
                       min-height: 36px; text-align: left; }}
 QPushButton#NavRow:hover {{ background: {_mix(t.sidebar, t.text, 0.06)}; }}
 QPushButton#NavRow:checked {{ background: {t.selection}; }}
-QPushButton#NavRow:focus, QPushButton#AddButton:focus, #TagFilter:focus {{ border: 1px solid {t.secondary}; }}
+QPushButton#NavRow:focus {{ border: 2px solid {t.focus_ring}; }}
+QPushButton#NavRow {{ border-width: 2px; }}
+QPushButton#AddButton:focus {{ border: 2px solid {t.focus_ring}; padding: 0 4px; }}
+#TagFilter:focus {{ border: 2px solid {t.focus_ring}; border-radius: 6px; padding: 1px 4px; }}
 #NavText {{ color: {t.text}; font-weight: 400; background: transparent; }}
 #NavText[on="true"] {{ color: {t.accent}; font-weight: 600; }}
 #NavBadge {{ color: {t.secondary}; font-weight: 600; background: transparent; }}
@@ -392,10 +389,16 @@ QRadioButton::indicator {{ width: 16px; height: 16px; border-radius: 9px;
 QRadioButton::indicator:checked {{ border: 5px solid {t.text}; background: {t.card}; width: 8px; height: 8px; }}
 QRadioButton::indicator:disabled {{ background: {t.hairline}; }}
 QRadioButton::indicator:checked:disabled {{ border-color: {_mix(t.card, t.text, 0.55)}; background: #ffffff; }}
-#Card QSpinBox {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
-                  padding: 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
-#Card QSpinBox:hover {{ background: {t.field}; }}
-#Card QSpinBox:focus {{ background: {t.card}; border: 2px solid {t.accent}; padding: 4px 7px; }}
+QSpinBox {{ background: {t.field}; border: 1px solid transparent; border-radius: 7px;
+            padding: 5px 24px 5px 8px; color: {t.text}; selection-background-color: {t.accent}; }}
+QSpinBox:hover {{ border: 1px solid {t.hairline}; }}
+QSpinBox:focus {{ background: {t.card}; border: 2px solid {t.focus_ring}; padding: 4px 23px 4px 7px; }}
+QSpinBox:disabled {{ color: {t.tertiary}; }}
+QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 20px; border: none;
+                                             background: transparent; }}
+QSpinBox::up-button {{ subcontrol-position: top right; }}
+QSpinBox::down-button {{ subcontrol-position: bottom right; }}
+QSpinBox::up-arrow, QSpinBox::down-arrow {{ image: none; width: 0; height: 0; }}
 #Verbatim {{ color: {t.tertiary}; font-style: italic; padding: 6px {VALUE_INSET}px; }}
 #RemoveField {{ color: {t.tertiary}; background: transparent; border: none; font-size: 15px; padding: 0 6px; }}
 #RemoveField:hover {{ color: {t.danger}; }}
@@ -438,6 +441,9 @@ QPushButton[danger="true"] {{ color: {t.danger}; }}
 QPushButton[flat="true"] {{ background: transparent; border: 1px solid transparent; color: {t.text}; }}
 QPushButton[flat="true"]:hover {{ background: {t.field}; }}
 QPushButton[flat="true"][danger="true"] {{ color: {t.danger}; }}
+QPushButton[flat="true"]:disabled, QPushButton[flat="true"][danger="true"]:disabled,
+#CapturePage QPushButton[flat="true"]:disabled {{ color: {t.tertiary}; background: transparent; }}
+QPushButton[danger="true"]:disabled {{ color: {t.tertiary}; }}
 
 QPushButton[primary="true"]:pressed, #CapturePage QPushButton[primary="true"]:pressed {{
     background: {_mix(t.accent, t.text, 0.24)}; }}
@@ -471,9 +477,25 @@ QPushButton#RowAction {{ background: {t.accent_soft}; color: {t.accent}; border:
                          border-radius: 12px; padding: 3px 12px; min-height: 18px; font-size: 13px;
                          font-weight: 600; }}
 QPushButton#RowAction:hover {{ background: {_mix(t.accent_soft, t.accent, 0.08)}; }}
-QPushButton:focus, QToolButton:focus, QPushButton[primary="true"]:focus, QPushButton[flat="true"]:focus, QPushButton#RowAction:focus,
-#Segmented QPushButton:focus, QToolButton#RowMenu:focus, #Card QComboBox:focus,
-#BodyEdit:focus, #DialogCard QLineEdit:focus {{ border: 1px solid {t.secondary}; }}
+/* keyboard focus: a 2 px accent ring everywhere (HIG Focus and selection);
+   padding drops by the extra border width so nothing moves */
+QPushButton:focus, QPushButton[flat="true"]:focus {{ border: 2px solid {t.focus_ring}; padding: 5px 13px; }}
+QPushButton[pill="true"]:focus {{ padding: 5px 15px; }}
+QPushButton[primary="true"]:focus {{ border: 2px solid {t.focus_on_accent}; }}
+QPushButton#RowAction:focus {{ border: 2px solid {t.focus_ring}; padding: 2px 11px; }}
+QToolButton:focus {{ border: 2px solid {t.focus_ring}; }}
+QToolButton[chip]:focus {{ padding: 1px 8px; }}
+QToolButton#CalendarButton:focus {{ padding: 3px 5px; }}
+QToolButton#RowMenu:focus {{ padding: 0 4px; }}
+#Segmented QPushButton:focus {{ border: 2px solid {t.focus_ring}; padding: 3px 8px; }}
+#Card QComboBox:focus {{ border: 2px solid {t.focus_ring}; padding: 3px 9px; }}
+#BodyEdit:focus {{ border: 2px solid {t.focus_ring}; }}
+#DialogCard QLineEdit:focus {{ border: 2px solid {t.focus_ring}; border-radius: 6px; padding: 5px 2px; }}
+#RemoveField:focus {{ border: 2px solid {t.focus_ring}; border-radius: 6px; padding: 0 4px; }}
+QRadioButton::indicator:focus {{ border: 2px solid {t.focus_ring}; width: 14px; height: 14px; }}
+QRadioButton::indicator:checked:focus {{ border: 5px solid {t.focus_ring}; width: 8px; height: 8px; }}
+QCheckBox::indicator:focus {{ border: 2px solid {t.focus_ring}; border-radius: 4px; }}
+QLabel[tone="error"], #Hint[tone="error"] {{ color: {t.danger}; }}
 #UndoBar {{ background: {t.chip}; border-radius: 10px; }}
 #UndoText {{ color: {t.text}; background: transparent; }}
 #Card QLineEdit#PromiseInput {{ background: {t.field}; padding: 5px 10px; }}
@@ -519,7 +541,7 @@ QLabel#CaptureHeading {{ color: {t.text}; font-size: 23px; font-weight: 600; min
 #CapturePage QPushButton[primary="true"] {{ border-radius: 17px; padding: 7px 21px; border: 1px solid transparent;
     background: {t.accent}; color: {t.accent_text}; }}
 #CapturePage QPushButton[primary="true"]:hover {{ background: {_mix(t.accent, t.text, 0.10)}; }}
-#CapturePage QPushButton[primary="true"]:focus {{ border-color: {t.secondary}; }}
+#CapturePage QPushButton[primary="true"]:focus {{ border: 2px solid {t.focus_on_accent}; padding: 6px 20px; }}
 #CapturePage QPushButton[primary="true"]:disabled {{ background: {t.field}; color: {t.secondary}; }}
 QLabel#CaptureStatus {{ color: {t.secondary}; font-size: 13px; }}
 QPlainTextEdit#CaptureInput, QPlainTextEdit#CaptureRefs {{
@@ -560,11 +582,126 @@ QScrollBar::handle:horizontal {{ background: {t.border}; border-radius: 3px; min
 QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text}; border: 1px solid {t.border};
                               border-radius: 8px; padding: 4px; outline: 0;
                               selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
+/* hig:dialogs */
+/* end hig:dialogs */
+/* hig:main-window */
+/* sidebar: a focused, selected nav row is an accent highlight, like the
+   contact list (HIG Focus and selection: "use a highlight in a list");
+   without focus it is grey with the standard text colour, as a contact row
+   is, and the semibold weight stays as a second cue (DEVELOPMENT.md) */
+QPushButton#NavRow:checked {{ background: {t.list_unfocused}; }}
+#NavText[on="true"] {{ color: {t.text}; }}
+QPushButton#NavRow[strong="true"] {{ background: {t.accent}; border: 2px solid {t.accent}; }}
+#NavText[strong="true"], #NavBadge[strong="true"] {{ color: {t.accent_text}; }}
+/* unavailable items appear inactive (HIG Focus and selection) */
+#NavText:disabled, #NavBadge:disabled {{ color: {t.tertiary}; }}
+QPushButton#AddButton:disabled {{ color: {t.tertiary}; background: transparent; }}
+#SearchField:disabled {{ color: {t.tertiary}; background: transparent; }}
+/* the tag filter reads as a pop-up button: a field behind it on hover and
+   focus, the caret next to its text (HIG Pop-up buttons) */
+#TagFilter {{ border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; }}
+#TagFilter:hover {{ background: {t.field}; color: {t.text}; }}
+/* the shared focus ring is 1 px wider than the resting border: take it off
+   the padding so the text doesn't move when focus arrives */
+#TagFilter:focus {{ background: {t.field}; color: {t.text}; padding: 1px 5px; }}
+#TagFilter:disabled {{ color: {t.tertiary}; background: transparent; }}
+#TagFilter::drop-down {{ border: none; width: 18px; }}
+#NoMatch {{ color: {t.secondary}; font-size: 13px; background: transparent; }}
+/* notices at the top of the content pane (HIG Sidebars, Feedback) */
+#NoticeBar {{ background: {t.card}; border: 1px solid {t.hairline}; border-radius: 10px; }}
+#NoticeBar[tone="warning"] {{ background: {t.warn_bg}; border: 1px solid transparent; }}
+#NoticeText {{ color: {t.text}; background: transparent; font-size: 13px; }}
+#NoticeBar[tone="warning"] #NoticeText {{ color: {t.warn_text}; }}
+QPushButton#NoticeAction {{ background: transparent; border: 1px solid {t.border}; color: {t.text};
+                            border-radius: 7px; padding: 3px 11px; min-height: 18px; font-size: 13px; }}
+#NoticeBar[tone="warning"] QPushButton#NoticeAction {{ border-color: {t.warn_text}; color: {t.warn_text}; }}
+QPushButton#NoticeAction:hover {{ background: {t.field}; }}
+QPushButton#NoticeAction:focus {{ border: 2px solid {t.focus_ring}; padding: 2px 10px; }}
+QPushButton#NoticeClose {{ background: transparent; border: 1px solid transparent; color: {t.secondary};
+                           border-radius: 7px; padding: 0; min-width: 26px; min-height: 26px; font-size: 16px; }}
+#NoticeBar[tone="warning"] QPushButton#NoticeClose {{ color: {t.warn_text}; }}
+QPushButton#NoticeClose:hover {{ background: {t.field}; }}
+QPushButton#NoticeClose:focus {{ border: 2px solid {t.focus_ring}; padding: 0; }}
+/* welcome and empty-library pages (HIG Writing: blank screens) */
+#EmptyTitle {{ color: {t.text}; }}
+#EmptyNote {{ background: {t.warn_bg}; color: {t.warn_text}; border-radius: 8px; padding: 8px 12px;
+              font-size: 13px; }}
+#EmptyRecentTitle {{ color: {t.secondary}; font-size: 12px; font-weight: 600; }}
+QPushButton#RecentRow {{ background: transparent; border: 2px solid transparent; border-radius: 8px;
+                         padding: 0; text-align: left; min-width: 300px; }}
+QPushButton#RecentRow:hover {{ background: {t.field}; }}
+QPushButton#RecentRow:focus {{ border: 2px solid {t.focus_ring}; padding: 0; }}
+#RecentName {{ color: {t.text}; font-size: 13px; font-weight: 600; background: transparent; }}
+QPushButton#RecentRow #Hint {{ background: transparent; }}
+/* end hig:main-window */
+/* hig:today */
+/* Today: section counts quieter than their heading (HIG Typography) */
+#SectionCount {{ color: {t.secondary}; font-size: 17px; font-weight: 400; }}
+/* rows: highlight under the pointer (HIG Lists and tables: feedback) */
+#ReminderRow {{ background: transparent; border-radius: 8px; }}
+#ReminderRow:hover {{ background: {t.field}; }}
+#ReminderRow QToolButton#RowMenu:hover {{ background: {t.chip}; }}
+/* row actions: quiet by default; the accent only for what is due now
+   (HIG Buttons: one or two prominent buttons per view).  The dark tint is
+   lighter so the accent label keeps 4.5:1 (HIG Accessibility). */
+QPushButton#RowAction {{ background: {t.chip}; color: {t.text}; border: 1px solid transparent;
+                         border-radius: 12px; padding: 3px 12px; min-height: 18px; font-size: 13px;
+                         font-weight: 500; }}
+QPushButton#RowAction:hover {{ background: {_mix(t.chip, t.text, 0.07)}; }}
+QPushButton#RowAction[prominent="true"] {{ background: {_mix(t.card, t.accent, 0.16) if t.dark else t.accent_soft};
+                                           color: {t.accent}; font-weight: 600; }}
+QPushButton#RowAction[prominent="true"]:hover {{ background: {_mix(t.card, t.accent, 0.2) if t.dark else _mix(t.accent_soft, t.accent, 0.08)}; }}
+/* (its focus ring is the shared one: QPushButton#RowAction:focus above) */
+/* end hig:today */
+/* hig:person */
+/* person page: the avatar draws its own round ring (see editor._AvatarButton) */
+QPushButton#PersonAvatar, QPushButton#PersonAvatar:hover, QPushButton#PersonAvatar:focus {{
+    border: none; padding: 0; background: transparent; }}
+/* the calendar button is a drawn icon now; keep it square */
+QToolButton#CalendarButton {{ padding: 0; min-width: 26px; }}
+/* ID rules outrank the shared QToolButton:focus, so these two name their
+   ring themselves (HIG Focus and selection) */
+QToolButton#CalendarButton:focus {{ border: 2px solid {t.focus_ring}; padding: 0; }}
+QToolButton#RowMenu:focus {{ border: 2px solid {t.focus_ring}; padding: 0 4px; }}
+/* end hig:person */
+/* hig:settings-model */
+/* Settings window (HIG Settings): the window colour, a fixed pane bar on
+   top with the shown pane marked, a hairline under it */
+#SettingsWindow {{ background: {t.window}; }}
+#SettingsToolbar {{ background: {t.sidebar}; }}
+#SettingsToolbarLine {{ background: {t.hairline}; }}
+QToolButton#SettingsPaneButton {{ background: transparent; border: 2px solid transparent; border-radius: 8px;
+    color: {t.secondary}; padding: 4px 10px; font-size: 12px; min-width: 64px; }}
+QToolButton#SettingsPaneButton:hover {{ background: {t.field}; }}
+QToolButton#SettingsPaneButton:checked {{ background: {t.chip}; color: {t.accent}; font-weight: 600; }}
+QToolButton#SettingsPaneButton:focus {{ border: 2px solid {t.focus_ring}; }}
+/* Local Model pane, Advanced Options: a disclosure triangle with its label */
+QToolButton#Disclosure {{ background: transparent; border: 2px solid transparent; border-radius: 6px;
+    color: {t.text}; font-weight: 600; padding: 2px 6px 2px 2px; }}
+QToolButton#Disclosure:hover {{ background: {t.field}; }}
+QToolButton#Disclosure:focus {{ border: 2px solid {t.focus_ring}; }}
+/* a model row's error, next to the row it is about (HIG Feedback) */
+#ReminderDetail[tone="error"] {{ color: {t.danger}; }}
+/* end hig:settings-model */
+/* hig:assistant-capture */
+/* Assistant and Capture: failures in the error tone, not the status grey
+   (HIG Feedback: show when a command can't be carried out) */
+QLabel#CaptureStatus[tone="error"] {{ color: {t.danger}; }}
+/* end hig:assistant-capture */
+/* hig:import */
+QTableWidget#ImportTable:focus {{ border: 2px solid {t.focus_ring}; }}
+QTableWidget#ImportTable::item:selected {{ background: {t.selection}; color: {t.text}; }}
+QTableWidget#ImportTable QComboBox:focus {{ border: 2px solid {t.focus_ring}; padding: 1px 25px 1px 7px; }}
+QComboBox#ImportBulk:focus {{ border: 2px solid {t.focus_ring}; padding: 3px 25px 3px 9px; }}
+#ImportStatus {{ color: {t.text}; }}
+QProgressBar#ImportProgress {{ background: {t.field}; border: none; border-radius: 3px; }}
+QProgressBar#ImportProgress::chunk {{ background: {t.accent}; border-radius: 3px; }}
+/* end hig:import */
 """
-    if chinese == "wenkai" or scale != 1.0:
+    if scale != 1.0:
         # Explicit pixel sizes override QApplication's font. Adjust those
         # text sizes too, without resizing padding, borders or icons.
-        return re.sub(r"(font-size: )(\d+)px", lambda m: f"{m[1]}{round(int(m[2]) * scale) + (chinese == 'wenkai')}px", css)
+        return re.sub(r"(font-size: )(\d+)px", lambda m: f"{m[1]}{round(int(m[2]) * scale)}px", css)
     return css
 
 

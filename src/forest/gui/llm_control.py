@@ -7,12 +7,13 @@ assistant (assistant.py) uses the same object to reach llama-server.
 
 from __future__ import annotations
 
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Signal
 
 from .. import bundle, flatpak, safelog
 from .. import settings as settings_mod
@@ -85,7 +86,21 @@ class ModelController(QObject):
         self._started.connect(self._on_started)
         self._verify_progress.connect(self._on_verify_progress)
         self.download_finished.connect(self._download_done)
-        self.trust_finished.connect(lambda *_: self.models_changed.emit())
+        self.trust_finished.connect(self._trust_done)
+        # The last thing that went wrong with each model file, shown in its
+        # row on the page until it is tried again (HIG Feedback: status near
+        # the item it describes).  Memory only; no names are logged.
+        self.errors: dict[str, str] = {}
+        # .gguf files put into the models folder by hand show up without a
+        # restart: watch the folder, and look again when the page is shown.
+        self._folder_seen = self._folder_snapshot()
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.directoryChanged.connect(lambda _p: self._folder_timer.start())
+        self._folder_timer = QTimer(self)
+        self._folder_timer.setSingleShot(True)
+        self._folder_timer.setInterval(250)
+        self._folder_timer.timeout.connect(self.check_folder)
+        self._watch_folder()
 
     # ------------------------------------------------------------- settings
     def current_model(self) -> ModelFile:
@@ -115,6 +130,31 @@ class ModelController(QObject):
 
     def running(self) -> bool:
         return self.status.phase in ("loading", "ready")
+
+    # ---------------------------------------------------------- the folder
+    def _folder_snapshot(self) -> frozenset:
+        """The .gguf files in the models folder, with their sizes."""
+        try:
+            return frozenset((e.name, e.stat(follow_symlinks=False).st_size)
+                             for e in os.scandir(self.store.dir) if e.name.endswith(".gguf"))
+        except OSError:
+            return frozenset()
+
+    def _watch_folder(self) -> None:
+        d = str(self.store.dir)
+        if d not in self._watcher.directories() and os.path.isdir(d):
+            self._watcher.addPath(d)
+
+    def check_folder(self) -> bool:
+        """Look at the models folder again; tell the page when files came or
+        went.  True when something changed."""
+        self._watch_folder()
+        seen = self._folder_snapshot()
+        if seen == self._folder_seen:
+            return False
+        self._folder_seen = seen
+        self.models_changed.emit()
+        return True
 
     def _set(self, status: Status) -> None:
         self.status = status
@@ -190,7 +230,7 @@ class ModelController(QObject):
             self._set(Status("failed", tr("还没有模型文件"), hint=tr("先在下面下载一个模型，或者把 .gguf 文件放进模型文件夹。")))
             return
         if m.expected is None:
-            self._set(Status("failed", tr("这个模型文件还没有记录哈希"), hint=tr("先点它旁边的「信任…」。")))
+            self._set(Status("failed", tr("这个模型文件尚未信任"), hint=tr("先点它旁边的「信任…」。")))
             return
         if self.server.proc is not None and self.server.returncode is not None:
             self.server.clear()
@@ -214,10 +254,10 @@ class ModelController(QObject):
         reason = result.reason
         if flatpak.inside():
             self._set(Status("failed", tr("模型的隔离环境建不起来，模型没有启动"),
-                             hint=tr("{reason}\nforest 只在隔离环境里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
+                             hint=tr("{reason}\nForest 只在隔离环境里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
             return
         self._set(Status("failed", tr("沙箱建不起来，模型没有启动"),
-                         hint=tr("{reason}\nforest 只在沙箱里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
+                         hint=tr("{reason}\nForest 只在沙箱里运行模型；笔记、提醒和导出照常能用。", reason=reason)))
 
     def _launch(self, m: ModelFile) -> None:
         self._cancel_verify.clear()
@@ -279,7 +319,7 @@ class ModelController(QObject):
             if self.server.gpu_crashed() and not self.cpu_reason:
                 self._fall_back_to_cpu(self.server.exit_hint(), self.current_model())
                 return
-            self._set(Status("exited", tr("推理进程已退出"), hint=self.server.exit_hint()))
+            self._set(Status("exited", tr("模型意外停止了"), hint=self.server.exit_hint()))
         elif s is State.STOPPED:
             self._timer.stop()
 
@@ -347,6 +387,7 @@ class ModelController(QObject):
             return
         cancel = threading.Event()
         self._downloads[filename] = cancel
+        self.errors.pop(filename, None)
         safelog.event("model_download_start", self.server.log, model=preset.key)
 
         def work():
@@ -368,6 +409,11 @@ class ModelController(QObject):
 
     def _download_done(self, filename: str, err: str) -> None:
         self._downloads.pop(filename, None)
+        if err and err != tr("已取消"):
+            self.errors[filename] = tr("{reason}。可以再试一次。", reason=err.rstrip("。"))
+        else:
+            self.errors.pop(filename, None)
+        self._folder_seen = self._folder_snapshot()
         p = by_filename(filename)
         safelog.event("model_download_failed" if err else "model_download_done", self.server.log,
                       model=p.key if p else "custom")
@@ -390,7 +436,7 @@ class ModelController(QObject):
             return
         parent = self.parent_widget()
         if self.busy():
-            self.prompter.info(parent, tr("等一下再删"), tr("模型正在检查、启动或停止，等它停下来再删。"))
+            self.prompter.info(parent, tr("启动中，暂时不能删除"), tr("模型正在检查、启动或停止，等它停下来再删。"))
             return
         in_use = self.running() and self.server.model_name == filename
         if not self.prompter.delete_model(parent, m.label, m.name, m.size or 0, in_use):
@@ -401,10 +447,12 @@ class ModelController(QObject):
             self.store.delete(filename)
         except (OSError, UnknownModel) as e:
             reason = str(e) if isinstance(e, UnknownModel) else type(e).__name__
-            self.prompter.info(parent, tr("没有删掉"), tr("{name}：{reason}", name=m.name, reason=reason))
+            self.prompter.info(parent, tr("没能删除 {label}", label=m.label), tr("{name}：{reason}", name=m.name, reason=reason))
             self.models_changed.emit()
             return
         safelog.event("model_deleted", self.server.log, model=m.preset.key if m.preset else "custom")
+        self.errors.pop(filename, None)
+        self._folder_seen = self._folder_snapshot()
         if not m.preset and self.settings.model == filename:
             self.settings.model = ""
             self.save_settings()
@@ -420,17 +468,25 @@ class ModelController(QObject):
         official = self.prompter.trust_model(self.parent_widget(), m.name, m.size or 0)
         if official is None:
             return
+        self.errors.pop(filename, None)
 
         def work():
             try:
                 digest = sha256_file(m.path)
             except OSError as e:
-                self.trust_finished.emit(filename, tr("读不了这个文件（{error}）", error=type(e).__name__))
+                self.trust_finished.emit(filename, tr("读不了这个文件（{error}），没有信任。", error=type(e).__name__))
                 return
             if official and digest != official.strip().lower():
-                self.trust_finished.emit(filename, tr("算出来的 SHA-256 和你贴的不一致，没有记录"))
+                self.trust_finished.emit(filename, tr("SHA-256 和你贴的不一致，没有信任这个文件。"))
                 return
             self.store.record(m.name, digest)
             safelog.event("model_trusted", self.server.log)
             self.trust_finished.emit(filename, "")
         threading.Thread(target=work, daemon=True).start()
+
+    def _trust_done(self, filename: str, err: str) -> None:
+        if err:
+            self.errors[filename] = err
+        else:
+            self.errors.pop(filename, None)
+        self.models_changed.emit()

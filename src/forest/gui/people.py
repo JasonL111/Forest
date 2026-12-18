@@ -31,13 +31,21 @@ class PersonDelegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         focused = bool(option.state & QStyle.StateFlag.State_HasFocus)
+        # HIG Focus and selection: "use a highlight in a list".  The selected
+        # row is filled with the accent while the list has keyboard focus,
+        # and with neutral grey otherwise; a focused but unselected row gets
+        # the accent ring.
+        view_focus = option.widget is not None and option.widget.hasFocus()
+        strong = selected and view_focus
         if selected or hover or focused:
             path = QPainterPath()
             path.addRoundedRect(r, 9, 9)
-            if selected or hover:
-                p.fillPath(path, QColor(t.selection if selected else t.chip))
-            if focused:
-                p.strokePath(path, QPen(QColor(t.secondary), 1.5))
+            if selected:
+                p.fillPath(path, QColor(t.accent if strong else t.list_unfocused))
+            elif hover:
+                p.fillPath(path, QColor(theme._mix(t.sidebar, t.text, 0.06)))
+            if focused and view_focus and not selected:
+                p.strokePath(path, QPen(QColor(t.focus_ring), 2))
 
         name = index.data(Qt.ItemDataRole.DisplayRole) or ""
         stem = index.data(STEM_ROLE) or ""
@@ -52,8 +60,10 @@ class PersonDelegate(QStyledItemDelegate):
         name_font.setWeight(QFont.Weight.DemiBold)
         detail_font = QFont(base)
         detail_font.setPointSizeF(max(8.0, base.pointSizeF() - 1.5))
-        fg = QColor(t.text)
-        sub = QColor(t.secondary)
+        fg = QColor(t.accent_text if strong else t.text)
+        sub = QColor(t.accent_text if strong else t.secondary)
+        if strong:
+            sub.setAlphaF(0.85)
 
         nm = QFontMetrics(name_font)
         dm = QFontMetrics(detail_font)

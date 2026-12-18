@@ -16,7 +16,7 @@ from typing import Callable
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
+    QAbstractButton, QApplication, QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
     QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -80,7 +80,13 @@ class Tick(QAbstractButton):
         r = QRectF(2.75, 2.75, self.SIZE - 1.5, self.SIZE - 1.5)
         on = self.isChecked()
         hover = self.underMouse() and self.isEnabled()
-        ring = QColor(t.accent if on or hover or self.hasFocus() else t.border)
+        if self.hasFocus():
+            # Keyboard focus: a 2 px ring outside the circle, like every
+            # other control (HIG Focus and selection), not just a hover tint.
+            p.setPen(QPen(QColor(t.focus_ring), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QRectF(1, 1, self.SIZE + 2, self.SIZE + 2))
+        ring = QColor(t.accent if on or hover else t.border)
         fill = QColor(t.accent if on else t.card)
         if not self.isEnabled():
             ring.setAlphaF(0.45)
@@ -123,9 +129,16 @@ class _Entry(QWidget):
 
     def __init__(self, placeholder: str, button: str, cancel: bool, parent=None):
         super().__init__(parent)
-        h = QHBoxLayout(self)
+        # The text box, then the due date and the buttons; when the row is
+        # narrow the second part moves under the text box (HIG Layout: adapt
+        # to the space), so the row never sets the window's minimum width.
+        self.box = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(6)
+        h = QHBoxLayout()
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(6)
+        self.tail = h
         self.text = QLineEdit()
         self.text.setObjectName("PromiseInput")
         self.text.setPlaceholderText(placeholder)
@@ -135,11 +148,15 @@ class _Entry(QWidget):
         self.due.line.setPlaceholderText(tr(DUE_PLACEHOLDER))
         self.due.line.setAccessibleName(tr("截止日期"))
         fm = self.due.line.fontMetrics()
-        self.due.line.setFixedWidth(max(158, fm.horizontalAdvance(tr(DUE_PLACEHOLDER)) + 30))
+        self.due.line.setMinimumWidth(fm.horizontalAdvance(tr(DUE_PLACEHOLDER)) + 30)
+        self.due.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        # A plain button: Return already submits, and the page's own 保存 is
+        # the one primary button on screen (HIG Buttons).
         self.btn = QPushButton(button)
-        self.btn.setProperty("primary", True)
         self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        h.addWidget(self.text, 1)
+        self.box.addWidget(self.text, 1)
+        self.box.addLayout(h)
+        self.box.setAlignment(h, Qt.AlignmentFlag.AlignLeft)
         h.addWidget(self.due)
         h.addWidget(self.btn)
         self.btn_cancel = None
@@ -159,6 +176,16 @@ class _Entry(QWidget):
         esc.activated.connect(self._escape)
         self._update()
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        need = (self.text.fontMetrics().horizontalAdvance("M" * 16) + self.box.spacing()
+                + self.tail.sizeHint().width())
+        direction = QBoxLayout.Direction
+        self.box.setDirection(direction.TopToBottom if self.width() < need else direction.LeftToRight)
+
+    def narrow(self) -> bool:
+        return self.box.direction() == QBoxLayout.Direction.TopToBottom
+
     def ready(self) -> bool:
         return bool(self.text.text().strip()) and valid_date_text(self.due.text())
 
@@ -170,10 +197,12 @@ class _Entry(QWidget):
             self.submitted.emit(self.text.text().strip(), _due_of(self.due))
 
     def _escape(self) -> None:
+        # In a row being edited Esc cancels the edit.  The add row has
+        # nothing to cancel: Esc keeps what was typed (it couldn't be got
+        # back, HIG Undo and redo) and keeps the focus where it is, so the
+        # keyboard doesn't lose its place.
         if self.btn_cancel is not None:
             self.cancelled.emit()
-        else:
-            self.clear()
 
     def set_values(self, text: str, due: dt.date | None) -> None:
         self.text.setText(text)
@@ -207,11 +236,11 @@ class _PostponeEntry(QWidget):
         self.due = DateEdit()
         self.due.setObjectName("PromiseDue")
         self.due.line.setAccessibleName(tr("新的截止日期"))
-        self.due.line.setFixedWidth(130)
+        self.due.line.setMinimumWidth(self.due.line.fontMetrics().horizontalAdvance("0000-00-00") + 30)
+        self.due.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         base = max(task.due or today, today)
         self.due.setText((base + dt.timedelta(days=POSTPONE_DAYS)).isoformat())
         self.btn = QPushButton(tr("延期"))
-        self.btn.setProperty("primary", True)
         self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_cancel = QPushButton(tr("取消"))
         self.btn_cancel.setProperty("flat", True)
@@ -290,7 +319,7 @@ class _Row(QWidget):
         self.menu_button.setObjectName("RowMenu")
         self.menu_button.setText("⋯")
         self.menu_button.setToolTip(tr("更多操作"))
-        self.menu_button.setAccessibleName(tr("更多操作"))
+        self.menu_button.setAccessibleName(tr("更多操作：{item}", item=task.title or task.text))
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu = QMenu(self.menu_button)
@@ -364,6 +393,7 @@ class PromisePanel(QWidget):
     edited = Signal(int, str, object)      # index, text, due date or None
     postponed = Signal(int, object)        # index, new due date
     deleted = Signal(int)
+    rows_changed = Signal()                # rows rebuilt or swapped: redo the tab order
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -418,7 +448,10 @@ class PromisePanel(QWidget):
 
     # ------------------------------------------------------------- content
     def set_tasks(self, tasks: list[Task], today: dt.date, due_days: int = rem.DEFAULT_DUE_DAYS) -> None:
-        """Show ``tasks``; any row being edited goes back to plain text."""
+        """Show ``tasks``; any row being edited goes back to plain text.
+        Keyboard focus on a row stays on the row in that place, so ticking or
+        deleting with the keyboard doesn't drop the focus."""
+        refocus = self._focused_row()
         self.tasks = list(tasks)
         self._today = today
         self.editing = None
@@ -448,6 +481,26 @@ class PromisePanel(QWidget):
             box.setVisible(self.group_lays[direction].count() > 0)
         self.empty.setVisible(not self.tasks)
         self._apply_read_only()
+        self.rows_changed.emit()
+        if refocus is not None:
+            index, on_menu = refocus
+            if self.rows and not self._read_only:
+                row = self.rows[min(index, len(self.rows) - 1)]
+                (row.menu_button if on_menu else row.check).setFocus()
+            elif not self._read_only:
+                self.entry.text.setFocus()
+
+    def _focused_row(self) -> tuple[int, bool] | None:
+        """The row that has keyboard focus, and whether it is on its ⋯."""
+        focus = QApplication.focusWidget()
+        if focus is None or not self.isAncestorOf(focus):
+            return None
+        for i, row in enumerate(self.rows):
+            if row.isAncestorOf(focus):
+                return i, focus is row.menu_button
+        if self.edit_entry is not None and self.edit_entry.isAncestorOf(focus) and self.editing is not None:
+            return self.editing, False
+        return None
 
     def rows_in(self, direction: str) -> list[_Row]:
         return [r for r in self.rows if r.task.direction == direction]
@@ -493,13 +546,16 @@ class PromisePanel(QWidget):
         rows.insertWidget(at + 1, entry)
         self.editing = index
         self.edit_entry = entry
+        self.rows_changed.emit()
 
     def start_edit(self, index: int) -> None:
         """Swap the row at ``index`` for a text box and a due date."""
         if self._read_only or not (0 <= index < len(self.rows)):
             return
         row = self.rows[index]
-        entry = _Entry(tr("要跟进什么？"), tr("保存"), cancel=True)
+        # 完成, not 保存: this only puts the text back into the unsaved
+        # notes; the page's 保存 writes the file (HIG Writing: be clear).
+        entry = _Entry(tr("要跟进什么？"), tr("完成"), cancel=True)
         entry.setContentsMargins(0, 4, 0, 4)
         entry.set_values(row.task.title or row.task.text, row.task.due)
         entry.submitted.connect(lambda text, due, i=index: self.edited.emit(i, text, due))
@@ -535,3 +591,5 @@ class PromisePanel(QWidget):
         entry.deleteLater()
         self.editing = None
         self.edit_entry = None
+        self.rows_changed.emit()
+        row.check.setFocus()

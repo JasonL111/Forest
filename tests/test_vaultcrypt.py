@@ -380,7 +380,7 @@ def test_cli_export_check_import(lib_dir, tmp_path, out_dir, monkeypatch, capsys
     assert "4 人" in capsys.readouterr().out
     answers(monkeypatch, PASS)
     assert vc.main(["check", str(out)]) == 0
-    assert "口令正确" in capsys.readouterr().out
+    assert "密码正确" in capsys.readouterr().out
     answers(monkeypatch, "wrong passphrase!")
     assert vc.main(["import", str(out), str(tmp_path / "restored")]) == 1
     assert not (tmp_path / "restored").exists()

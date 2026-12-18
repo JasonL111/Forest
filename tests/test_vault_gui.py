@@ -134,7 +134,7 @@ def tree(root: Path) -> dict[str, bytes]:
 def test_menu_entries(app, tmp_path, prompts):
     w = MainWindow(settings_mod.Settings(), settings_path=tmp_path / "s.json", prompter=prompts)
     titles = [a.text() for a in w.menuBar().actions()[0].menu().actions()]
-    assert "加密导出…" in titles and "从加密文件导入…" in titles
+    assert "导出加密副本…" in titles and "导入加密副本…" in titles
     assert not w.act_export.isEnabled()        # nothing to export without a library
     assert w.act_import.isEnabled()
     w.deleteLater()
@@ -275,7 +275,7 @@ def test_export_dialog_checks_the_passphrase(app, tmp_path):
     assert "12" in d.validate() and "还差 7 个" in d.hint.text()
     d.pass1.setText(PASS)
     d.pass2.setText(PASS + "x")
-    assert d.validate() == "两次输入的口令不一样"
+    assert d.validate() == "两次输入的密码不一样"
     d.pass2.setText(PASS)
     assert d.validate() == ""
     d.show_box.setChecked(True)
