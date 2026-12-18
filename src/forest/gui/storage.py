@@ -49,17 +49,16 @@ def ask_password(parent, title, text, action, attempt):
     """A password dialog that keeps asking until ``attempt`` succeeds.
     Returns its result, or None when cancelled.  A ``Stop`` is shown as an
     alert and also returns None."""
-    dlg = UnlockDialog(parent, title, text, action, attempt)
-    dlg.exec()
-    if dlg.stopped and parent is not None and hasattr(parent, "prompter"):
-        parent.prompter.info(parent, *dlg.stopped)
-    return dlg.result_values()
+    return _run(parent, UnlockDialog(parent, title, text, action, attempt))
 
 
 def ask_new_password(parent, title, text, action, attempt, current=False):
     """The new password (typed twice) for ``attempt``; with ``current`` the
     old one too.  Returns ``attempt``'s result, or None."""
-    dlg = NewPasswordDialog(parent, title, text, action, attempt, current)
+    return _run(parent, NewPasswordDialog(parent, title, text, action, attempt, current))
+
+
+def _run(parent, dlg):
     dlg.exec()
     if dlg.stopped and parent is not None and hasattr(parent, "prompter"):
         parent.prompter.info(parent, *dlg.stopped)

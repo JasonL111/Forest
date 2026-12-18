@@ -237,19 +237,22 @@ class _FormDialog(_Shell):
         msg = self.validate()
         if msg:
             self.show_error(msg, self._bad)
-        else:
-            self.error.setVisible(False)
-            self.accept()
+            return
+        self.show_error("")
+        self._accept_valid()
+
+    def _accept_valid(self) -> None:
+        """The fields are valid: close (subclasses may try them first)."""
+        self.accept()
 
     def tab_chain(self) -> list[QWidget]:
         chain: list[QWidget] = []
         for w in self.fields:
-            inner = _input_of(w) if not isinstance(w, QComboBox) else w
+            inner = w if isinstance(w, QComboBox) else _input_of(w)
             chain.append(inner)
-            for attr in ("button",):            # DateEdit's calendar, a path row's 选择…
-                extra = getattr(w, attr, None)
-                if isinstance(extra, QWidget) and extra is not inner:
-                    chain.append(extra)
+            extra = getattr(w, "button", None)      # DateEdit's calendar, a path row's 选择…
+            if isinstance(extra, QWidget) and extra is not inner:
+                chain.append(extra)
         chain += self.extra_focus
         chain += [b for b in self.button_row() if b not in chain]
         return chain
@@ -259,9 +262,41 @@ class _FormDialog(_Shell):
         for a, b in zip(chain, chain[1:]):
             QWidget.setTabOrder(a, b)
 
+    def fit_labels(self) -> None:
+        """Widen the label column when a label is longer than the profile's
+        (English "Current Password"), so no label is cut off; the inset
+        hairlines move with it."""
+        labels = self.card.findChildren(QLabel, "FieldLabel")
+        if not labels:
+            return
+        for lab in labels:
+            lab.ensurePolished()
+        width = labels[0].minimumWidth()
+        grow = max(lab.fontMetrics().horizontalAdvance(lab.text()) + 2 for lab in labels) - width
+        if grow <= 0:
+            return
+        for lab in labels:
+            lab.setFixedWidth(width + grow)
+        for sep in _layouts(self.card.layout()):
+            line = sep.itemAt(0).widget() if sep.count() == 1 else None
+            if line is not None and line.objectName() == "Hairline":
+                m = sep.contentsMargins()
+                sep.setContentsMargins(m.left() + grow, m.top(), m.right(), m.bottom())
+
     def showEvent(self, event) -> None:
+        self.fit_labels()
         self.apply_tab_order()
         super().showEvent(event)
+
+
+def _layouts(lay):
+    """Every layout inside ``lay``, including those of its child widgets."""
+    for i in range(lay.count()):
+        item = lay.itemAt(i)
+        sub = item.layout() or (item.widget().layout() if item.widget() is not None else None)
+        if sub is not None:
+            yield sub
+            yield from _layouts(sub)
 
 
 class ContactDialog(_FormDialog):
@@ -413,6 +448,7 @@ class ExchangeDialog(_FormDialog):
         lab.setWordWrap(False)
         lab.setFixedWidth(_editor().label_width())
         lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        _editor().name_field(lab, self.amount, tr("金额"))
         row.addWidget(lab)
         row.addWidget(self.amount, 1)
         av.addLayout(row)
@@ -701,6 +737,10 @@ class Prompter:
     def choose_library(self, parent, start: str) -> str | None:
         path = pickers.folder(parent, tr("选择库目录（里面有 people 文件夹的那个）"), start)
         return path or None
+
+    def choice(self, parent, title: str, text: str, choices: list[tuple[str, str, str]]) -> str:
+        """A question with named answers; see ``ChoiceDialog``."""
+        return ChoiceDialog(parent, title, text, choices).exec_choice()
 
     def info(self, parent, title: str, text: str) -> None:
         ChoiceDialog(parent, title, text, [("ok", tr("好"), "primary")]).exec_choice()

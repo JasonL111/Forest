@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from .. import vaultcrypt as vc
 from ..i18n import tr, trn
 from . import pickers, theme
-from .dialogs import ChoiceDialog, _FormDialog, _Shell, _label, clear_invalid
+from .dialogs import ChoiceDialog, _FormDialog, _Shell, _label
 
 
 def _human_size(n: int) -> str:
@@ -295,15 +295,7 @@ class _AttemptDialog(_PassphraseDialog):
     def _secrets(self) -> tuple[str, ...]:
         raise NotImplementedError
 
-    def _try_accept(self) -> None:
-        for f in self.fields:
-            clear_invalid(f)
-        self._bad = None
-        msg = self.validate()
-        if msg:
-            self.show_error(msg, self._bad)
-            return
-        self.error.setVisible(False)
+    def _accept_valid(self) -> None:
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)   # the key derivation takes a second
         try:
             self._outcome = self._attempt(*self._secrets())
