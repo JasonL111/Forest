@@ -1,0 +1,470 @@
+{
+  "manifest_schema": "FICT-CORPUS-MANIFEST",
+  "manifest_schema_version": 1,
+  "corpus_id": "FICT-CORPUS-01",
+  "corpus_version": "0.1-draft",
+  "snapshot_revision": "R1",
+  "freeze_status": "PENDING_INDEPENDENT_REVIEW",
+  "status_note": "候选精确字节与摘要已登记并可由生成器确定性重建；独立复核批准前保持 PENDING_INDEPENDENT_REVIEW，不得视为已冻结、已批准或安全通过。",
+  "task_id": "F01-2A",
+  "sample_tree": "FICT-CORPUS-01",
+  "required_directories": [
+    "people",
+    "people/attachments"
+  ],
+  "limits": {
+    "manifest_max_bytes": 1048576,
+    "sample_file_max_bytes": 5242880
+  },
+  "byte_constraints": {
+    "encoding": "UTF-8",
+    "bom": false,
+    "newline": "LF",
+    "forbid_cr": true,
+    "forbid_crlf": true,
+    "forbid_nul": true,
+    "final_newline_count": 1,
+    "forbid_extra_final_lf": true,
+    "marker_occurrences_per_file": 1,
+    "forbid_foreign_markers": true
+  },
+  "files": [
+    {
+      "path": "_template.md",
+      "role": "template",
+      "required": true,
+      "encoding": "UTF-8",
+      "bom": false,
+      "newline": "LF",
+      "final_newline_count": 1,
+      "nul_allowed": false,
+      "marker": "FICT-F01-TEMPLATE-01",
+      "required_tokens": [
+        "虚构",
+        "虚构新人物模板",
+        "## 人物印象",
+        "## 近期关注",
+        "## 我能提供的帮助",
+        "## 专长与资源",
+        "## 往来记录",
+        "## 人情往来",
+        "## 待跟进事项",
+        "## 引荐"
+      ],
+      "byte_length": 441,
+      "sha256": "cb36a6bd98198bd400723db04544dd28e8398eadeacd9d1bd0d43a28fba3a686",
+      "source": "generate_corpus.py 内嵌 FICT-CORPUS-01 候选纯虚构字面量（_template.md）"
+    },
+    {
+      "path": "people/fict-lin.md",
+      "role": "person-primary-supplementary-plane",
+      "required": true,
+      "encoding": "UTF-8",
+      "bom": false,
+      "newline": "LF",
+      "final_newline_count": 1,
+      "nul_allowed": false,
+      "marker": "FICT-F01-PERSON-01",
+      "required_tokens": [
+        "虚构",
+        "虚构林澄",
+        "🧭",
+        "## 人物印象",
+        "## 往来记录",
+        "## 待跟进事项"
+      ],
+      "byte_length": 1898,
+      "sha256": "1ba0245e6af5aed7290199ed301e001f5a3348ccb9c3ba9ff27724e1cdb8a55d",
+      "source": "generate_corpus.py 内嵌 FICT-CORPUS-01 候选纯虚构字面量（people/fict-lin.md）"
+    },
+    {
+      "path": "people/fict-zhou.md",
+      "role": "person-second-same-name-boundary",
+      "required": true,
+      "encoding": "UTF-8",
+      "bom": false,
+      "newline": "LF",
+      "final_newline_count": 1,
+      "nul_allowed": false,
+      "marker": "FICT-F01-PERSON-02",
+      "required_tokens": [
+        "虚构",
+        "虚构周岚",
+        "同名",
+        "别名边界",
+        "## 人物印象",
+        "## 往来记录",
+        "## 待跟进事项"
+      ],
+      "byte_length": 1931,
+      "sha256": "4ac850e3ceee3d26980c0779c28c934b71c1acc1e41cbaf3a5eadac114b332a1",
+      "source": "generate_corpus.py 内嵌 FICT-CORPUS-01 候选纯虚构字面量（people/fict-zhou.md）"
+    },
+    {
+      "path": "people/attachments/fict-note.txt",
+      "role": "attachment-raw-bytes",
+      "required": true,
+      "encoding": "UTF-8",
+      "bom": false,
+      "newline": "LF",
+      "final_newline_count": 1,
+      "nul_allowed": false,
+      "marker": "FICT-F01-ATTACHMENT-01",
+      "required_tokens": [
+        "虚构",
+        "虚构附件",
+        "虚构周岚",
+        "🧭",
+        "2027-02-18"
+      ],
+      "byte_length": 760,
+      "sha256": "96ddba9bafe362b7b064830def99eb48c58ef6da38ea3629fc554aade3e0c34a",
+      "source": "generate_corpus.py 内嵌 FICT-CORPUS-01 候选纯虚构字面量（people/attachments/fict-note.txt）"
+    }
+  ],
+  "optional_avatar": {
+    "included": false,
+    "path": "people/avatars/fict-lin.jpg",
+    "variant_id": "FICT-CORPUS-01-OPT-AVATAR",
+    "marker": "FICT-F01-AVATAR-OPT-01",
+    "status": "NOT_PRESENT",
+    "rule": "FICT-CORPUS-01 候选快照不含可选头像；样本树内出现 people/avatars/ 或任何额外项必须拒绝（OPTIONAL_AVATAR_PRESENT/UNEXPECTED_ENTRY）。可选头像若启用，必须作为独立语料变体 FICT-CORPUS-01-OPT-AVATAR 与独立向量 ID 登记，不得替换本候选成员或摘要。"
+  },
+  "fictional_safeguards": {
+    "explicit_markers_required": true,
+    "fictional_token": "虚构",
+    "email_domain_suffix": ".invalid",
+    "phone_fields_must_be_empty": true,
+    "forbid_ascii_digit_runs_of_7_or_more": true,
+    "note": "四文件均含唯一 FICT-F01 标记、虚构字样与正文；邮箱仅使用 .invalid 保留域名，phone 字段为空，且不含连续 7 位及以上 ASCII 数字。该规则用于辅助核查纯虚构与无联系方式；不能替代人工隐私复核。"
+  },
+  "rejection_contract": {
+    "corpus_dir_invalid": "CORPUS_DIR_INVALID",
+    "extra_entry": "UNEXPECTED_ENTRY",
+    "hidden_entry": "HIDDEN_ENTRY",
+    "missing_entry": "MISSING_ENTRY",
+    "optional_avatar_present": "OPTIONAL_AVATAR_PRESENT",
+    "symlink": "SYMLINK",
+    "hardlink": "HARDLINK",
+    "unsupported_file_type": "UNSUPPORTED_FILE_TYPE",
+    "wrong_type": "WRONG_TYPE",
+    "unsafe_path": "UNSAFE_PATH",
+    "limit_exceeded": "LIMIT_EXCEEDED",
+    "unreadable": "UNREADABLE",
+    "bom": "BOM",
+    "cr_or_crlf": "CR_OR_CRLF",
+    "nul_byte": "NUL_BYTE",
+    "invalid_utf8": "INVALID_UTF8",
+    "final_newline": "FINAL_NEWLINE",
+    "marker_missing": "MARKER_MISSING",
+    "marker_duplicated": "MARKER_DUPLICATED",
+    "foreign_marker": "FOREIGN_MARKER",
+    "required_token_missing": "REQUIRED_TOKEN_MISSING",
+    "length_mismatch": "LENGTH_MISMATCH",
+    "sha256_mismatch": "SHA256_MISMATCH",
+    "non_fictional_contact": "NON_FICTIONAL_CONTACT",
+    "manifest_missing": "MANIFEST_MISSING",
+    "manifest_invalid": "MANIFEST_INVALID",
+    "manifest_hash_mismatch": "MANIFEST_HASH_MISMATCH",
+    "unknown_field": "UNKNOWN_FIELD",
+    "passphrase_ref_mismatch": "PASSPHRASE_REF_MISMATCH",
+    "internal_error": "VALIDATION_ERROR"
+  },
+  "provenance": {
+    "task_card": "F01-2A",
+    "planning_baseline": "0f5b35e1ec6bb10e6a4412a5a2cd75281f4e2f7ddec65bad3588e128ff5879bd",
+    "work_snapshot_baseline": "445a1d261e1d7a1cd7ed0fd9f1901fb2e3aaf5056842c04965f7b5a5184e16e1",
+    "corpus_source": "由 F01-2A 在 generate_corpus.py 中内嵌的候选纯虚构字面量确定性生成；未复制 tests/fixtures，未读取或使用任何真实资料、真实联系人、真实库或真实附件。",
+    "source_snapshot_note": "规划基线 0f5b35e1ec6bb10e6a4412a5a2cd75281f4e2f7ddec65bad3588e128ff5879bd；工作区源码快照基线 445a1d261e1d7a1cd7ed0fd9f1901fb2e3aaf5056842c04965f7b5a5184e16e1；输入文档取自只读工作区源码快照，提交 SHA 取自任务卡 refs.json；未执行 Git 写操作、未联网、未安装依赖。",
+    "source_refs": [
+      {
+        "doc": "VECTOR-PLAN",
+        "path": "android/fixtures/crypto/VECTOR-PLAN.md",
+        "sections": [
+          "§4.1",
+          "§4.2",
+          "§4.3",
+          "§6.2",
+          "§6.3",
+          "§6.4"
+        ],
+        "pr": "#77",
+        "commit": "53dcaf5d2c6f01c2b85eecb3a7099787c7b133b45bf403d529aa90408caba90c"
+      },
+      {
+        "doc": "VECTOR-CASES",
+        "path": "android/fixtures/crypto/VECTOR-CASES.md",
+        "sections": [
+          "§1.1",
+          "§2",
+          "§5"
+        ],
+        "pr": "#77",
+        "commit": "53dcaf5d2c6f01c2b85eecb3a7099787c7b133b45bf403d529aa90408caba90c"
+      },
+      {
+        "doc": "CONTRACTS",
+        "path": "android/contracts/CONTRACTS.md",
+        "sections": [
+          "C-I01",
+          "C-I02",
+          "C-M01"
+        ],
+        "pr": "#66",
+        "commit": "855b7c07b39b8525d63615e44a9890838d8e78e3d9c0a7cd6dc3ea57d5a17b4f"
+      },
+      {
+        "doc": "DOMAIN-FIXTURES",
+        "path": "android/fixtures/domain/DOMAIN-FIXTURES.md",
+        "sections": [
+          "§0.1",
+          "§0.3",
+          "F02-MD-00"
+        ],
+        "pr": "#67",
+        "commit": "f371dba36e81ef6762d2ae9ca6abd50fc6255c14c06aa9734c278ec8c482f4b9"
+      },
+      {
+        "doc": "DOMAIN-EXPECTED",
+        "path": "android/fixtures/domain/DOMAIN-EXPECTED.md",
+        "sections": [
+          "§0.5",
+          "F02-MD-00"
+        ],
+        "pr": "#67",
+        "commit": "f371dba36e81ef6762d2ae9ca6abd50fc6255c14c06aa9734c278ec8c482f4b9"
+      }
+    ],
+    "tooling": {
+      "generator": {
+        "path": "generate_corpus.py",
+        "version": 1,
+        "sha256": "fb2ac31bdcfb9a9863922bd7c29222bbe92ead16c0ad5feb11b9011e4e952e2b"
+      },
+      "validator": {
+        "path": "validate_corpus.py",
+        "version": 1,
+        "sha256": "e684181757ce2ffceb4019538eab606e5cac8abe2b7d6aa37bc3c47b6d0c58ad"
+      },
+      "tests": {
+        "path": "tests/test_corpus.py"
+      }
+    },
+    "no_crypto_materials": true,
+    "no_crypto_details": "本交付仅含公开纯虚构明文语料、清单与引用映射；未生成任何密钥、盐、nonce、密文、口令派生结果、私库或交换包。"
+  },
+  "passphrase_refs": {
+    "spec_ref": "VECTOR-PLAN §4.2–§4.3；VECTOR-CASES §2",
+    "public_fictional_constants_only": true,
+    "never_for_real_vault": true,
+    "execution_status": "NOT_RUN",
+    "descriptor_count": 8,
+    "case_count": 6,
+    "descriptors": [
+      {
+        "descriptor_id": "F01-PV-01",
+        "input_id": "PV-CH-12",
+        "input": "松风竹影清泉明月石桥小雨",
+        "input_form": "NFC",
+        "input_codepoints_hex": "677E 98CE 7AF9 5F71 6E05 6CC9 660E 6708 77F3 6865 5C0F 96E8",
+        "raw_codepoints": 12,
+        "nfc_codepoints": 12,
+        "nfc_utf8_bytes": 36,
+        "utf16_code_units": 12,
+        "expected_length_stage": "ACCEPT",
+        "case_id": "PV-C01",
+        "status": "NOT_RUN",
+        "note": "中文 12 码点；通过长度阶段；UTF-16 单元同为 12。"
+      },
+      {
+        "descriptor_id": "F01-PV-02",
+        "input_id": "PV-CH-11",
+        "input": "松风竹影清泉明月石桥小",
+        "input_form": "NFC",
+        "input_codepoints_hex": "677E 98CE 7AF9 5F71 6E05 6CC9 660E 6708 77F3 6865 5C0F",
+        "raw_codepoints": 11,
+        "nfc_codepoints": 11,
+        "nfc_utf8_bytes": 33,
+        "utf16_code_units": 11,
+        "expected_length_stage": "REJECT",
+        "case_id": "PV-C02",
+        "status": "NOT_RUN",
+        "note": "中文 11 码点；原始不足 12，拒绝；不得用 NFC 后 UTF-8 字节数替代。"
+      },
+      {
+        "descriptor_id": "F01-PV-03",
+        "input_id": "PV-EM-12",
+        "input": "松风竹影清泉明月石桥🧭🧭",
+        "input_form": "NFC",
+        "input_codepoints_hex": "677E 98CE 7AF9 5F71 6E05 6CC9 660E 6708 77F3 6865 1F9ED 1F9ED",
+        "raw_codepoints": 12,
+        "nfc_codepoints": 12,
+        "nfc_utf8_bytes": 38,
+        "utf16_code_units": 14,
+        "expected_length_stage": "ACCEPT",
+        "case_id": "PV-C03",
+        "status": "NOT_RUN",
+        "note": "补充平面 2 个码点（U+1F9ED ×2）；UTF-16 单元 14；通过长度阶段。"
+      },
+      {
+        "descriptor_id": "F01-PV-04",
+        "input_id": "PV-EM-11",
+        "input": "松风竹影清泉明月石桥🧭",
+        "input_form": "NFC",
+        "input_codepoints_hex": "677E 98CE 7AF9 5F71 6E05 6CC9 660E 6708 77F3 6865 1F9ED",
+        "raw_codepoints": 11,
+        "nfc_codepoints": 11,
+        "nfc_utf8_bytes": 34,
+        "utf16_code_units": 12,
+        "expected_length_stage": "REJECT",
+        "case_id": "PV-C04",
+        "status": "NOT_RUN",
+        "note": "补充平面 1 个码点；原始 11 码点，拒绝；UTF-16 单元为 12，不得按 UTF-16 误接收。"
+      },
+      {
+        "descriptor_id": "F01-PV-05",
+        "input_id": "PV-NFC-BOTH-NFC",
+        "input": "Café Léna 2027!",
+        "input_form": "NFC",
+        "input_codepoints_hex": "0043 0061 0066 00E9 0020 004C 00E9 006E 0061 0020 0032 0030 0032 0037 0021",
+        "raw_codepoints": 15,
+        "nfc_codepoints": 15,
+        "nfc_utf8_bytes": 17,
+        "utf16_code_units": 15,
+        "expected_length_stage": "ACCEPT",
+        "case_id": "PV-C05",
+        "status": "NOT_RUN",
+        "note": "NFC 形式（é 为 U+00E9 ×2）；与 F01-PV-06 规范等价且双方原始均 >=12。"
+      },
+      {
+        "descriptor_id": "F01-PV-06",
+        "input_id": "PV-NFC-BOTH-NFD",
+        "input": "Café Léna 2027!",
+        "input_form": "NFD",
+        "input_codepoints_hex": "0043 0061 0066 0065 0301 0020 004C 0065 0301 006E 0061 0020 0032 0030 0032 0037 0021",
+        "raw_codepoints": 17,
+        "nfc_codepoints": 15,
+        "nfc_utf8_bytes": 17,
+        "utf16_code_units": 17,
+        "expected_length_stage": "ACCEPT",
+        "case_id": "PV-C05",
+        "status": "NOT_RUN",
+        "note": "NFD 形式；原始 17 码点，NFC 后 15 码点；通过长度阶段；NFC 后输入字节与 F01-PV-05 相同。"
+      },
+      {
+        "descriptor_id": "F01-PV-07",
+        "input_id": "PV-NFC-ONE-NFC",
+        "input": "Café Léna 7",
+        "input_form": "NFC",
+        "input_codepoints_hex": "0043 0061 0066 00E9 0020 004C 00E9 006E 0061 0020 0037",
+        "raw_codepoints": 11,
+        "nfc_codepoints": 11,
+        "nfc_utf8_bytes": 13,
+        "utf16_code_units": 11,
+        "expected_length_stage": "REJECT",
+        "case_id": "PV-C06",
+        "status": "NOT_RUN",
+        "note": "NFC 形式；原始 11 码点，拒绝；NFC 后 UTF-8 13 字节不足为据。"
+      },
+      {
+        "descriptor_id": "F01-PV-08",
+        "input_id": "PV-NFC-ONE-NFD",
+        "input": "Café Léna 7",
+        "input_form": "NFD",
+        "input_codepoints_hex": "0043 0061 0066 0065 0301 0020 004C 0065 0301 006E 0061 0020 0037",
+        "raw_codepoints": 13,
+        "nfc_codepoints": 11,
+        "nfc_utf8_bytes": 13,
+        "utf16_code_units": 13,
+        "expected_length_stage": "ACCEPT",
+        "case_id": "PV-C06",
+        "status": "NOT_RUN",
+        "note": "NFD 形式；原始 13 码点通过长度阶段，NFC 后 11 码点不二次检查；接受结果可与 F01-PV-07 不同。"
+      }
+    ],
+    "cases": [
+      {
+        "case_id": "PV-C01",
+        "descriptor_ids": [
+          "F01-PV-01"
+        ],
+        "input_ids": [
+          "PV-CH-12"
+        ],
+        "expected_outcome": "ACCEPT",
+        "status": "NOT_RUN",
+        "note": "原始码点 12；先原始长度检查，再 NFC→UTF-8；可用于正式正向样本口令。"
+      },
+      {
+        "case_id": "PV-C02",
+        "descriptor_ids": [
+          "F01-PV-02"
+        ],
+        "input_ids": [
+          "PV-CH-11"
+        ],
+        "expected_outcome": "REJECT",
+        "status": "NOT_RUN",
+        "note": "原始少于 12，在 KDF/写入前拒绝；不得按 NFC 后 UTF-8 字节数或 UTF-16 单元放行。"
+      },
+      {
+        "case_id": "PV-C03",
+        "descriptor_ids": [
+          "F01-PV-03"
+        ],
+        "input_ids": [
+          "PV-EM-12"
+        ],
+        "expected_outcome": "ACCEPT",
+        "status": "NOT_RUN",
+        "note": "原始 12 码点通过；补充平面每字符按 1 码点；不得把 UTF-16 单元 14 当长度依据。"
+      },
+      {
+        "case_id": "PV-C04",
+        "descriptor_ids": [
+          "F01-PV-04"
+        ],
+        "input_ids": [
+          "PV-EM-11"
+        ],
+        "expected_outcome": "REJECT",
+        "status": "NOT_RUN",
+        "note": "原始仅 11 码点，拒绝；不得因 UTF-16 单元为 12 而误接受。"
+      },
+      {
+        "case_id": "PV-C05",
+        "descriptor_ids": [
+          "F01-PV-05",
+          "F01-PV-06"
+        ],
+        "input_ids": [
+          "PV-NFC-BOTH-NFC",
+          "PV-NFC-BOTH-NFD"
+        ],
+        "expected_outcome": "ACCEPT_BOTH_NFC_EQUAL",
+        "status": "NOT_RUN",
+        "note": "双方原始均 >=12；NFC 后同为 15 码点 / 17 字节；不得因原始 17 与 15 不同而派生不同输入。"
+      },
+      {
+        "case_id": "PV-C06",
+        "descriptor_ids": [
+          "F01-PV-07",
+          "F01-PV-08"
+        ],
+        "input_ids": [
+          "PV-NFC-ONE-NFC",
+          "PV-NFC-ONE-NFD"
+        ],
+        "expected_outcome": "NFC_REJECT_NFD_ACCEPT",
+        "status": "NOT_RUN",
+        "note": "NFC 形态原始 11 拒绝；NFD 形态原始 13 通过长度阶段，NFC 后仅 11 码点也不二次检查。"
+      }
+    ]
+  },
+  "independent_review": {
+    "status": "PENDING",
+    "reviewer": null,
+    "reviewed_at": null,
+    "note": "独立复核成员由总负责人另行指派；作者不得自批；本候选在独立复核批准前保持 PENDING_INDEPENDENT_REVIEW。"
+  }
+}
