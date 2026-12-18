@@ -106,19 +106,19 @@ with TemporaryDirectory() as directory:
             assert titles[:3] == [i18n.tr("身份"), i18n.tr("基本信息"), i18n.tr("重要日期")]
             assert "7" in window.editor.birthday_status.text()
             window.editor.set_person(None)
-            menus = [action.menu() for top in window.menuBar().actions() if top.menu()
-                     for action in top.menu().actions() if action.menu()]
-            selector, = (menu for menu in menus if menu.title() == i18n.tr("界面语言（Language）"))
-            assert selector.actions() == list(window.language_actions.values())
-            assert set(window.language_actions) == {"", "zh", "en"}
-            window.language_actions[target].trigger()
+            # The interface language is chosen in Settings › General (HIG Settings).
+            selector = window.settings_window().general.language
+            assert {selector.itemData(i) for i in range(selector.count())} == {"", "zh", "en"}
+            index = selector.findData(target)
+            selector.setCurrentIndex(index)
+            selector.activated.emit(index)
             assert settings.load(settings_path).ui_language == target
             # The restart offer, with a command to start the packaged forest again.
             assert prompter.asked == [(target, True)], prompter.asked
             assert window.restart_command is None
             window.close()
         i18n.set_language("en")
-    print("Interface language menu, persistence and restart offer verified with bundled Qt", flush=True)
+    print("Interface language setting, persistence and restart offer verified with bundled Qt", flush=True)
     probe = tmp / "probe.gguf"
     probe.write_bytes(b"probe")
     run = tmp / "run"
