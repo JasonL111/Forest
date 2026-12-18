@@ -15,7 +15,7 @@ from html import escape
 from PySide6.QtCore import QMimeData, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
+    QButtonGroup, QFrame, QHBoxLayout, QLineEdit, QProgressBar,
     QPushButton, QRadioButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -136,22 +136,18 @@ class _Disclosure(QToolButton):
 
 
 class ModelPage(QWidget):
-    def __init__(self, ctl: ModelController, parent=None, pane: bool = False):
-        """``pane``: shown as a pane of the Settings window, whose title and
-        toolbar already name it, so the page has no title of its own."""
+    def __init__(self, ctl: ModelController, parent=None):
+        # A pane of the Settings window: the window title and its pane bar
+        # already name it, so the page has no title of its own.
         super().__init__(parent)
         self.ctl = ctl
         self.rows: dict[str, _ModelRow] = {}
 
-        self.title = _label(tr("本地模型"), "Display")
-        self.title.setVisible(not pane)
         self.subtitle = _label(tr("模型只在这台电脑上运行，关在不联网的沙箱里。"), "Subtitle")
         self.subtitle.setWordWrap(True)
         head = QWidget()
         hl = QVBoxLayout(head)
-        hl.setContentsMargins(4, 16 if pane else 32, 4, 16 if pane else 20)
-        hl.setSpacing(5)
-        hl.addWidget(self.title)
+        hl.setContentsMargins(4, 16, 4, 16)
         hl.addWidget(self.subtitle)
 
         # ---- status
@@ -344,6 +340,8 @@ class ModelPage(QWidget):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        # Not a Tab stop of its own; it still scrolls to the focused control.
+        self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.scroll.setWidget(holder)
         lay = QVBoxLayout(self)

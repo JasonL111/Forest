@@ -28,10 +28,9 @@ from test_gui import app, lib, model_env, wait_for, win  # noqa: E402,F401
 
 @pytest.fixture()
 def sw(win, app):
-    w = SettingsWindow(win)
+    w = win.settings_window()            # the one window 设置… opens
     yield w
     w.close()
-    w.deleteLater()
     app.processEvents()
 
 
@@ -161,7 +160,7 @@ def test_reminder_days_apply_without_a_dialog(sw, win, app):
 def test_model_pane_has_no_title_of_its_own(sw, app):
     page = sw.model
     sw.open("model")
-    assert not page.title.isVisibleTo(page) and not hasattr(page, "eyebrow")
+    assert not hasattr(page, "title") and not hasattr(page, "eyebrow")
     assert page.subtitle.isVisibleTo(page)
 
 
@@ -307,3 +306,74 @@ def test_strings_have_english(app):
         assert key in EN, key
     with i18n.language_as(i18n.EN_):
         assert i18n.tr("高级选项") == "Advanced Options"
+
+
+# ------------------------------------------------- round 1: findings 1, 4, 5
+def test_settings_command_opens_the_one_window(win, app):
+    """库 › 设置… (Ctrl+,), 今天's 提醒设置… and 助手's 本地模型 all open the
+    same window, on their pane; the main window keeps its page and person."""
+    assert win.open_person("alex-morgan")
+    page, person = win.content.currentWidget(), win.current
+    w = win.settings_window()
+    assert win.settings_window() is w and w.parent() is win
+    win.action_reminder_settings()
+    assert w.isVisible() and w.pane == "reminders"
+    win.show_model()
+    assert w.pane == "model" and w.stack.currentWidget() is win.model_page
+    w.close()
+    win.act_settings.trigger()                       # the pane shown last
+    assert w.isVisible() and w.pane == "model"
+    assert win.content.currentWidget() is page and win.current is person
+    assert win.model_page not in [win.content.widget(i) for i in range(win.content.count())]
+    w.close()
+
+
+def test_disabled_flat_buttons_look_disabled(win, app):
+    """试问一句 is off until the model is ready, and must look it (HIG: an
+    unavailable control appears dimmed)."""
+    from forest.gui import theme
+    page = win.model_page
+    page.setStyleSheet(theme.stylesheet(theme.tokens(False)))
+    b = page.btn_test
+    b.setEnabled(True)
+    on = b.grab().toImage()
+    b.setEnabled(False)
+    assert b.grab().toImage() != on
+    page.setStyleSheet("")
+
+
+def test_start_blocker_names_the_next_step(win, app, model_env):
+    ctl, add = model_env
+    page = win.model_page
+    add("new.gguf", trust=False)
+    page.rows["new.gguf"].radio.click()
+    assert not page.btn_start.isEnabled() and "信任" in page.hint.text()
+    assert page.btn_start.toolTip() == page.hint.text()
+    add("mine.gguf")
+    page.rows["mine.gguf"].radio.click()
+    assert page.btn_start.isEnabled() and page.hint.text() == ""
+    # while it runs, the model can't be switched, and the rows say why
+    ctl._set(Status("loading", "正在加载模型…"))
+    assert all(not r.radio.isEnabled() and r.radio.toolTip() for r in page.rows.values())
+    ctl._set(Status("idle", "未启动"))
+    assert all(r.radio.isEnabled() and not r.radio.toolTip() for r in page.rows.values())
+
+
+def test_tab_stops_at_every_pane_button(sw, app):
+    """Full Keyboard Access: Tab reaches each pane button, Space opens its
+    pane, and the next Tab goes into the pane (the scroll area is no stop)."""
+    sw.open("general")
+    buttons = list(sw.buttons.values())
+    buttons[0].setFocus()
+    seen = []
+    for _ in range(len(buttons)):
+        seen.append(sw.focusWidget())
+        QTest.keyClick(sw.focusWidget(), Qt.Key.Key_Tab)
+    assert seen == buttons
+    sw.buttons["model"].setFocus()
+    QTest.keyClick(sw.buttons["model"], Qt.Key.Key_Space)
+    assert sw.pane == "model" and [b.isChecked() for b in buttons] == [False, False, True]
+    sw.buttons["model"].click()                       # a second click keeps it chosen
+    assert sw.buttons["model"].isChecked()
+    QTest.keyClick(sw.buttons["model"], Qt.Key.Key_Tab)
+    assert sw.model.isAncestorOf(sw.focusWidget()) and sw.focusWidget() is not sw.model.scroll

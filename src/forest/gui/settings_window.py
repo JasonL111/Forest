@@ -10,11 +10,8 @@ a content page and dialogs:
 - 提醒 (Reminders): how many days ahead 「今天」 lists people.
 - 本地模型 (Local Model): ``model_page.ModelPage`` as a pane.
 
-Use from ``MainWindow`` (one window, made on first use and kept)::
-
-    from .settings_window import SettingsWindow
-    self._settings_window = SettingsWindow(self)      # parent defaults to main_window
-    self._settings_window.open()                      # last pane, or open("model")
+``MainWindow.settings_window()`` makes it on first use and keeps it;
+``open()`` shows the pane used last, ``open("model")`` a given pane.
 
 ``SettingsWindow(main_window, parent=None)`` reads and writes through the
 main window: ``settings``, ``models``, ``_save_settings()``,
@@ -31,7 +28,7 @@ from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QIcon, QIconEngine, QKeySequence, QPainter,
                            QPainterPath, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QStackedWidget,
+    QFrame, QHBoxLayout, QLabel, QPushButton, QStackedWidget,
     QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -298,7 +295,6 @@ class SettingsWindow(QWidget):
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.CustomizeWindowHint
                             | Qt.WindowType.WindowTitleHint | Qt.WindowType.WindowCloseButtonHint)
         self.setObjectName("SettingsWindow")
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
 
         # ---- toolbar of panes: fixed, always shows which pane is open
         self.toolbar = QFrame()
@@ -307,20 +303,19 @@ class SettingsWindow(QWidget):
         tl.setContentsMargins(12, 6, 12, 6)
         tl.setSpacing(4)
         tl.addStretch(1)
-        self.group = QButtonGroup(self)
-        self.group.setExclusive(True)
+        # Not a Qt exclusive group: Tab stops at every pane button (HIG
+        # Keyboards, Full Keyboard Access), and show_pane() keeps one checked.
         self.buttons: dict[str, _PaneButton] = {}
         for key, title, symbol in PANES:
             b = _PaneButton(key, tr(title), symbol)
             b.clicked.connect(lambda _=False, k=key: self.show_pane(k))
-            self.group.addButton(b)
             self.buttons[key] = b
             tl.addWidget(b)
         tl.addStretch(1)
 
         self.general = GeneralPane(main_window)
         self.reminders = RemindersPane(main_window)
-        self.model = ModelPage(main_window.models, pane=True)
+        self.model = ModelPage(main_window.models)
         # The model's own questions (download, trust, delete) come up over
         # this window while it is open, not behind it over the main window.
         ctl = main_window.models
@@ -353,8 +348,8 @@ class SettingsWindow(QWidget):
         for a, b in zip(order, order[1:]):
             QWidget.setTabOrder(a, b)
 
-        last = getattr(main_window.settings, "settings_pane", "")
-        self.pane = last if last in self.panes else "general"
+        # The pane shown last is kept for as long as Forest runs.
+        self.pane = "general"
         self.show_pane(self.pane, focus=False)
 
     # ------------------------------------------------------------- panes
@@ -362,9 +357,8 @@ class SettingsWindow(QWidget):
         if key not in self.panes:
             key = "general"
         self.pane = key
-        if hasattr(self.main.settings, "settings_pane"):
-            self.main.settings.settings_pane = key
-        self.buttons[key].setChecked(True)
+        for k, b in self.buttons.items():
+            b.setChecked(k == key)
         pane = self.panes[key]
         self.stack.setCurrentWidget(pane)
         self.setWindowTitle(self.buttons[key].text())   # HIG: the title is the pane's

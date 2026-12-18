@@ -388,17 +388,14 @@ EN: dict[str, str | tuple[str, str]] = {
     "退出": "Quit",
     "回收站…": "Trash…",
     "设置": "Settings",
-    "本地模型…": "Local model…",
     "提醒设置…": "Reminder Settings…",
-    "界面语言（Language）": "Language",
     "跟随系统": "System default",
     "界面语言已经是这个了。": "forest is already in this language.",
     "下次启动 forest 时换成新的界面语言。": "The new language takes effect the next time forest starts.",
     "现在重启": "Restart Now",
     "稍后": "Later",
     "中文字体": "Chinese font",
-    "添加到应用菜单": "Add to application menu",
-    "卸载 forest…": "Uninstall forest…",
+    "添加到应用菜单": "Add to Application Menu",
     "{shown} / {n} 人": ("{shown} of {n} person", "{shown} of {n} people"),
     "{n} 人": ("{n} person", "{n} people"),
     "，{n} 个文件无法打开": (", {n} file can't be opened", ", {n} files can't be opened"),
@@ -407,10 +404,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "选择图片…": "Choose Picture…",
     "头像已更新": "Photo updated",
     "已添加到应用菜单": "Added to the application menu",
-    "在应用菜单的「办公」里能找到 forest，它启动的是 {image}。以后把这个文件挪了位置或换了新版本，再点一次「添加到应用菜单」就行。「卸载 forest…」会把菜单项一起删掉。":
-        "forest is now under “Office” in the application menu and starts {image}. If you move that file "
-        "or get a new version, just click “Add to application menu” again. “Uninstall forest…” removes "
-        "the menu entry too.",
     "不是库目录": "Not a Library Folder",
     "发现未清理的保存临时文件，可能含有未保存的笔记。请检查 people/.forest-*.tmp。":
         "Found leftover temporary files from saving that may contain unsaved notes. Please check people/.forest-*.tmp.",
@@ -420,7 +413,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "头像已移除": "Photo removed",
     "没有可移除的头像": "No photo to remove",
     "已记在往来记录里，检查后保存。": "Logged under 往来记录 (contacts); check it, then save.",
-    "已在应用菜单里": "In the application menu",
     "没有要删的": "Nothing to delete",
     "没有找到 forest 在这台电脑上放的东西。": "Found nothing that forest has put on this computer.",
     "笔记库": "Notes library",
@@ -1164,7 +1156,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "问题": "Question",
     "补充说明": "Details",
     "消息类型": "Message Type",
-    "Enter 发送，Shift+Enter 换行": "Enter to send, Shift+Enter for a new line",
     "按 Esc 停止": "Press Esc to stop",
     "重试": "Try Again",
     "可以点「模型管理」查看。": "Click Manage Models to check.",
@@ -1182,8 +1173,8 @@ EN: dict[str, str | tuple[str, str]] = {
     "通用": "General",
     "提醒": "Reminders",
     "界面语言": "Language",
-    "应用菜单": "Application menu",
-    "提前列出": "List Ahead",
+    "应用菜单": "App menu",
+    "提前列出": "List ahead",
     "界面语言在 Forest 重新打开后生效。中文字体立即生效。": "A new language is used once Forest opens again. The Chinese font changes right away.",
     "Forest 已在应用菜单的「办公」里。": "Forest is in the Office section of the application menu.",
     "在应用菜单里加一项，启动这个 AppImage。": "Adds an item to the application menu that starts this AppImage.",
@@ -1386,8 +1377,15 @@ EN: dict[str, str | tuple[str, str]] = {
     # ---- hig:person (new strings for this area go here)
     # ---- end hig:person
     # ---- hig:settings-model (new strings for this area go here)
+    "卸载 Forest…": "Uninstall Forest…",
+    "在应用菜单的「办公」里能找到 Forest，它启动的是 {image}。以后把这个文件挪了位置或换了新版本，"
+    "再到「设置 › 通用」里点一次「添加到应用菜单」就行。「库 › 卸载 Forest…」会把菜单项一起删掉。":
+        "Forest is now under “Office” in the application menu and starts {image}. If you move that file "
+        "or get a new version, click “Add to Application Menu” in Settings › General again. "
+        "Library › Uninstall Forest… removes the menu entry too.",
     # ---- end hig:settings-model
     # ---- hig:assistant-capture (new strings for this area go here)
+    "Ctrl+Enter 发送": "Ctrl+Enter to send",
     # ---- end hig:assistant-capture
     # ---- hig:import (new strings for this area go here)
     # ---- end hig:import

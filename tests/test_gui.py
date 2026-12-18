@@ -136,6 +136,11 @@ class FakePrompter:
         self.asked.append(("info", title))
         self.info_text = text
 
+    def choice(self, parent, title, text, choices):
+        self.asked.append(("choice", title, [key for key, _label, _kind in choices]))
+        self.choice_text = text
+        return self._next("choice", "cancel")
+
     def language_restart(self, parent, lang, can_restart):
         self.asked.append(("language_restart", lang, can_restart))
         return self._next("language_restart", "later")
@@ -206,8 +211,10 @@ def test_list_search_and_tags(win):
 def test_opening_a_non_library_is_refused(win, tmp_path):
     (tmp_path / "empty").mkdir()
     assert not win.open_library(tmp_path / "empty")
-    assert "info" in win.prompter.kinds()
-    text = win.prompter.info_text.replace("\u200b", "")
+    # It says why and offers the next steps; an empty folder can become a
+    # library at once.  Cancel is the answer when nothing is chosen.
+    assert win.prompter.asked[-1] == ("choice", "不是库目录", ["cancel", "create", "other"])
+    text = win.prompter.choice_text.replace("\u200b", "")
     assert "里面有 people 文件夹" in text
     assert str((tmp_path / "empty").resolve()) in text
     assert "软链接" not in text
@@ -218,7 +225,7 @@ def test_choosing_the_people_folder_opens_the_library(win, lib, tmp_path):
     shutil.copytree(lib, other)
     assert win.open_library(other / "people")
     assert win.library.root == other.resolve()
-    assert "info" not in win.prompter.kinds()
+    assert "info" not in win.prompter.kinds() and "choice" not in win.prompter.kinds()
 
 
 def test_symlinked_people_is_refused_and_says_why(win, lib, tmp_path):
@@ -229,19 +236,19 @@ def test_symlinked_people_is_refused_and_says_why(win, lib, tmp_path):
     assert not win.open_library(other)
     assert not win.open_library(other / "people")
     assert win.library.root == lib.resolve()
-    assert "软链接" in win.prompter.info_text
+    assert "软链接" in win.prompter.choice_text
 
 
 def test_missing_folder_says_so(win, tmp_path):
     assert not win.open_library(tmp_path / "gone")
-    assert "找不到这个文件夹" in win.prompter.info_text
+    assert "找不到这个文件夹" in win.prompter.choice_text
 
 
 def test_long_paths_can_wrap_in_the_message(win, tmp_path):
     deep = tmp_path / ("a" * 40) / ("b" * 40)
     deep.mkdir(parents=True)
     assert not win.open_library(deep)
-    assert "/\u200b" in win.prompter.info_text
+    assert "/\u200b" in win.prompter.choice_text
 
 
 # ----------------------------------------------------------------- pickers
@@ -962,9 +969,12 @@ def test_show_reminders_asks_about_unsaved_edits(win, lib):
 
 
 def test_reminder_settings_are_saved(win, tmp_path):
-    win.prompter.queue("reminder_settings", 3)
-    win.action_reminder_settings()
-    assert win.prompter.asked[-1] == ("reminder_settings", 7)
+    win.action_reminder_settings()                       # 今天's 提醒设置…: the Reminders pane
+    pane = win.settings_window().reminders
+    assert win.settings_window().pane == "reminders" and pane.due.value() == 7
+    pane.due.setValue(3)
+    pane.apply()
+    win.settings_window().close()
     assert [c.person.stem for c in win.reminders.contacts] == ["chen-yu"]
     # Within 3 days: Lena (in 3 days), not Alex (in 5).
     assert [u.person.stem for u in win.reminders.upcoming] == ["lena-fischer"]
@@ -1139,12 +1149,10 @@ def test_chinese_font_setting(win, tmp_path):
     from forest import settings as settings_mod
     from forest.gui import theme
     assert win.settings.chinese_font == "sourcehan"
-    assert win.font_actions["sourcehan"].isChecked()
-    win.font_actions["wenkai"].trigger()
+    win.action_chinese_font("wenkai")                    # 设置 › 通用 › 中文字体
     assert win.settings.chinese_font == "wenkai"
-    assert win.font_actions["wenkai"].isChecked() and not win.font_actions["sourcehan"].isChecked()
     assert settings_mod.load(tmp_path / "cfg" / "settings.json").chinese_font == "wenkai"
-    win.font_actions["sourcehan"].trigger()
+    win.action_chinese_font("sourcehan")
     assert settings_mod.load(tmp_path / "cfg" / "settings.json").chinese_font == "sourcehan"
     assert set(theme.CHINESE_FONTS) == set(settings_mod.CHINESE_FONTS)
 
@@ -1158,17 +1166,15 @@ def test_ui_language_setting(win, tmp_path, monkeypatch):
     win.relaunch_command = lambda: ["/usr/bin/python3", "-I", "-m", "forest"]
     win.show()
     assert win.settings.ui_language == ""
-    assert win.language_actions[""].isChecked()
-    win.language_actions["en"].trigger()
+    win.action_ui_language("en")                         # 设置 › 通用 › 界面语言
     assert win.settings.ui_language == "en"
-    assert win.language_actions["en"].isChecked() and not win.language_actions[""].isChecked()
     assert settings_mod.load(tmp_path / "cfg" / "settings.json").ui_language == "en"
     # Asked in the new language whether to restart; 稍后 keeps this window as it was built.
     assert win.prompter.asked[-1] == ("language_restart", "en", True)
     assert win.restart_command is None and win.isVisible()
     assert i18n.language() == "zh"
     # Back to the system language (Chinese here): nothing to restart for.
-    win.language_actions[""].trigger()
+    win.action_ui_language("")
     assert settings_mod.load(tmp_path / "cfg" / "settings.json").ui_language == ""
     assert win.prompter.kinds().count("language_restart") == 1
 
@@ -1181,7 +1187,7 @@ def test_ui_language_restart_now_closes_like_quit(win, tmp_path):
     stopped = []
     win.models.stop = lambda wait=False: stopped.append(wait)
     win.prompter.queue("language_restart", "restart")
-    win.language_actions["en"].trigger()
+    win.action_ui_language("en")
     # The same close as quitting: the model was stopped (and waited for), then __main__ execs.
     assert win.restart_command == cmd
     assert stopped == [True]
@@ -1201,15 +1207,15 @@ def test_ui_language_restart_waits_for_unsaved_changes(win):
     # 取消 on "save changes?" cancels the restart too.
     win.prompter.queue("language_restart", "restart")
     win.prompter.queue("unsaved", "cancel")
-    win.language_actions["en"].trigger()
+    win.action_ui_language("en")
     assert win.prompter.kinds()[-2:] == ["language_restart", "unsaved"]
     assert win.restart_command is None and stopped == []
     assert win.editor.has_changes()
     # 保存 saves first, then the window closes for the restart.
-    win.language_actions["zh"].trigger()
+    win.action_ui_language("zh")
     win.prompter.queue("language_restart", "restart")
     win.prompter.queue("unsaved", "save")
-    win.language_actions["en"].trigger()
+    win.action_ui_language("en")
     assert win.restart_command == cmd and stopped == [True]
     assert "Cascade Timber" in (win.library.root / "people" / "lena-fischer.md").read_text(encoding="utf-8")
 
@@ -1218,7 +1224,7 @@ def test_ui_language_without_a_restart_command(win):
     win.relaunch_command = lambda: None
     win.show()
     win.prompter.queue("language_restart", "restart")     # cannot be chosen without a command
-    win.language_actions["en"].trigger()
+    win.action_ui_language("en")
     assert win.prompter.asked[-1] == ("language_restart", "en", False)
     assert win.restart_command is None and win.isVisible()
 
@@ -1230,7 +1236,7 @@ def test_ui_language_not_saved_means_no_restart(win, monkeypatch):
     def fail(*a, **k):
         raise OSError("read-only")
     monkeypatch.setattr(settings_mod, "save", fail)
-    win.language_actions["en"].trigger()
+    win.action_ui_language("en")
     assert "language_restart" not in win.prompter.kinds()
     assert win.restart_command is None
 
@@ -1248,15 +1254,15 @@ def test_language_restart_dialog_speaks_the_new_language(app, monkeypatch):
     i18n.set_language("zh")
     p = dialogs.Prompter()
     assert p.language_restart(None, "en", True) == "later"
-    assert seen[-1] == ("Restart forest now?", ["Restart now", "Later"], ["later"])
+    assert seen[-1] == ("Restart Forest Now?", ["Restart Now", "Later"], ["later"])
     assert i18n.language() == "zh"                        # only the dialog was in English
     assert p.language_restart(None, "en", False) == "later"
     assert seen[-1][1] == ["OK"]
     i18n.set_language("en")
     p.language_restart(None, "zh", True)
-    assert seen[-1] == ("现在重启 forest 吗？", ["现在重启", "稍后"], ["later"])
+    assert seen[-1] == ("现在重启 Forest 吗？", ["现在重启", "稍后"], ["later"])
     p.language_restart_failed(None, "zh")
-    assert seen[-1][0] == "没能重新打开 forest"
+    assert seen[-1][0] == "没能重新打开 Forest"
     assert i18n.language() == "en"
     i18n.set_language("zh")
 
@@ -1296,7 +1302,7 @@ def test_english_window_has_no_chinese_in_menus(app, lib, tmp_path, monkeypatch)
         allowed = {"中文"}   # the language and font names are written in themselves
         cjk = [t for t in texts if re.search(r"[\u4e00-\u9fff]", t) and t not in allowed]
         assert not cjk, cjk
-        assert "Settings" in texts
+        assert "Settings…" in texts
         w.close()
     finally:
         i18n.set_language("zh")
@@ -1402,20 +1408,23 @@ def bwrap_ok():
     return r.returncode == 0
 
 
-def test_model_lives_in_settings_menu(win, app):
+def test_model_lives_in_the_settings_window(win, app):
+    """HIG Settings: one 设置… command (Ctrl+,) for one Settings window, in
+    库 above 退出; no menu of its own beside it."""
     menus = {a.text(): a.menu() for a in win.menuBar().actions()}
-    assert list(menus) == ["库", "设置"]
-    items = [a.text() for a in menus["设置"].actions() if not a.isSeparator()]
-    assert items == ["本地模型…", "提醒设置…", "中文字体", "界面语言（Language）", "添加到应用菜单", "卸载 forest…"]
-    assert not win.act_menu_entry.isVisible()       # only in the AppImage
-    assert win.act_model.shortcut().toString() == "Ctrl+,"
-    win.act_model.trigger()
-    assert win.content.currentWidget() is win.model_page
-    assert win.model_page.eyebrow.text() == "设置"
-    assert not win.nav_reminders.isChecked() and not win.nav_assistant.isChecked()
+    assert "设置" not in menus
+    items = [a.text() for a in menus["库"].actions() if not a.isSeparator()]
+    assert items[-3:] == ["设置…", "卸载 Forest…", "退出 Forest"]
+    assert "Ctrl+," in [k.toString() for k in win.act_settings.shortcuts()]
+    page = win.content.currentWidget()
+    win.act_settings.trigger()
+    assert win.settings_window().isVisible() and win.content.currentWidget() is page
+    win.settings_window().close()
     win.show_assistant()
     win.assistant_page.btn_model.click()                 # 本地模型 on the assistant page
-    assert win.content.currentWidget() is win.model_page
+    assert win.settings_window().isVisible() and win.settings_window().pane == "model"
+    assert win.content.currentWidget() is win.assistant_page
+    win.settings_window().close()
 
 
 def test_no_stray_windows(win, app):
@@ -1437,8 +1446,6 @@ def test_no_stray_windows(win, app):
         win.open_person(name)
         assert win.show_reminders()
         assert strays() == []
-        assert win.show_model()
-        assert strays() == []
     assert not win.editor.promises.isWindow()
 
 
@@ -1454,8 +1461,8 @@ def test_uninstall_from_settings_menu(win, app, lib, tmp_path, monkeypatch):
     state = Path(os.environ["XDG_STATE_HOME"]) / "forest"
     state.mkdir(parents=True, exist_ok=True)
     before = snapshot(lib)
-    menu = {a.text(): a.menu() for a in win.menuBar().actions()}["设置"]
-    assert [a.text() for a in menu.actions() if not a.isSeparator()][-1] == "卸载 forest…"
+    menu = {a.text(): a.menu() for a in win.menuBar().actions()}["库"]
+    assert win.act_uninstall in menu.actions() and win.act_uninstall.text() == "卸载 Forest…"
     win.act_uninstall.trigger()                          # answer: 取消
     kind, labels, keep = win.prompter.asked[-1]
     assert kind == "uninstall" and labels[:3] == ["模型和记录", "设置", "日志"]
@@ -1481,12 +1488,13 @@ def test_appimage_menu_entry_and_uninstall(win, app, lib, tmp_path, monkeypatch)
     win.appimage = image
     entry = Path(os.environ["XDG_DATA_HOME"]) / "applications" / "forest.desktop"
     assert not entry.exists()                            # nothing is added on its own
-    win._update_menu_entry_action()
-    assert win.act_menu_entry.isVisible() and win.act_menu_entry.text() == "添加到应用菜单"
-    win.act_menu_entry.trigger()
+    general = win.settings_window().general              # 设置 › 通用 › 应用菜单
+    general.load()
+    assert not general.menu_card.isHidden() and not general.btn_menu.isHidden()
+    general.btn_menu.click()
     assert win.prompter.asked[-1] == ("info", "已添加到应用菜单") and str(image) in win.prompter.info_text
     assert f'Exec="{image}"' in entry.read_text()
-    assert win.act_menu_entry.text() == "已在应用菜单里" and not win.act_menu_entry.isEnabled()
+    assert general.btn_menu.isHidden() and "已在应用菜单" in general.menu_state.text()
     win.prompter.queue("uninstall", True)
     assert win.action_uninstall()
     kind, labels, keep = next(a for a in win.prompter.asked if a[0] == "uninstall")
@@ -1498,8 +1506,10 @@ def test_appimage_menu_entry_and_uninstall(win, app, lib, tmp_path, monkeypatch)
 
 
 def test_model_page_lists_presets(win, app):
+    page = win.content.currentWidget()
     assert win.show_model()
-    assert win.content.currentWidget() is win.model_page and not hasattr(win, "nav_model")
+    assert win.content.currentWidget() is page and not hasattr(win, "nav_model")
+    assert win.settings_window().stack.currentWidget() is win.model_page
     page = win.model_page
     assert len(page.rows) == 3
     assert all("未下载" in r.detail.text() for r in page.rows.values())
@@ -1508,7 +1518,7 @@ def test_model_page_lists_presets(win, app):
     assert not page.btn_start.isEnabled() and "先下载" in page.hint.text()
     win.models.start()
     assert win.models.status.phase == "failed" and "还没有模型文件" in page.state.text()
-    assert win.show_reminders() and win.content.currentWidget() is not win.model_page
+    win.settings_window().close()
 
 
 @pytest.mark.skipif(not bwrap_ok(), reason="bwrap can't make a sandbox here")
@@ -1646,6 +1656,7 @@ def test_delete_model_from_its_row(win, app, model_env):
     (ctl.store.dir / preset).write_bytes(b"pretend preset")
     ctl.models_changed.emit()
     win.show_model()
+    app.processEvents()                                  # rows rebuilt on show are shown
     page = win.model_page
     assert not page.rows[ctl.store.list()[1].name].delete.isVisibleTo(page)   # not downloaded: no button
     row = page.rows["mine.gguf"]
@@ -1817,16 +1828,15 @@ def test_packaged_window_contract(win):
 
 
 def test_library_menu_owns_contact_actions(win):
-    top = win.menuBar().actions()
-    assert [action.text() for action in top] == ["库", "设置"]
-    menu = top[0].menu()
-    assert [a for a in menu.actions() if a in (win.act_save, win.act_reload, win.act_bin)] == [
-        win.act_save, win.act_reload, win.act_bin]
-    assert win.act_new in win.actions() and win.act_new not in menu.actions()
+    top = {action.text(): action.menu() for action in win.menuBar().actions()}
+    library, contact = top["库"], top["联系人"]
+    assert win.act_bin in library.actions() and win.act_new in library.actions()
+    assert [a for a in contact.actions() if a in (win.act_save, win.act_reload)] == [
+        win.act_save, win.act_reload]
     assert win.act_new.shortcut().toString() == "Ctrl+N"
     win.select("lena-fischer")
     assert win.editor.btn_contact.isVisible() or not win.isVisible()
-    assert win.editor.btn_contact.text() == "记一次互动" and win.editor.btn_exchange.text() == "记一次往来"
+    assert win.editor.btn_contact.text() == "记一次互动…" and win.editor.btn_exchange.text() == "记一次往来…"
 
 
 def test_delete_at_profile_bottom_uses_recoverable_trash(win, lib, app, monkeypatch):
@@ -1847,19 +1857,9 @@ def test_delete_at_profile_bottom_uses_recoverable_trash(win, lib, app, monkeypa
     assert button.isVisible() and button.isEnabled()
     assert win.editor.column_lay.itemAt(win.editor.column_lay.count() - 1).widget() is button
 
-    confirmation = []
-    def confirm(parent, title, text, action):
-        confirmation.append((title, text, action))
-        return len(confirmation) == 2
-
-    monkeypatch.setattr(storage, "confirm", confirm)
+    # Undoable, so no alert (HIG Alerts): it goes at once, with 撤销 in the notice.
     button.click()
-    assert win.current.stem == "chen-yu" and win.editor.has_changes()
-    assert snapshot(lib / "people") == notes_before
-    assert win.library.trashed() == []
-
-    button.click()
-    assert len(confirmation) == 2 and all(row[2] == "移入回收站" for row in confirmation)
+    assert win.current is None and win.notice.action.text() == "撤销"
     assert not button.isEnabled() and not button.isVisible()
     expected = {name: data for name, data in notes_before.items() if name != "chen-yu.md"}
     assert snapshot(lib / "people") == expected
@@ -2207,7 +2207,7 @@ def test_contact_group_and_one_email_is_one_plain_line(win, lib):
     win.select("lena-fischer")
     titles = [w.text() for w in win.editor.column.findChildren(QtWidgets.QLabel)
               if w.objectName() == "CardTitle"]
-    assert titles[:5] == ["身份", "基本信息", "重要日期", "联系方式", "待跟进事项"]
+    assert titles[:5] == ["身份", "基本信息", "重要日期", "联系方式", "工作"]
     email = win.editor.binding("email").widget
     assert isinstance(email, TagEdit)
     email.add("lena@example.de")
@@ -2540,11 +2540,11 @@ def test_profile_dates_layout_and_live_age(win, lib):
     titles = [w.text() for w in ed.column.findChildren(QtWidgets.QLabel)
               if w.objectName() == "CardTitle" and not w.isHidden()]
     assert titles[:3] == ["身份", "基本信息", "重要日期"]
-    assert titles[-1] == "其他" and "相识" not in titles
+    assert titles[-3:] == ["其他", "待跟进事项", "人情往来"] and "相识" not in titles
     assert other_labels(win)[:3] == ["认识日期", "经过", "介绍人"]
     birthday = ed.binding("birthday").widget
     birthday.setText("2007/11")
-    assert ed.age_label.text() == "" and ed.age_label.placeholderText() == "未填写"
+    assert ed.age_label.text() == "" and ed.age_label.placeholderText() == "填写完整生日后自动计算"
     assert "填写完整生日" in ed.birthday_status.text()
     birthday.setText("2007/3/8")
     assert ed.age_label.text() == "19"
@@ -2624,9 +2624,10 @@ def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
     def add():
         return ed._date_rows.findChild(QtWidgets.QPushButton, "AddImportantDate")
 
-    def button(label):
-        return next(b for b in ed._date_rows.findChildren(QtWidgets.QPushButton)
-                    if not b.isHidden() and b.accessibleName() == label)
+    def button(label):          # an action in the date's ⋯ menu
+        verb, title = label.split(": ")
+        menu = ed.important_date_menus()[f"更多操作：{title}"].menu()
+        return next(a for a in menu.actions() if a.text().rstrip("…") == verb)
 
     QTimer.singleShot(0, lambda: fill("周年纪念", "2020-03-15", "yearly", 12))
     add().click()
@@ -2637,15 +2638,15 @@ def test_custom_date_add_edit_remove_and_save_in_profile(win, lib):
     assert [u.title for u in win.reminders.upcoming if u.kind == "date"] == ["周年纪念"]
     assert win.select("lena-fischer")
     QTimer.singleShot(0, lambda: fill("年度聚会", "2027-03-05", "once", 0))
-    button("编辑: 周年纪念").click()
+    button("编辑: 周年纪念").trigger()
     assert ImportantDate.decode(win.current.doc.get(KEY)[0]) == ImportantDate("年度聚会", TODAY, "once", 0)
     assert win.save_current()
-    button("删除: 年度聚会").click()
+    button("删除: 年度聚会").trigger()
     win.prompter.queue("unsaved", "discard")
     assert win.show_reminders()
     assert [u.title for u in win.reminders.upcoming if u.kind == "date"] == ["年度聚会"]
     assert win.select("lena-fischer")
-    button("删除: 年度聚会").click()
+    button("删除: 年度聚会").trigger()
     assert win.save_current()
     assert not [u for u in win.reminders.upcoming if u.kind == "date"]
 
@@ -2696,7 +2697,9 @@ def test_free_chat_requires_explicit_references_and_forgets_removed_history(win,
     page.task.buttons[prompts.TASKS.index(prompts.ASK)].click()
     page.ctl.piece.emit("Stale answer")
     page.ctl.finished.emit("", False)
-    assert not page._answer and not page.who.stems()
+    # A new task ends the conversation but keeps the people picked (HIG
+    # Feedback: no unexpected data loss); Lena's note stays switched off.
+    assert not page._answer and page.who.stems() == ["lena-fischer"]
     page.task.buttons[prompts.TASKS.index(prompts.CHAT)].click()
     page.question.setPlainText("Another chat")
     page.send()
@@ -2850,7 +2853,7 @@ def test_exchanges_card_reads_an_older_gift_table(win):
     panel = win.editor.exchanges
     assert _texts(panel) == [("2027-02-06", "送礼", "一盒枫糖", "office hour", "说他女儿会喜欢")]
     assert [h.text() for h in panel.heads] == ["日期", "类型", "内容", "场合", "备注"]
-    assert panel.row_labels[0][1].property("tone") == "soon"
+    assert panel.row_labels[0][1].property("tone") == "neutral"
     assert panel.btn_add.isVisibleTo(panel) and not panel.btn_more.isVisibleTo(panel)
     win.editor.show_page(0)
     titles = [l.text() for l in win.editor.column.findChildren(QtWidgets.QLabel) if l.objectName() == "CardTitle"]
@@ -2870,7 +2873,7 @@ def test_exchanges_newest_first_and_amount_column_only_when_used(win, lib):
         panel.btn_add.click()
     assert [t[:2] for t in _texts(panel)] == [("2026-12-12", "受助"), ("2026-12-03", "收礼"),
                                               ("2026-12-01", "送礼")]
-    assert [r[1].property("tone") for r in panel.row_labels] == ["ready", "ready", "soon"]
+    assert [r[1].property("tone") for r in panel.row_labels] == ["neutral"] * 3
     assert "金额" not in [h.text() for h in panel.heads]
     assert ed.record_exchange(dt.date(2026, 12, 6), "请客", "晚餐", "聚会", "四人", "380 元")
     assert [h.text() for h in panel.heads] == ["日期", "类型", "内容", "场合", "金额", "备注"]
@@ -3246,14 +3249,14 @@ def test_desktop_hierarchy_and_navigation(win, app, lib, dark):
     win.resize(1040, 760)
     win.show()
     for nav in (win.nav_reminders, win.nav_capture, win.nav_assistant):
-        assert nav.accessibleName() == nav.text_label.text() != ""
+        # The name a screen reader says starts with the row's text; a badge adds its count.
+        assert nav.text_label.text() != "" and nav.accessibleName().startswith(nav.text_label.text())
         nav.click()
         app.processEvents()
         assert nav.isChecked()
     for open_page, page in ((win.show_reminders, win.reminders_page),
                             (lambda: win.select("chen-yu"), win.editor),
-                            (win.show_assistant, win.assistant_page),
-                            (win.show_model, win.model_page)):
+                            (win.show_assistant, win.assistant_page)):
         assert open_page()
         app.processEvents()
         sections = [w for w in page.findChildren(QtWidgets.QLabel, "CardTitle") if w.isVisible()]
