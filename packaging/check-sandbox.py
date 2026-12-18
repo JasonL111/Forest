@@ -106,7 +106,7 @@ with TemporaryDirectory() as directory:
             assert titles[:3] == [i18n.tr("身份"), i18n.tr("基本信息"), i18n.tr("重要日期")]
             assert "7" in window.editor.birthday_status.text()
             window.editor.set_person(None)
-            # 设置 › 通用 › 界面语言, in the Settings window.
+            # 设置 › 通用 › 界面语言, in Settings › General (HIG Settings).
             prefs = window.settings_window()
             prefs.open("general")
             selector = prefs.general.language
