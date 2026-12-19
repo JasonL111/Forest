@@ -6,6 +6,7 @@ from gi.repository import Adw, GLib, Gtk
 from .. import bundle, flatpak, settings, uninstall
 from ..i18n import EN_, language_as, resolve, tr
 from ..llm.models import ModelStore, is_sha256, sha256_file
+from .accessibility import announce
 
 LANGUAGE_VALUES = settings.UI_LANGUAGES
 
@@ -106,8 +107,7 @@ class PreviewPreferences(Adw.PreferencesDialog):
 
     def _report(self, text):
         self.add_toast(Adw.Toast.new(text))
-        if hasattr(self, "announce"):
-            self.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
+        announce(self, text)
 
     def _change(self, row, _, key, apply):
         if self.updating or self.cancelled.is_set():
