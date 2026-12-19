@@ -18,6 +18,7 @@ from .capture_preview import CapturePreview
 from .preferences import PreviewPreferences
 from .profile_view import ProfileView
 from .note_typography import note_attributes
+from .profile_editor import ProfileEditor
 
 
 class Contact(Protocol):
@@ -185,6 +186,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_view = ProfileView()
         self.contact_views.add_titled(self.profile_view, "profile", "Profile")
         self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
+        self.profile_editor = ProfileEditor(self)
         self.note_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
                                     valign=Gtk.Align.START, vexpand=False)
         notes.append(self.note_stack)
@@ -426,7 +428,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self.list.select_row(previous)
             return
         self.list.select_row(row)
-        self.profile_view.clear()
+        self.profile_editor.clear()
         self.contact_views.set_visible_child_name("notes")
         self.key = c.key
         self.saved = text
@@ -435,6 +437,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.detail.set_title("Contact")
         self.identity_name.set_text(c.name)
         self.identity_avatar.set_text(c.name)
+        self.profile_editor.load_avatar()
         self.identity_subtitle.set_text(c.subtitle)
         self.identity_subtitle.set_visible(bool(c.subtitle))
         self.stack.set_visible_child_name("note")
@@ -463,13 +466,18 @@ class ForestWindow(Adw.ApplicationWindow):
         if show_profile and self.editing:
             self.contact_views.set_visible_child_name("notes")
             return
+        if not show_profile and self.profile_editor.draft and self.profile_editor.draft.dirty:
+            self.contact_views.set_visible_child_name("profile")
+            return
         self.edit_action.set_enabled(self.key is not None and not self.locked and not show_profile)
         self.edit_button.set_visible(self.edit_action.get_enabled())
         if not show_profile or self.key is None or self.locked:
-            self.profile_view.clear()
+            self.profile_editor.clear()
             return
         loader = getattr(self.session, "profile", None)
         try:
+            if self.profile_editor.open():
+                return
             result = loader(self.key, self.clock()) if loader is not None else None
         except Exception:
             result = None
@@ -561,6 +569,9 @@ class ForestWindow(Adw.ApplicationWindow):
     def _save(self) -> None:
         if self.locked or self.key is None or self.key not in self.pending:
             return
+        if self.profile_editor.draft:
+            self.profile_editor.save()
+            return
         text = self.pending[self.key]
         try:
             self.session.save(self.key, text)
@@ -593,7 +604,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self.key = None
         self.saved = ""
         self.pending.clear()
-        self.profile_view.clear()
+        self.profile_editor.clear()
+        self.profile_editor.load_avatar()
         self.contact_views.set_visible_child_name("notes")
         self._show_reading()
         for row in self.rows:

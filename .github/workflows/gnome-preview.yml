@@ -1,10 +1,11 @@
 name: GNOME preview smoke
 on:
   push:
-    branches: [work/gnome-native]
+    branches: [work/gnome-native, gnome/05-profile-editing]
     paths:
       - 'src/forest/gnome/**'
       - 'tests/gnome_smoke.py'
+      - 'tests/gnome_profile_smoke.py'
       - 'tests/gnome_capture_keyboard.py'
       - 'tests/gnome_assistant_preview.py'
       - 'tests/gnome_preferences_smoke.py'
@@ -34,6 +35,7 @@ jobs:
           GSETTINGS_BACKEND: memory
         run: |
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_smoke.py
+          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_profile_smoke.py
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_capture_keyboard.py
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_assistant_preview.py
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_preferences_smoke.py
