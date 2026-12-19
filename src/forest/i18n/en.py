@@ -6,6 +6,26 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
+    # GNOME contacts
+    "通讯录": "People",
+    "提问": "Ask",
+    "已移到回收站。": "Moved to Trash.",
+    "清空回收站…": "Empty Trash…",
+    "联系人快捷键": "Contact Shortcuts",
+    "正在移到回收站…": "Moving to Trash…",
+    "文件名（可选）": "File Name (Optional)",
+    "正在创建联系人…": "Creating contact…",
+    "清空回收站？": "Empty Trash?",
+    "将永久删除 {n} 位联系人的笔记，无法恢复。": (
+        "{n} contact note will be permanently deleted. This cannot be undone.",
+        "{n} contact notes will be permanently deleted. This cannot be undone."),
+    "正在恢复…": "Restoring…",
+    "正在永久删除…": "Deleting permanently…",
+    "已恢复联系人。": "Contact restored.",
+    "已永久删除。": "Permanently deleted.",
+    "无法移到回收站。请重新打开联系人后重试。": "Could not move to Trash. Reopen the contact and try again.",
+    "无法创建联系人。": "Could not create contact.",
+    "已创建联系人。": "Contact created.",
     # GNOME transfers
     "已加密并读回核对。联系人 {people}，文件 {files}。": "Encrypted and verified. Contacts: {people}. Files: {files}.",
     "已恢复到明文库。联系人 {people}，文件 {files}。": "Restored without encryption. Contacts: {people}. Files: {files}.",

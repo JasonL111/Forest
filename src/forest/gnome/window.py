@@ -13,7 +13,8 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
 from .help import ACCELS, PAGES, about, shortcuts, translate_menu
-from ..i18n import AUTO, language, resolve, set_language, tr
+from ..i18n import AUTO, EN_, language, resolve, set_language, tr
+from .lifecycle import ContactActions
 from .accessibility import announce
 from .today_view import TodayView
 from .assistant_preview import AssistantPreview
@@ -44,6 +45,7 @@ class ForestWindow(Adw.ApplicationWindow):
         super().__init__(application=app, title="Forest", default_width=960, default_height=680)
         self.session = session
         self.library_flow = library_flow
+        self.contacts_ui = None
         self.key: str | None = None
         self.locked = False
         self.read_failed = False
@@ -214,7 +216,12 @@ class ForestWindow(Adw.ApplicationWindow):
         self.lock_action = self._action(app, "lock", [ACCELS["lock"]], self._ask_lock)
         self.search_action = self._action(app, "search", [ACCELS["search"]], self._focus_search)
         self._show_reading()
-        self._load_contacts()
+        self._reload_contacts()
+        self.contacts_ui = ContactActions(self, app) if hasattr(session, "create_contact") else None
+        if self.contacts_ui:
+            for widget, prop in ((self.split, "collapsed"), (self.split, "show-content"),
+                                 (self.views, "visible-child-name")):
+                widget.connect("notify::" + prop, lambda *_: self.contacts_ui.update())
         today_shell = Adw.ToolbarView()
         today_shell.add_top_bar(self._narrow_only_header("today", breakpoint))
         self.today_view = TodayView(self._open_today_contact, self._focus_search, ui_language=language())
@@ -234,6 +241,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.views.add_titled_with_icon(capture_shell, "capture", tr("速记"),
                                        "forest-preview-capture-symbolic")
         self._translate_controls()
+        self.split.connect("notify::collapsed", self._navigation_titles)
         self.views.connect("notify::visible-child-name", self._view_changed)
         self._action(app, "preferences", [ACCELS["preferences"]], self._preferences)
         self._action(app, "menu", [ACCELS["menu"]], self._open_menu)
@@ -250,28 +258,64 @@ class ForestWindow(Adw.ApplicationWindow):
             self._action(app, page, [ACCELS[page]], lambda name=page: self.views.set_visible_child_name(name))
         self.connect("close-request", self._close)
 
-    def _load_contacts(self):
+    def _clear_rows(self):
+        for row in self.rows:
+            self.list.remove(row)
+            row.set_title("")
+            row.set_subtitle("")
+            row.avatar.set_text("")
+            row.contact = None
+        self.rows.clear()
+
+    def _reload_contacts(self):
+        self._clear_rows()
+        self.read_failed = False
         try:
             for c in self.session.contacts():
                 row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
                                     use_markup=False, title_lines=1, subtitle_lines=1)
-                row.add_prefix(Adw.Avatar(size=28, text=c.name, show_initials=True,
-                                          valign=Gtk.Align.CENTER))
+                row.avatar = Adw.Avatar(size=28, text=c.name, show_initials=True,
+                                          valign=Gtk.Align.CENTER)
+                row.add_prefix(row.avatar)
                 row.contact = c
                 self.rows.append(row)
                 self.list.append(row)
+                if c.key == self.key:
+                    self.list.select_row(row)
         except Exception:
             self.read_failed = True
             self._toast(tr("无法读取联系人。"))
         self._filter()
 
+    def _clear_contact(self):
+        self.key = None
+        self.saved = ""
+        self.pending.clear()
+        self.profile_editor.clear()
+        self.profile_editor.load_avatar()
+        self.contact_views.set_visible_child_name("notes")
+        self._show_reading()
+        self.identity_name.set_text("")
+        self.identity_avatar.set_text("")
+        self.identity_subtitle.set_text("")
+        self.identity_subtitle.set_visible(False)
+        self.heading.set_title("Forest")
+        self.stack.set_visible_child_name("status")
+
+    def _navigation_titles(self, *_args):
+        # Four equal-width tabs share 360 px at large text sizes. Keep the
+        # full page headings and use short English captions in the bottom bar.
+        compact = self.split.get_collapsed() and language() == EN_
+        self.views.get_page(self.split).set_title(tr("通讯录") if compact else tr("联系人"))
+        for name, title in (("today", tr("今日")), ("assistant", tr("助手")), ("capture", tr("速记"))):
+            self.page_headers[name].set_title(title)
+            caption = tr("提问") if compact and name == "assistant" else title
+            self.views.get_page(self.views.get_child_by_name(name)).set_title(caption)
+
     def reload_contacts(self):
+        # After an import: rebuild the list and keep the open contact.
         key = self.key
-        for row in self.rows:
-            self.list.remove(row)
-        self.rows.clear()
-        self.read_failed = False
-        self._load_contacts()
+        self._reload_contacts()
         if key:
             row = next((item for item in self.rows if item.contact.key == key), None)
             if row:
@@ -281,7 +325,6 @@ class ForestWindow(Adw.ApplicationWindow):
                     self._toast(tr("无法打开此联系人。"))
                 else:
                     self._show_reading()
-                self.list.select_row(row)
                 self.identity_subtitle.set_text(row.contact.subtitle)
                 self.identity_subtitle.set_visible(bool(row.contact.subtitle))
                 self._contact_view_changed()
@@ -290,10 +333,11 @@ class ForestWindow(Adw.ApplicationWindow):
     def _translate_controls(self) -> None:
         for menu in self.menus:
             translate_menu(menu, self.session if self.library_flow else None)
-        self.views.get_page(self.split).set_title(tr("联系人"))
-        for name, title in (("today", tr("今日")), ("assistant", tr("助手")), ("capture", tr("速记"))):
-            self.page_headers[name].set_title(title)
-            self.views.get_page(self.views.get_child_by_name(name)).set_title(title)
+            if self.contacts_ui:
+                section = Gio.Menu()
+                self.contacts_ui.populate_menu(section)
+                menu.get_menu_model().prepend_section(None, section)
+        self._navigation_titles()
         self.sidebar.set_title(tr("联系人"))
         self.list_header.get_title_widget().set_title(tr("联系人"))
         self.search_toggle.set_tooltip_text(tr("搜索联系人"))
@@ -506,7 +550,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self._set_save_available(self.key in self.pending)
 
     def _activate(self, _list, row) -> None:
-        if self.locked:
+        if self.locked or row.contact is None:
             return
         c = row.contact
         if c.key == self.key:
@@ -587,6 +631,8 @@ class ForestWindow(Adw.ApplicationWindow):
 
     def _show_reading(self) -> None:
         self.editing = False
+        if self.contacts_ui:
+            self.contacts_ui.update()
         self._update_heading()
         self._reset_editor("")
         self._render_reader((self.saved or tr("暂无笔记。")) if self.key is not None else "")
@@ -607,6 +653,8 @@ class ForestWindow(Adw.ApplicationWindow):
         if self.key is None or self.locked or self.editing:
             return
         self.editing = True
+        if self.contacts_ui:
+            self.contacts_ui.update()
         self._update_heading()
         self.contact_switcher.set_sensitive(False)
         self._reset_editor(self.saved)
@@ -709,19 +757,10 @@ class ForestWindow(Adw.ApplicationWindow):
         self.assistant_preview.lock()
         self.capture_preview.lock()
         self.read_failed = False
-        self.key = None
-        self.saved = ""
-        self.pending.clear()
-        self.profile_editor.clear()
-        self.profile_editor.load_avatar()
-        self.contact_views.set_visible_child_name("notes")
-        self._show_reading()
-        for row in self.rows:
-            self.list.remove(row)
-            row.set_title("")
-            row.set_subtitle("")
-            row.contact = None
-        self.rows.clear()
+        if self.contacts_ui:
+            self.contacts_ui.lock()
+        self._clear_contact()
+        self._clear_rows()
         self.search.set_text("")
         self.search_toggle.set_active(False)
         self.search.set_sensitive(False)
@@ -730,11 +769,6 @@ class ForestWindow(Adw.ApplicationWindow):
         self.lock_action.set_enabled(False)
         self._filter()
         self._set_save_available(False)
-        self.identity_name.set_text("")
-        self.identity_avatar.set_text("")
-        self.identity_subtitle.set_text("")
-        self.identity_subtitle.set_visible(False)
-        self.heading.set_title("Forest")
         self.detail.set_title("Forest")
         self.status.set_icon_name("changes-prevent-symbolic")
         self._refresh_today()
