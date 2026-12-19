@@ -6,6 +6,8 @@ on:
       - 'src/forest/gnome/**'
       - 'tests/gnome_smoke.py'
       - 'tests/gnome_capture_keyboard.py'
+      - 'tests/gnome_assistant_preview.py'
+      - 'tests/gnome_preferences_smoke.py'
       - 'tests/gnome_private_smoke.py'
       - '.github/requirements-gnome-private.txt'
       - '.github/workflows/gnome-preview.yml'
@@ -33,6 +35,8 @@ jobs:
         run: |
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_smoke.py
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_capture_keyboard.py
+          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_assistant_preview.py
+          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_preferences_smoke.py
       - name: Exercise private preview with a disposable encrypted fixture
         env:
           PYTHONPATH: src

@@ -1,0 +1,90 @@
+"""Real GTK smoke for the Assistant preview, using fictional data only."""
+from time import monotonic, sleep
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib
+
+from forest.gnome.window import ForestWindow
+from forest.llm import prompts
+from gnome_smoke import Session, capture
+
+
+def wait_for(condition, message):
+    context = GLib.MainContext.default()
+    deadline = monotonic() + 3
+    while monotonic() < deadline:
+        while context.pending():
+            context.iteration(False)
+        if condition():
+            return
+        sleep(0.01)
+    raise AssertionError(message)
+
+
+def verify():
+    app = Adw.Application(application_id="io.github.jasonl111.Forest.AssistantSmoke",
+                          flags=Gio.ApplicationFlags.NON_UNIQUE)
+    assert app.register()
+    window = ForestWindow(app, Session())
+    window.set_default_size(430, 680)
+    window.views.set_visible_child_name("assistant")
+    assistant = window.assistant_preview
+    window.present()
+    controls = (
+        (prompts.CHAT, "Your Question", "Example Reply"),
+        (prompts.ASK, "Question About a Person", "Example Answer"),
+        (prompts.DRAFT, "Message Brief", "Example Message"),
+        (prompts.TOPICS, "Meeting Details", "Example Talking Points"),
+    )
+    draft = "A fictional question."
+    try:
+        wait_for(lambda: assistant.try_button.get_width() > 0, "Run did not receive a layout")
+        for mode, prompt_title, result_title in controls:
+            assistant.mode.set_selected(prompts.TASKS.index(mode))
+            assert assistant.compose.get_title() == prompt_title
+            assert not assistant.references
+            if mode == prompts.ASK:
+                assert assistant.references_group.get_next_sibling() == assistant.compose
+                assistant.try_button.emit("clicked")
+                wait_for(lambda: assistant.error.get_visible(), "Missing reference was not explained")
+                assert assistant.pages.get_visible_child_name() == "compose"
+                assistant.picker.popup()
+                assistant.options.get_first_child().emit("clicked")
+                assert len(assistant.references) == 1
+            else:
+                assert assistant.compose.get_next_sibling() == assistant.references_group
+
+            buffer = assistant.question.get_buffer()
+            buffer.set_text(draft)
+            assistant.try_button.emit("clicked")
+            assert assistant.stop_button.get_visible()
+            wait_for(lambda: assistant.pages.get_visible_child_name() == "result",
+                     f"No result page after {mode}")
+            assert assistant.result.get_title() == result_title
+            assert assistant.answer.get_text() and assistant.answer.get_mapped()
+            assert not assistant.footer.get_visible()
+            if mode == prompts.TOPICS:
+                capture(window, "forest-gnome-assistant-result-narrow.png")
+            assistant.back_button.emit("clicked")
+            assert assistant.pages.get_visible_child_name() == "compose"
+            assert buffer.get_text(*buffer.get_bounds(), True) == draft
+            assert assistant.footer.get_visible()
+
+        assistant.try_button.emit("clicked")
+        assert assistant.source_id
+        assistant.lock()
+        assert not assistant.source_id
+        assert assistant.pages.get_visible_child_name() == "compose"
+        assert not assistant.references and not assistant.answer.get_text()
+        assert assistant.question.get_buffer().get_char_count() == 0
+        assert not assistant.try_button.get_sensitive()
+    finally:
+        window.destroy()
+
+
+if __name__ == "__main__":
+    verify()
+    print("GTK Assistant four-mode preview, result, back, and lock passed")
