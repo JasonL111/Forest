@@ -15,6 +15,7 @@ class CapturePreview(Gtk.Stack):
         self.locked = False
         self.selected = []
         self.draft = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, height_request=160,
+                                  accepts_tab=False,
                                   top_margin=12, bottom_margin=12, left_margin=12, right_margin=12)
         self.draft.update_property(
             [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],

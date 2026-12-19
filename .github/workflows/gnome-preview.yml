@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/forest/gnome/**'
       - 'tests/gnome_smoke.py'
+      - 'tests/gnome_capture_keyboard.py'
       - 'tests/gnome_private_smoke.py'
       - '.github/requirements-gnome-private.txt'
       - '.github/workflows/gnome-preview.yml'
@@ -29,7 +30,9 @@ jobs:
           GDK_BACKEND: x11
           FOREST_GNOME_SCREENSHOT_DIR: gnome-screenshots
           GSETTINGS_BACKEND: memory
-        run: xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_smoke.py
+        run: |
+          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_smoke.py
+          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_capture_keyboard.py
       - name: Exercise private preview with a disposable encrypted fixture
         env:
           PYTHONPATH: src
