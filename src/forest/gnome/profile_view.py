@@ -1,5 +1,21 @@
 """The read-only Profile pane in the GNOME contact detail."""
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, Gtk, Pango
+
+
+def _field_row(label: str, value: str) -> Adw.PreferencesRow:
+    row = Adw.PreferencesRow(title=label, use_markup=False, activatable=False,
+                             selectable=False)
+    field = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3,
+                    margin_start=14, margin_end=14, margin_top=10, margin_bottom=10)
+    caption = Gtk.Label(label=label, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
+    caption.add_css_class("caption")
+    caption.add_css_class("dim-label")
+    content = Gtk.Label(label=value, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                        selectable=True)
+    field.append(caption)
+    field.append(content)
+    row.set_child(field)
+    return row
 
 
 class ProfileView(Gtk.Box):
@@ -29,8 +45,7 @@ class ProfileView(Gtk.Box):
             if items:
                 group = Adw.PreferencesGroup(title=title)
                 for label, value in items:
-                    group.add(Adw.ActionRow(title=label, subtitle=value, use_markup=False,
-                                            activatable=False))
+                    group.add(_field_row(label, value))
                 self.append(group)
         if self.get_first_child() is None:
             self.append(Gtk.Label(label="No profile details yet.", xalign=0, wrap=True))

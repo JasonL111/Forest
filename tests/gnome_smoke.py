@@ -35,7 +35,8 @@ class Session:
 
     def profile(self, key, day):
         assert not self.locked
-        return Profile(basic=(("Residence", f"Synthetic residence {key}"),))
+        return Profile(basic=(("Residence", f"Synthetic residence <{key}>"),),
+                       other=(("Affiliation", "InternationalResearchInstitute" * 4),))
 
     def load(self, key):
         assert not self.locked
@@ -75,6 +76,14 @@ def capture(window, filename):
     assert window.get_mapped()
     xid = GdkX11.X11Surface.get_xid(window.get_surface())
     run(["import", "-window", hex(xid), str(path / filename)], check=True)
+
+
+def widget_descendants(widget):
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from widget_descendants(child)
+        child = child.get_next_sibling()
 
 
 def verify():
@@ -169,8 +178,7 @@ def verify():
         assert win.reader.get_current_uri() is None
         win.reader.select_region(0, -1)
         assert win.reader.get_selection_bounds()[-2:] == (0, len(session.notes["a"]))
-        attributes = win.reader.get_attributes()
-        formatting = attributes.get_iterator()
+        formatting = win.reader.get_attributes().get_iterator()
         assert formatting.get(Pango.AttrType.WEIGHT) is not None
         assert formatting.range()[1] == len("# 近期关注".encode())
         formatting.next()
@@ -190,6 +198,16 @@ def verify():
             subtitle.set_attributes(None)
         win.contact_views.set_visible_child_name("profile")
         assert win.profile_view.get_first_child() is not None
+        fields = {row.get_title(): row for row in widget_descendants(win.profile_view)
+                  if isinstance(row, Adw.PreferencesRow)}
+        assert set(fields) == {"Residence", "Affiliation"}
+        assert not fields["Residence"].get_activatable()
+        value = fields["Residence"].get_child().get_last_child()
+        assert value.get_text() == "Synthetic residence <a>"
+        assert value.get_selectable() and not value.get_use_markup()
+        long_value = fields["Affiliation"].get_child().get_last_child()
+        long_value.set_attributes(larger)
+        assert long_value.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 300
         assert not win.lookup_action("edit").get_enabled()
         win.contact_views.set_visible_child_name("notes")
         assert win.profile_view.get_first_child() is None
@@ -232,8 +250,7 @@ def verify():
         assert win.list.get_first_child() is None
         assert not win.pending and win.key is None
         assert win.reader.get_text() == ""
-        locked_attributes = win.reader.get_attributes()
-        assert locked_attributes.get_iterator().get(Pango.AttrType.WEIGHT) is None
+        assert win.reader.get_attributes().get_iterator().get(Pango.AttrType.WEIGHT) is None
         assert assistant.locked and not assistant.references
         assert capture_preview.get_visible_child_name() == "locked"
         assert read(capture_preview.draft.get_buffer()) == "" and not capture_preview.selected
@@ -306,6 +323,11 @@ def verify():
                 assert narrow.list_header.get_show_start_title_buttons()
                 assert narrow.detail_header.get_show_end_title_buttons()
                 assert narrow.edit_button.get_mapped(), "narrow detail keeps its local edit control"
+                narrow.contact_views.set_visible_child_name("profile")
+                assert narrow.profile_view.get_first_child() is not None
+                assert not narrow.edit_button.get_visible()
+                narrow.contact_views.set_visible_child_name("notes")
+                assert narrow.edit_button.get_visible()
                 # Back returns to the selected list row, without losing selection.
                 selected = narrow.list.get_selected_row()
                 narrow.split.set_show_content(False)
