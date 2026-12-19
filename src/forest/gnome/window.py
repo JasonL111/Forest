@@ -12,8 +12,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
-from ..i18n import tr
 from ..i18n import AUTO, language, resolve, set_language, tr
+from .lifecycle import ContactActions
 from .today_view import TodayView
 from .assistant_preview import AssistantPreview
 from .capture_preview import CapturePreview
@@ -42,6 +42,7 @@ class ForestWindow(Adw.ApplicationWindow):
         super().__init__(application=app, title="Forest", default_width=960, default_height=680)
         self.session = session
         self.library_flow = library_flow
+        self.contacts_ui = None
         self.key: str | None = None
         self.locked = False
         self.read_failed = False
@@ -211,19 +212,12 @@ class ForestWindow(Adw.ApplicationWindow):
         self.lock_action = self._action(app, "lock", ["<Primary>l"], self._ask_lock)
         self.search_action = self._action(app, "search", ["<Primary>f"], self._focus_search)
         self._show_reading()
-        try:
-            for c in session.contacts():
-                row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
-                                    use_markup=False, title_lines=1, subtitle_lines=1)
-                row.add_prefix(Adw.Avatar(size=28, text=c.name, show_initials=True,
-                                          valign=Gtk.Align.CENTER))
-                row.contact = c
-                self.rows.append(row)
-                self.list.append(row)
-        except Exception:
-            self.read_failed = True
-            self._toast(tr("无法读取联系人。"))
-        self._filter()
+        self._reload_contacts()
+        self.contacts_ui = ContactActions(self, app) if hasattr(session, "create_contact") else None
+        if self.contacts_ui:
+            for widget, prop in ((self.split, "collapsed"), (self.split, "show-content"),
+                                 (self.views, "visible-child-name")):
+                widget.connect("notify::" + prop, lambda *_: self.contacts_ui.update())
         today_shell = Adw.ToolbarView()
         today_shell.add_top_bar(self._narrow_only_header("today", breakpoint))
         self.today_view = TodayView(self._open_today_contact, self._focus_search, ui_language=language())
@@ -246,6 +240,49 @@ class ForestWindow(Adw.ApplicationWindow):
         self.views.connect("notify::visible-child-name", self._view_changed)
         self._action(app, "preferences", ["<Primary>comma"], self._preferences)
         self.connect("close-request", self._close)
+
+    def _clear_rows(self):
+        for row in self.rows:
+            self.list.remove(row)
+            row.set_title("")
+            row.set_subtitle("")
+            row.avatar.set_text("")
+            row.contact = None
+        self.rows.clear()
+
+    def _reload_contacts(self):
+        self._clear_rows()
+        self.read_failed = False
+        try:
+            for c in self.session.contacts():
+                row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
+                                    use_markup=False, title_lines=1, subtitle_lines=1)
+                row.avatar = Adw.Avatar(size=28, text=c.name, show_initials=True,
+                                          valign=Gtk.Align.CENTER)
+                row.add_prefix(row.avatar)
+                row.contact = c
+                self.rows.append(row)
+                self.list.append(row)
+                if c.key == self.key:
+                    self.list.select_row(row)
+        except Exception:
+            self.read_failed = True
+            self._toast(tr("无法读取联系人。"))
+        self._filter()
+
+    def _clear_contact(self):
+        self.key = None
+        self.saved = ""
+        self.pending.clear()
+        self.profile_view.clear()
+        self.contact_views.set_visible_child_name("notes")
+        self._show_reading()
+        self.identity_name.set_text("")
+        self.identity_avatar.set_text("")
+        self.identity_subtitle.set_text("")
+        self.identity_subtitle.set_visible(False)
+        self.heading.set_title("Forest")
+        self.stack.set_visible_child_name("status")
 
     def _translate_controls(self) -> None:
         for menu in self.menus:
@@ -271,28 +308,21 @@ class ForestWindow(Adw.ApplicationWindow):
         self.contact_views.get_page(self.profile_view).set_title(tr("资料"))
 
     def _app_menu(self) -> Gtk.MenuButton:
-        model = Gio.Menu()
-        model.append("Preferences", "win.preferences")
-        if self.library_flow:
-            model.append(tr("锁定资料库"), "win.lock")
-            model.append(tr("修改加密库密码…") if self.session.is_private else tr("复制到新的加密库…"),
-                         "win.password")
-            model.append(tr("关闭资料库"), "win.leave")
-            model.append(tr("键盘快捷键"), "win.shortcuts")
-        else:
-            model.append("Lock Library", "win.lock")
-        button = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Application Menu",
-                                menu_model=model)
-        button.update_property([Gtk.AccessibleProperty.LABEL], ["Application Menu"])
         button = Gtk.MenuButton(icon_name="open-menu-symbolic")
         self.menus.append(button)
         return button
 
-    @staticmethod
-    def _translate_menu(button):
+    def _translate_menu(self, button):
         model = Gio.Menu()
+        if self.contacts_ui:
+            self.contacts_ui.populate_menu(model)
         model.append(tr("设置…"), "win.preferences")
         model.append(tr("锁定资料库"), "win.lock")
+        if self.library_flow:
+            model.append(tr("修改加密库密码…") if self.session.is_private else tr("复制到新的加密库…"),
+                         "win.password")
+            model.append(tr("关闭资料库"), "win.leave")
+            model.append(tr("键盘快捷键"), "win.shortcuts")
         button.set_menu_model(model)
         button.set_tooltip_text(tr("主菜单"))
         button.update_property([Gtk.AccessibleProperty.LABEL], [tr("主菜单")])
@@ -476,7 +506,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self._set_save_available(self.key in self.pending)
 
     def _activate(self, _list, row) -> None:
-        if self.locked:
+        if self.locked or row.contact is None:
             return
         c = row.contact
         if c.key == self.key:
@@ -551,6 +581,8 @@ class ForestWindow(Adw.ApplicationWindow):
 
     def _show_reading(self) -> None:
         self.editing = False
+        if self.contacts_ui:
+            self.contacts_ui.update()
         self._update_heading()
         self._reset_editor("")
         self._render_reader((self.saved or tr("暂无笔记。")) if self.key is not None else "")
@@ -571,6 +603,8 @@ class ForestWindow(Adw.ApplicationWindow):
         if self.key is None or self.locked or self.editing:
             return
         self.editing = True
+        if self.contacts_ui:
+            self.contacts_ui.update()
         self._update_heading()
         self.contact_switcher.set_sensitive(False)
         self._reset_editor(self.saved)
@@ -642,7 +676,6 @@ class ForestWindow(Adw.ApplicationWindow):
         try:
             self.session.save(self.key, text)
         except Exception:
-            self._toast(tr("笔记未保存。更改仍保留在编辑器中。"))
             self._toast(tr("无法保存笔记。更改仍在此处。"))
             return
         self.saved = text
@@ -651,7 +684,6 @@ class ForestWindow(Adw.ApplicationWindow):
 
     def _ask_lock(self) -> None:
         if self.pending:
-            self._confirm(tr("锁定资料库？"), tr("未保存的更改将丢失。"),
             self._confirm(tr("要锁定资料库吗？"), tr("未保存的更改将会丢失。"),
                           tr("锁定资料库"), self._lock)
         else:
@@ -670,18 +702,10 @@ class ForestWindow(Adw.ApplicationWindow):
         self.assistant_preview.lock()
         self.capture_preview.lock()
         self.read_failed = False
-        self.key = None
-        self.saved = ""
-        self.pending.clear()
-        self.profile_view.clear()
-        self.contact_views.set_visible_child_name("notes")
-        self._show_reading()
-        for row in self.rows:
-            self.list.remove(row)
-            row.set_title("")
-            row.set_subtitle("")
-            row.contact = None
-        self.rows.clear()
+        if self.contacts_ui:
+            self.contacts_ui.lock()
+        self._clear_contact()
+        self._clear_rows()
         self.search.set_text("")
         self.search_toggle.set_active(False)
         self.search.set_sensitive(False)
@@ -690,11 +714,6 @@ class ForestWindow(Adw.ApplicationWindow):
         self.lock_action.set_enabled(False)
         self._filter()
         self._set_save_available(False)
-        self.identity_name.set_text("")
-        self.identity_avatar.set_text("")
-        self.identity_subtitle.set_text("")
-        self.identity_subtitle.set_visible(False)
-        self.heading.set_title("Forest")
         self.detail.set_title("Forest")
         self.status.set_icon_name("changes-prevent-symbolic")
         self._refresh_today()
@@ -711,7 +730,6 @@ class ForestWindow(Adw.ApplicationWindow):
     def _close(self, *_args) -> bool:
         if not self.pending:
             return False
-        self._confirm(tr("关闭资料库？"), tr("未保存的更改将丢失。"),
         self._confirm(tr("不保存就关闭吗？"), tr("未保存的更改将会丢失。"),
                       tr("放弃更改"), self.destroy)
         return True

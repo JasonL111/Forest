@@ -6,9 +6,26 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
+    # GNOME contacts
+    "联系人已移到回收站。": "Contact moved to Trash.",
+    "清空回收站…": "Empty Trash…",
+    "联系人快捷键": "Contact Shortcuts",
+    "正在移到回收站…": "Moving to Trash…",
+    "文件名（可选）": "File Name (Optional)",
+    "正在创建联系人…": "Creating contact…",
+    "清空回收站？": "Empty Trash?",
+    "将永久删除 {n} 位联系人的笔记，无法恢复。": (
+        "{n} contact note will be permanently deleted. This cannot be undone.",
+        "{n} contact notes will be permanently deleted. This cannot be undone."),
+    "正在恢复…": "Restoring…",
+    "正在永久删除…": "Deleting permanently…",
+    "已恢复联系人。": "Contact restored.",
+    "已永久删除。": "Permanently deleted.",
+    "无法移到回收站。请重新打开联系人后重试。": "Could not move to Trash. Reopen the contact and try again.",
+    "无法创建联系人。": "Could not create contact.",
+    "已创建联系人。": "Contact created.",
     # GNOME library
     "放弃更改": "Discard Changes",
-    "笔记未保存。更改仍保留在编辑器中。": "Could not save notes. Your changes are still here.",
     "普通资料库": "Plain Library",
     "加密资料库": "Private Library",
     "Forest 示例": "Forest Preview",
@@ -24,7 +41,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "复制到新的加密库…": "Copy to a New Private Library…",
     "新建资料库": "New Library",
     "关闭资料库？": "Close Library?",
-    "锁定资料库？": "Lock Library?",
     "未保存的更改将丢失。": "Unsaved changes will be discarded.",
     "操作失败。请检查文件夹和读写权限。": "Operation failed. Check the folder and its read and write permissions.",
     "无法访问所选文件夹。": "The selected folder is unavailable.",
