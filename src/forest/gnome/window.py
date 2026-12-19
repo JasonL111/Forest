@@ -197,11 +197,15 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_editor = ProfileEditor(self)
         self.note_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
                                     valign=Gtk.Align.START, vexpand=False)
+        self.followups = None
         self.activity = None
         if hasattr(session, "_profile_person"):
             from .activity import Activity
             self.activity = Activity(self, app)
             notes.append(self.activity)
+            from .followups import FollowUps
+            self.followups = FollowUps(self, app)
+            notes.append(self.followups)
         notes.append(self.note_stack)
         self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True, yalign=0, valign=Gtk.Align.START)
@@ -233,6 +237,8 @@ class ForestWindow(Adw.ApplicationWindow):
         today_shell = Adw.ToolbarView()
         today_shell.add_top_bar(self._narrow_only_header("today", breakpoint))
         self.today_view = TodayView(self._open_today_contact, self._focus_search, ui_language=language())
+        if self.followups:
+            self.today_view.decorate = self.followups.decorate
         today_shell.set_content(self.today_view)
         self.views.add_titled_with_icon(today_shell, "today", tr("今日"),
                                        "forest-preview-today-symbolic")
@@ -363,6 +369,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.contact_views.get_page(self.profile_view).set_title(tr("资料"))
         if self.activity:
             self.activity.render()
+            self.followups.render()
 
     def _app_menu(self) -> Gtk.MenuButton:
         button = Gtk.MenuButton(icon_name="open-menu-symbolic")
@@ -639,6 +646,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_view.render(result)
 
     def _render_reader(self, text: str) -> None:
+        if self.followups:
+            self.followups.render()
         self.reader.select_region(0, 0)
         self.reader.set_text(text)
         self.reader.set_attributes(note_attributes(text))
