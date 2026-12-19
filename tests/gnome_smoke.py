@@ -87,7 +87,12 @@ def verify():
             if not ctx.pending():
                 break
             ctx.iteration(False)
+        assert win.main_header.get_visible() and not win.switcher_bar.get_reveal()
+        assert isinstance(win.main_header.get_title_widget(), Adw.ViewSwitcher)
+        assert not win.list_header.get_show_start_title_buttons()
+        assert not win.detail_header.get_show_end_title_buttons()
         assert win.lookup_action("preferences") is not None
+        assert win.lookup_action("lock") is not None
         preferences = PreviewPreferences(language=0, due_days=7, set_language=win._set_language,
                                          set_due_days=win._set_due_days)
         preferences.language.set_selected(2)
@@ -239,6 +244,10 @@ def verify():
                 narrow.list.emit("row-activated", narrow.rows[1])
                 capture(narrow, "forest-gnome-narrow.png")
                 assert narrow.split.get_collapsed(), "narrow capture was not adaptive"
+                assert not narrow.main_header.get_visible() and narrow.switcher_bar.get_reveal()
+                assert narrow.list_header.get_show_start_title_buttons()
+                assert narrow.detail_header.get_show_end_title_buttons()
+                assert narrow.edit_button.get_mapped(), "narrow detail keeps its local edit control"
             finally:
                 narrow.destroy()
     finally:

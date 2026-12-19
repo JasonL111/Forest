@@ -60,23 +60,27 @@ class ForestWindow(Adw.ApplicationWindow):
         self.views = Adw.ViewStack(vexpand=True)
         self.views.add_titled_with_icon(self.split, "contacts", "Contacts",
                                        "forest-preview-contacts-symbolic")
-        wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        wrapper.append(self.views)
+        chrome = Adw.ToolbarView()
+        chrome.set_content(self.views)
+        self.main_header = Adw.HeaderBar()
+        self.main_header.set_title_widget(
+            Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE))
+        self.main_header.pack_end(self._app_menu())
+        chrome.add_top_bar(self.main_header)
         self.switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
-        wrapper.append(self.switcher_bar)
-        self.overlay.set_child(wrapper)
+        chrome.add_bottom_bar(self.switcher_bar)
+        self.overlay.set_child(chrome)
         breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 760sp"))
+        breakpoint.add_setter(self.main_header, "visible", False)
         breakpoint.add_setter(self.split, "collapsed", True)
         breakpoint.add_setter(self.switcher_bar, "reveal", True)
         self.add_breakpoint(breakpoint)
 
         list_view = Adw.ToolbarView()
-        list_header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="Contacts"))
-        self.lock_button = Gtk.Button(icon_name="changes-prevent-symbolic",
-                                      tooltip_text="Lock Library", action_name="win.lock")
-        self.lock_button.update_property([Gtk.AccessibleProperty.LABEL], ["Lock Library"])
-        list_header.pack_start(self.lock_button)
-        list_header.pack_start(self._preferences_button())
+        self.list_header = list_header = Adw.HeaderBar(
+            title_widget=Adw.WindowTitle(title="Contacts"),
+            show_start_title_buttons=False, show_end_title_buttons=False)
+        self._narrow_chrome(list_header, breakpoint)
         self.search_toggle = Gtk.ToggleButton(icon_name="system-search-symbolic",
                                              tooltip_text="Search Contacts")
         self.search_toggle.update_property([Gtk.AccessibleProperty.LABEL], ["Search Contacts"])
@@ -119,11 +123,12 @@ class ForestWindow(Adw.ApplicationWindow):
         scrolling.set_child(self.list)
 
         detail = Adw.ToolbarView()
-        detail_header = Adw.HeaderBar()
-        self.heading = Adw.WindowTitle(title="Forest")
-        detail_titles = self._view_titles(self.heading)
-        detail_header.set_title_widget(detail_titles)
-        breakpoint.add_setter(detail_titles, "visible-child-name", "title")
+        self.detail_header = detail_header = Adw.HeaderBar(
+            show_start_title_buttons=False, show_end_title_buttons=False)
+        self.heading = Adw.WindowTitle(title="Forest", visible=False)
+        detail_header.set_title_widget(self.heading)
+        self._narrow_chrome(detail_header, breakpoint)
+        breakpoint.add_setter(self.heading, "visible", True)
         self.save_button = Gtk.Button(label="Save", action_name="win.save")
         self.save_button.add_css_class("suggested-action")
         self.save_button.set_visible(False)
@@ -215,37 +220,20 @@ class ForestWindow(Adw.ApplicationWindow):
             self._toast("Could not read contacts.")
         self._filter()
         today_shell = Adw.ToolbarView()
-        today_header = Adw.HeaderBar()
-        today_titles = self._view_titles(Adw.WindowTitle(title="Today"))
-        today_header.set_title_widget(today_titles)
-        breakpoint.add_setter(today_titles, "visible-child-name", "title")
-        today_lock = Gtk.Button(icon_name="changes-prevent-symbolic", tooltip_text="Lock Library",
-                                action_name="win.lock")
-        today_lock.update_property([Gtk.AccessibleProperty.LABEL], ["Lock Library"])
-        today_header.pack_end(today_lock)
-        today_header.pack_end(self._preferences_button())
-        today_shell.add_top_bar(today_header)
+        today_shell.add_top_bar(self._narrow_only_header("Today", breakpoint))
         self.today_view = TodayView(self._open_today_contact, self._focus_search)
         today_shell.set_content(self.today_view)
         self.views.add_titled_with_icon(today_shell, "today", "Today",
                                        "forest-preview-today-symbolic")
         self.assistant_preview = AssistantPreview()
         assistant_shell = Adw.ToolbarView()
-        assistant_header = Adw.HeaderBar()
-        assistant_titles = self._view_titles(Adw.WindowTitle(title="Assistant"))
-        assistant_header.set_title_widget(assistant_titles)
-        breakpoint.add_setter(assistant_titles, "visible-child-name", "title")
-        assistant_shell.add_top_bar(assistant_header)
+        assistant_shell.add_top_bar(self._narrow_only_header("Assistant", breakpoint))
         assistant_shell.set_content(self.assistant_preview)
         self.views.add_titled_with_icon(assistant_shell, "assistant", "Assistant",
                                        "forest-preview-assistant-symbolic")
         self.capture_preview = CapturePreview()
         capture_shell = Adw.ToolbarView()
-        capture_header = Adw.HeaderBar()
-        capture_titles = self._view_titles(Adw.WindowTitle(title="Capture"))
-        capture_header.set_title_widget(capture_titles)
-        breakpoint.add_setter(capture_titles, "visible-child-name", "title")
-        capture_shell.add_top_bar(capture_header)
+        capture_shell.add_top_bar(self._narrow_only_header("Capture", breakpoint))
         capture_shell.set_content(self.capture_preview)
         self.views.add_titled_with_icon(capture_shell, "capture", "Capture",
                                        "forest-preview-capture-symbolic")
@@ -253,11 +241,28 @@ class ForestWindow(Adw.ApplicationWindow):
         self._action(app, "preferences", ["<Primary>comma"], self._preferences)
         self.connect("close-request", self._close)
 
-    def _preferences_button(self) -> Gtk.Button:
-        button = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Preferences",
-                            action_name="win.preferences")
-        button.update_property([Gtk.AccessibleProperty.LABEL], ["Preferences"])
+    def _app_menu(self) -> Gtk.MenuButton:
+        model = Gio.Menu()
+        model.append("Preferences", "win.preferences")
+        model.append("Lock Library", "win.lock")
+        button = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Application Menu",
+                                menu_model=model)
+        button.update_property([Gtk.AccessibleProperty.LABEL], ["Application Menu"])
         return button
+
+    def _narrow_chrome(self, header: Adw.HeaderBar, breakpoint: Adw.Breakpoint) -> None:
+        menu = self._app_menu()
+        menu.set_visible(False)
+        header.pack_end(menu)
+        breakpoint.add_setter(menu, "visible", True)
+        breakpoint.add_setter(header, "show-start-title-buttons", True)
+        breakpoint.add_setter(header, "show-end-title-buttons", True)
+
+    def _narrow_only_header(self, title: str, breakpoint: Adw.Breakpoint) -> Adw.HeaderBar:
+        header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=title), visible=False)
+        header.pack_end(self._app_menu())
+        breakpoint.add_setter(header, "visible", True)
+        return header
 
     def _preferences(self) -> None:
         dialog = PreviewPreferences(language=self.language, due_days=self.due_days,
@@ -270,13 +275,6 @@ class ForestWindow(Adw.ApplicationWindow):
     def _set_due_days(self, due_days: int) -> None:
         self.due_days = due_days
         self._refresh_today()
-
-    def _view_titles(self, title: Gtk.Widget) -> Gtk.Stack:
-        titles = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
-        titles.add_named(Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.NARROW),
-                         "switcher")
-        titles.add_named(title, "title")
-        return titles
 
     def _view_changed(self, *_args) -> None:
         if self.views.get_visible_child_name() != "assistant":
