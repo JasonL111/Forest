@@ -1,0 +1,28 @@
+name: GNOME preview smoke
+on:
+  push:
+    branches: [work/gnome-native]
+    paths:
+      - 'src/forest/gnome/**'
+      - 'tests/gnome_smoke.py'
+      - '.github/workflows/gnome-preview.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install GTK and virtual display
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon
+      - name: Exercise preview window with synthetic contacts
+        env:
+          PYTHONPATH: src
+          GSK_RENDERER: cairo
+          GSETTINGS_BACKEND: memory
+        run: xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_smoke.py
