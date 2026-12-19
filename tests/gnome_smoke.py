@@ -99,7 +99,7 @@ def verify():
         assets = (Path(__file__).resolve().parents[1] /
                   "src/forest/gnome/icons/hicolor/scalable/actions")
         for stack, pages in ((win.views, (("contacts", "contacts"), ("today", "today"),
-                                           ("assistant", "assistant"))),
+                                           ("assistant", "assistant"), ("capture", "capture"))),
                              (win.contact_views, (("notes", "notes"), ("profile", "contacts")))):
             for page_name, name in pages:
                 page = stack.get_page(stack.get_child_by_name(page_name))
@@ -129,6 +129,16 @@ def verify():
         assistant.start()
         assistant.stop()
         assert not assistant.source_id and assistant.status.get_text() == "Simulation stopped"
+        win.views.set_visible_child_name("capture")
+        capture_preview = win.capture_preview
+        capture_preview.load_sample()
+        sample = read(capture_preview.draft.get_buffer())
+        capture_preview.review()
+        assert capture_preview.get_visible_child_name() == "review"
+        capture_preview.selected[0].set_active(True)
+        assert capture_preview.selection_summary.get_text().startswith("1 selected")
+        capture_preview.back()
+        assert read(capture_preview.draft.get_buffer()) == sample and not session.writes
         assert len(win.rows) == 2, "contact construction failed"
         alex, mina = win.rows
         assert alex.get_title() == "Alex <Rivera>", "name must stay literal"
@@ -181,6 +191,8 @@ def verify():
         assert not win.pending and win.key is None
         assert win.reader.get_text() == ""
         assert assistant.locked and not assistant.references
+        assert capture_preview.get_visible_child_name() == "locked"
+        assert read(capture_preview.draft.get_buffer()) == "" and not capture_preview.selected
         assert read(assistant.question.get_buffer()) == "" and not assistant.source_id
         win.views.set_visible_child_name("today")
         assert win.today_view.status.get_title() == "Library Locked"
