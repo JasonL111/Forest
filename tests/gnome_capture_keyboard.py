@@ -7,6 +7,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
+from forest.i18n import EN_, set_language
 from forest.gnome.capture_preview import CapturePreview
 
 
@@ -26,6 +27,7 @@ def wait_for_allocation(*widgets):
 
 def verify():
     Adw.init()
+    set_language(EN_)
     window = Adw.Window(default_width=430, default_height=680)
     capture = CapturePreview()
     window.set_content(capture)
