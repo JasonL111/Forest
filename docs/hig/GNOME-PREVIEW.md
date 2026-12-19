@@ -1,49 +1,51 @@
 # Forest on GNOME: native design preview
 
-This is a separate, opt-in design preview. The existing Qt application,
-distributions and settings remain the supported Forest. No real library can
-be opened in the preview; it creates and deletes a temporary fictional library
-on each run. Editing and saving exercise the existing Forest library code.
+This is an opt-in GTK 4/libadwaita preview, not a release. Forest's supported
+Qt launcher, packages, data format and security settings remain unchanged.
 
-## Run from a source checkout
+| Screen | What can be tried |
+| --- | --- |
+| Contacts | Search the fictional library, switch Notes/Profile, and edit, save or discard a synthetic note. |
+| Today | Browse reminders on the fixed demo date and open a related contact. Preferences are session-only. |
+| Assistant | Switch modes, select fictional references, and simulate or stop a reply. No model or network call runs. |
+| Capture | Review fixed fictional suggestions. Nothing is filed or archived; no microphone or dictation. |
 
-Use Python 3.13 with PyGObject, GTK 4, libadwaita 1.5 or later, and Forest's
-existing Python core dependencies available to that same interpreter:
+## Run safely from source
 
-    PYTHONPATH=src python3.13 -m forest.gnome
+Use Python 3.13 with PyGObject, GTK 4, libadwaita 1.5+, and Forest's existing
+core dependencies available to that interpreter. From the checkout root:
 
-The preview has contact navigation, search, note editing, save/discard, and a
-demonstration of clearing the visible UI on lock. It is not a replacement for
-password unlock, idle/session lock, Today, Capture, Assistant, dictation,
-native portal access or an installed build.
+```sh
+PYTHONPATH=src python3.13 -m forest.gnome
+```
 
-## GNOME design direction
+Do not pass a library path. The launcher rejects arguments and creates a fresh
+temporary fictional library for each run; normal exit removes it. The visible
+lock demonstration clears the preview, but does not establish authenticated
+desktop/idle/suspend lock or private-vault support.
 
-- Start with GNOME's [HIG](https://developer.gnome.org/hig/) and use GTK 4 and
-  libadwaita controls directly. Do not reuse the old Qt layout as a blueprint.
-- Wide windows use a contact list and detail split. Narrow windows use native
-  back navigation and preserve context. Both follow the system theme, text
-  scale and contrast. Keep the Forest identity.
-- The supported app must retain the current core features, library format,
-  and isolation and permission policies. Any missing security equivalence
-  keeps that relevant capability disabled in the preview.
-- Have QA verify with the existing regression CI first. Then run one focused
-  GNOME desktop pass (wide/narrow, keyboard/focus, Orca, light/dark/high
-  contrast and large text). Portal and encrypted/session lock parity are
-  mandatory before accepting real libraries.
+## Evidence and desktop checks
 
-## Circle readiness is separate from the design preview
+- On `6a21f964`, [GTK smoke run 50432975257](https://github.com/JasonL111/Forest/actions/runs/50432975257)
+  passed and published [screenshot artifact 17285998858](https://github.com/JasonL111/Forest/actions/runs/50432975257/artifacts/17285998858).
+  This is headless GTK evidence, **not** an installable build or GNOME Wayland sign-off.
+- The earlier [x86_64 Flatpak artifact 17282275785](https://github.com/JasonL111/Forest/actions/runs/50421919451/artifacts/17282275785)
+  came from packaging commit `ff3cc3d`. Install, dependencies and permissions
+  were checked there; not a current screen build, native desktop check,
+  aarch64 result, or Flathub release. CI artifacts expire.
+- On a clean GNOME Wayland session with only synthetic data, resize wide and
+  narrow, navigate by keyboard and Orca, check focus/large text/high contrast
+  and light/dark, save/discard a fictional note, stop an Assistant simulation,
+  review Capture without saving, then lock and confirm no data remains visible.
+- The separate [Flatpak portal demo](../../flatpak/README-GNOME-PREVIEW.md)
+  should test cancel, an empty disposable fixture and a differently named
+  dummy folder on a real GNOME host. It discards the selection and never opens
+  a vault. Keep the manifest Wayland-only, with no additional filesystem,
+  network, microphone or D-Bus grants. Private-vault opening, actual desktop
+  lock/suspend events and teardown remain acceptance gates, not enabled paths.
 
-The [official criteria](https://gitlab.gnome.org/Teams/Releng/AppOrganization/-/blob/main/AppCriteria.md#circle-app-criteria)
-require more than a GNOME-looking client, including GNOME runtime on Flathub
-for x86_64 and aarch64, validated metadata, accessibility and quality.
-The existing KDE-runtime Flatpak bundle is not that submission. Track
-GNOME SDK packaging, AppStream, screenshots, icon, DOAP, code of conduct and
-license checks, and test the published builds on both architectures before
-claiming readiness.
-
-[Applications](https://gitlab.gnome.org/Teams/Circle) were closed when checked
-on 2026-12-19 UTC. The official criteria may rule primarily LLM-developed
-projects out of scope; maintainers should assess eligibility honestly and
-engage directly with review feedback. This preview does not claim or imply
-GNOME endorsement or Circle membership.
+The [GNOME HIG](https://developer.gnome.org/hig/) guides visual and interaction
+design. [Circle readiness](https://gitlab.gnome.org/Teams/Circle) is separate:
+it also requires meeting the applicable platform, packaging, accessibility
+and project criteria. The maintainer owns any application; this preview does
+not claim GNOME endorsement or Circle membership.
