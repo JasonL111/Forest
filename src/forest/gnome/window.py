@@ -36,7 +36,6 @@ class ForestWindow(Adw.ApplicationWindow):
         self.saved = ""
         self.rows: list[Gtk.ListBoxRow] = []
         self.pending: dict[str, str] = {}
-        self.switching = False
 
         self.overlay = Adw.ToastOverlay()
         self.set_content(self.overlay)
@@ -102,7 +101,7 @@ class ForestWindow(Adw.ApplicationWindow):
                                    vexpand=True, height_request=250)
         self.editor.update_property([Gtk.AccessibleProperty.LABEL], ["Notes"])
         self.editor.add_css_class("card")
-        self.editor.get_buffer().connect("changed", self._changed)
+        self._reset_editor("")
         note.append(self.editor)
 
         self.save_action = self._action(app, "save", ["<Primary>s"], self._save)
@@ -155,12 +154,27 @@ class ForestWindow(Adw.ApplicationWindow):
                                         ("Try a different search." if query else
                                          "There are no contacts in this library."))
 
+    def _reset_editor(self, text: str) -> None:
+        # Replacing the buffer detaches its undo/redo history and selection from
+        # the view. Clearing text in place could let Ctrl+Z reveal older notes.
+        old_buffer = self.editor.get_buffer()
+        handler = getattr(self, "_editor_changed_id", None)
+        if handler is not None:
+            old_buffer.disconnect(handler)
+        old_buffer.set_enable_undo(False)
+        old_buffer.set_text("")
+        buffer = Gtk.TextBuffer()
+        buffer.set_text(text)
+        buffer.set_enable_undo(True)
+        self.editor.set_buffer(buffer)
+        self._editor_changed_id = buffer.connect("changed", self._changed)
+
     def _text(self) -> str:
         buffer = self.editor.get_buffer()
         return buffer.get_text(*buffer.get_bounds(), True)
 
     def _changed(self, *_args) -> None:
-        if self.switching or self.key is None:
+        if self.key is None:
             return
         text = self._text()
         if text == self.saved:
@@ -192,9 +206,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.list.select_row(row)
         self.key = c.key
         self.saved = text
-        self.switching = True
-        self.editor.get_buffer().set_text(self.pending.get(c.key, text))
-        self.switching = False
+        self._reset_editor(self.pending.get(c.key, text))
         self._changed()
         self.heading.set_title(c.name)
         self.detail.set_title(c.name)
@@ -203,9 +215,7 @@ class ForestWindow(Adw.ApplicationWindow):
 
     def _discard_and_activate(self, row) -> None:
         self.pending.pop(self.key, None)
-        self.switching = True
-        self.editor.get_buffer().set_text(self.saved)
-        self.switching = False
+        self._reset_editor(self.saved)
         self.save_action.set_enabled(False)
         self._activate(self.list, row)
 
@@ -242,7 +252,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.key = None
         self.saved = ""
         self.pending.clear()
-        self.editor.get_buffer().set_text("")
+        self._reset_editor("")
         for row in self.rows:
             self.list.remove(row)
         self.rows.clear()
