@@ -6,22 +6,26 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
-    # GNOME preferences
-    "隐私": "Privacy",
-    "立即切换界面语言，不改变笔记内容。": "Changes the interface language immediately. Notes stay as written.",
-    "天数": "Days",
-    "仅影响今日列表。": "Only affects Today.",
-    "本地文件信任": "Local File Trust",
-    "核对手动添加的模型文件。": "Check model files you added yourself.",
-    "没有可核对的本地模型文件。": "No local model files to check.",
-    "已记录校验值，点按可重新核对。": "Checksum saved. Select to check again.",
-    "查看将删除的项目。笔记库会保留。": "Review what will be deleted. Your libraries will be kept.",
-    "无法保存设置，已恢复原值。": "Could not save settings. The previous value has been restored.",
-    "官方 SHA-256（可留空）": "Official SHA-256 (optional)",
-    "文件大小为 {size}。记录 SHA-256 后，每次加载都会核对。模型能读取选中的笔记，请只信任来源可靠的文件。":
-        "File size: {size}. Forest checks the saved SHA-256 each time it loads the file. "
-        "Models can read selected notes. Only trust files from a reliable source.",
-    "已记录校验值。": "Checksum saved.",
+    # GNOME contacts
+    "通讯录": "People",
+    "提问": "Ask",
+    "已移到回收站。": "Moved to Trash.",
+    "清空回收站…": "Empty Trash…",
+    "联系人快捷键": "Contact Shortcuts",
+    "正在移到回收站…": "Moving to Trash…",
+    "文件名（可选）": "File Name (Optional)",
+    "正在创建联系人…": "Creating contact…",
+    "清空回收站？": "Empty Trash?",
+    "将永久删除 {n} 位联系人的笔记，无法恢复。": (
+        "{n} contact note will be permanently deleted. This cannot be undone.",
+        "{n} contact notes will be permanently deleted. This cannot be undone."),
+    "正在恢复…": "Restoring…",
+    "正在永久删除…": "Deleting permanently…",
+    "已恢复联系人。": "Contact restored.",
+    "已永久删除。": "Permanently deleted.",
+    "无法移到回收站。请重新打开联系人后重试。": "Could not move to Trash. Reopen the contact and try again.",
+    "无法创建联系人。": "Could not create contact.",
+    "已创建联系人。": "Contact created.",
     # GNOME transfers
     "已加密并读回核对。联系人 {people}，文件 {files}。": "Encrypted and verified. Contacts: {people}. Files: {files}.",
     "已恢复到明文库。联系人 {people}，文件 {files}。": "Restored without encryption. Contacts: {people}. Files: {files}.",
@@ -1556,6 +1560,22 @@ EN: dict[str, str | tuple[str, str]] = {
     "该问候了": "Time to check in",
     "待检查": "Needs Review",
     "日期或提醒无效": "Invalid date or reminder",
+    # GNOME preferences
+    "隐私": "Privacy",
+    "立即切换界面语言，不改变笔记内容。": "Changes the interface language immediately. Notes stay as written.",
+    "天数": "Days",
+    "仅影响今日列表。": "Only affects Today.",
+    "本地文件信任": "Local File Trust",
+    "核对手动添加的模型文件。": "Check model files you added yourself.",
+    "没有可核对的本地模型文件。": "No local model files to check.",
+    "已记录校验值，点按可重新核对。": "Checksum saved. Select to check again.",
+    "查看将删除的项目。笔记库会保留。": "Review what will be deleted. Your libraries will be kept.",
+    "无法保存设置，已恢复原值。": "Could not save settings. The previous value has been restored.",
+    "官方 SHA-256（可留空）": "Official SHA-256 (optional)",
+    "文件大小为 {size}。记录 SHA-256 后，每次加载都会核对。模型能读取选中的笔记，请只信任来源可靠的文件。":
+        "File size: {size}. Forest checks the saved SHA-256 each time it loads the file. "
+        "Models can read selected notes. Only trust files from a reliable source.",
+    "已记录校验值。": "Checksum saved.",
     "常规": "General",
     "提醒提前天数": "Reminder Look-Ahead",
     "在「今日」显示未来几天的计划联系": "Days ahead to show planned contacts in Today",

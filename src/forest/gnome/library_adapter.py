@@ -198,3 +198,32 @@ class LibraryAdapter:
         if not isinstance(library, PrivateLibrary):
             raise LibraryUnavailable("No private library")
         library.change_password(current, new)
+
+    def create_contact(self, name: str, stem: str = "") -> str:
+        from uuid import uuid4
+        from ..vault.naming import suggest_stem
+
+        library = self._active()
+        name = name.strip()
+        if not name:
+            raise ValueError("missing name")
+        if not stem:
+            stem = suggest_stem(name)
+            if not stem or library.exists(library.people_dir / f"{stem}.md"):
+                stem = f"contact-{uuid4().hex}"
+        return library.create_person(stem, name).stem
+
+    def trash_contact(self, key: str):
+        library = self._active()
+        if self._selected is None or self._selected.stem != key:
+            raise LibraryUnavailable("Reload this contact before moving it")
+        entry = library.trash(self._selected)
+        self._selected = None
+        self._paths.pop(key, None)
+        return entry
+
+    def trash_entries(self):
+        return sorted(self._active().trashed(), key=lambda entry: entry.deleted, reverse=True)
+
+    def remove_entry(self, entry, *, restore: bool) -> None:
+        self._active().remove_entry(entry, restore=restore)

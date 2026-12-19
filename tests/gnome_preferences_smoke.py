@@ -62,11 +62,14 @@ def layout(width, height, lang):
 
 def respond(dialog, response):
     prompt = dialog.prompt
+    # libadwaita 1.5 can leave a sheet open if clicked before its first frame.
+    settle_frames()
+    assert prompt.get_mapped()
     label = prompt.get_response_label(response)
     button = next(w for w in widget_descendants(prompt)
                   if isinstance(w, Gtk.Button) and w.get_label() == label)
     button.emit("clicked")
-    wait_for(lambda: dialog.prompt is not prompt)
+    wait_for(lambda: dialog.prompt is not prompt and not prompt.get_mapped())
 
 
 def verify(app):
@@ -141,10 +144,12 @@ def verify(app):
         respond(dialog, "confirm")
         wait_for(started.is_set)
         window._lock()
+        # Redaction is synchronous, even while the closing animation runs.
+        assert not row.get_title() and not dialog.files
         release.set()
         wait_for(finished.is_set)
         settle_frames()
-        assert not row.get_title() and not dialog.files and not window.get_visible_dialog()
+        wait_for(lambda: window.get_visible_dialog() is None)
         assert dialog.store.recorded() == {model.name: digest}
     window.destroy()
 
@@ -171,11 +176,12 @@ def verify(app):
         dialog = open_settings(window)
         assert dialog.remove_row is None and dialog.image is None
         dialog.files[0][0].emit("activated")
+        settle_frames()
         entry = dialog.prompt.get_extra_child()
         entry.set_text(digest)
         window._lock()
-        settle_frames()
-        assert not entry.get_text() and not window.get_visible_dialog()
+        assert not entry.get_text()
+        wait_for(lambda: window.get_visible_dialog() is None)
         window.destroy()
 
 
