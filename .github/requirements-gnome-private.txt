@@ -1,0 +1,7 @@
+# Ubuntu 24.04 x86_64 / system CPython 3.12 only; see PyPI release File details.
+# Keep versions aligned with .github/requirements-test.txt. PyYAML/cffi wheels
+# target cp312 here; cryptography and pycparser reuse the existing hashes.
+pyyaml==6.0.4 --hash=sha256:93bfb2459195406a518e2f487a9bbf01df240175f31e06f5a252ac6734c7bbf0
+cryptography==51.0.1 --hash=sha256:17805e0fa1d90997b0841d4091e7f96b333af9ad5807f6dfee3ea2e630f5ed54
+cffi==2.1.1 --hash=sha256:c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
+pycparser==3.12 --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
