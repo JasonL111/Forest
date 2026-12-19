@@ -82,11 +82,39 @@ def capture(window, filename):
     run(["import", "-window", hex(xid), str(path / filename)], check=True)
 
 
+def report_scaled_overflow(window, state, available):
+    """Identify both active and inactive children contributing to the width."""
+    labels = {window.views.get_child_by_name(n): f"app:{n}"
+              for n in ("contacts", "today", "assistant", "capture")}
+    labels.update({window.stack.get_child_by_name(n): f"detail:{n}"
+                   for n in ("status", "note")})
+    labels.update({window.contact_views.get_child_by_name(n): f"contact:{n}"
+                   for n in ("notes", "profile")})
+
+    def trace(widget, depth=0):
+        minimum, natural, _, _ = widget.measure(Gtk.Orientation.HORIZONTAL, -1)
+        tag = labels.get(widget, "")
+        if minimum > available or tag:
+            print(f"{'  ' * depth}{widget.__gtype__.name} {tag} "
+                  f"min={minimum} natural={natural} allocated={widget.get_width()} "
+                  f"mapped={widget.get_mapped()}", flush=True)
+        child = widget.get_first_child()
+        while child is not None:
+            if child.get_visible():
+                trace(child, depth + 1)
+            child = child.get_next_sibling()
+
+    print(f"Scaled Contacts overflow ({state}): client={available}", flush=True)
+    trace(window.overlay)
+
+
 def assert_scaled_contact_fits(window, state):
     assert window.get_surface().get_width() == 430, "Scaled smoke must remain at 430px"
     available = window.get_width()
     for widget in (window.overlay, window.contact_views, window.switcher_bar):
         minimum, _, _, _ = widget.measure(Gtk.Orientation.HORIZONTAL, -1)
+        if minimum > available or widget.get_width() > available:
+            report_scaled_overflow(window, state, available)
         assert 0 < widget.get_width() <= available and minimum <= available, (
             f"{state}: {widget.__gtype__.name} min={minimum}, "
             f"allocated={widget.get_width()}, client={available}"
