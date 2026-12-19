@@ -27,7 +27,10 @@ jobs:
         run: |
           test "$(uname -m)" = x86_64
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder dbus-x11 elfutils desktop-file-utils
+          # AppStream rasterizes the exported SVG on the host through GdkPixbuf.
+          sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder dbus-x11 elfutils desktop-file-utils librsvg2-common
+          svg_loader="$(dpkg-query -L librsvg2-common | grep '/libpixbufloader-svg\.so$')"
+          test -r "$svg_loader"
       - name: Fetch runtime and pinned sources
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
