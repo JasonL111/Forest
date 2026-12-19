@@ -208,7 +208,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.views.add_titled_with_icon(today_shell, "today", "Today", "x-office-calendar-symbolic")
         self.views.connect("notify::visible-child-name", self._view_changed)
         self._action(app, "preferences", ["<Primary>comma"], self._preferences)
-        self.connect("close-request", self._close")
+        self.connect("close-request", self._close)
 
     def _preferences_button(self) -> Gtk.Button:
         button = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Preferences",
