@@ -110,6 +110,8 @@ def verify():
             window.destroy()
             session.close()
 
+    from gnome_library_smoke import verify_flow
+    verify_flow(app)
     print("GTK encrypted synthetic fixture: read, save, reopen and lock passed")
 
 
