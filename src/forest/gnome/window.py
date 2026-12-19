@@ -336,6 +336,8 @@ class ForestWindow(Adw.ApplicationWindow):
             self._filter()
 
     def _activate_search_match(self, _entry) -> None:
+        # Gtk.SearchEntry debounces search-changed, but Enter is immediate.
+        self._filter()
         row = next((row for row in self.rows if row.get_visible()), None)
         if row is not None:
             self.list.emit("row-activated", row)

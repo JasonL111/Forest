@@ -150,6 +150,15 @@ def verify():
         assert len(win.rows) == 2, "contact construction failed"
         alex, mina = win.rows
         assert alex.get_title() == "Alex <Rivera>", "name must stay literal"
+        win.lookup_action("search").activate(None)
+        # Exercise Enter before the delayed search-changed signal can refresh rows.
+        win.search.set_text("No such contact")
+        win.search.emit("activate")
+        assert win.key is None, "Enter must not open a stale match for an empty result"
+        win.search.set_text("Mina")
+        win.search.emit("activate")
+        assert win.key == "b" and win.list.get_selected_row() is mina
+        win._close_search()
         win.views.set_visible_child_name("today")
         assert win.today_view.status.get_title() == "Nothing on the Agenda"
         win._open_today_contact("a")
