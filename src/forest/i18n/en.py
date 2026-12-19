@@ -6,6 +6,30 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
+    # GNOME library
+    "放弃更改": "Discard Changes",
+    "笔记未保存。更改仍保留在编辑器中。": "Could not save notes. Your changes are still here.",
+    "普通资料库": "Plain Library",
+    "加密资料库": "Private Library",
+    "Forest 示例": "Forest Preview",
+    "资料库已打开": "Library opened",
+    "再次输入密码": "Confirm Password",
+    "正在处理…": "Working…",
+    "关闭资料库": "Close Library",
+    "仅用于测试。请选择虚构资料库。": "For testing only. Choose a library with fictional data.",
+    "打开资料库…": "Open Library…",
+    "新建资料库…": "New Library…",
+    "键盘快捷键": "Keyboard Shortcuts",
+    "锁定资料库": "Lock Library",
+    "复制到新的加密库…": "Copy to a New Private Library…",
+    "新建资料库": "New Library",
+    "关闭资料库？": "Close Library?",
+    "锁定资料库？": "Lock Library?",
+    "未保存的更改将丢失。": "Unsaved changes will be discarded.",
+    "操作失败。请检查文件夹和读写权限。": "Operation failed. Check the folder and its read and write permissions.",
+    "无法访问所选文件夹。": "The selected folder is unavailable.",
+    "请先保存或放弃未保存的更改。": "Save or discard your changes first.",
+    "忘记密码将无法恢复资料。请单独保存密码。": "There is no password recovery. Keep your password somewhere safe.",
     # ---- Capture
     "确认前不会修改任何资料。": "Nothing is saved until you confirm.",
     "模型连接异常，请检查模型状态后重试。": "Check the model connection and try again.",
