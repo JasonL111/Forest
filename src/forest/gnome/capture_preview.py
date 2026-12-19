@@ -16,12 +16,23 @@ class CapturePreview(Gtk.Stack):
         self.selected = []
         self.draft = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, height_request=160,
                                   top_margin=12, bottom_margin=12, left_margin=12, right_margin=12)
-        self.draft.update_property([Gtk.AccessibleProperty.LABEL], ["Capture draft"])
-        self.draft.add_css_class("card")
+        self.draft.update_property(
+            [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+            ["Capture draft", "Press Control and Enter to open the sample review."],
+        )
         compose = self._page("compose", "Capture a Note",
                              "Design preview. No microphone, model, or library writing.")
-        compose.append(self.draft)
-        actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.END)
+        editor_group = Adw.PreferencesGroup(title="Draft",
+                                           description="Type a note or load a fictional example.")
+        compose.append(editor_group)
+        editor = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                    min_content_height=160, max_content_height=260,
+                                    propagate_natural_height=True)
+        editor.set_child(self.draft)
+        editor.add_css_class("card")
+        editor_group.add(editor)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+                          halign=Gtk.Align.END, margin_top=8)
         fill = Gtk.Button(label="Load Sample Draft")
         fill.connect("clicked", lambda *_: self.load_sample())
         self.draft.get_buffer().connect("changed", lambda buffer:
@@ -31,18 +42,27 @@ class CapturePreview(Gtk.Stack):
         self.review_button.add_css_class("suggested-action")
         self.review_button.connect("clicked", lambda *_: self.review())
         actions.append(self.review_button)
-        compose.append(actions)
+        editor_group.add(actions)
+        hint = Gtk.Label(label="The sample review shows fixed examples, not changes inferred from your draft.",
+                         xalign=0, wrap=True)
+        hint.add_css_class("dim-label")
+        compose.append(hint)
 
         self.review_content = self._page("review", "Review Suggestions",
                                          "Fixed fictional examples. Nothing can be saved.")
-        self.suggestions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.suggestions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.review_content.append(self.suggestions)
         self.selection_summary = Gtk.Label(xalign=0, wrap=True)
         self.selection_summary.add_css_class("dim-label")
-        self.review_content.append(self.selection_summary)
+        review_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         back = Gtk.Button(label="Back to Draft", halign=Gtk.Align.START)
         back.connect("clicked", lambda *_: self.back())
-        self.review_content.append(back)
+        self.selection_summary.set_hexpand(True)
+        self.selection_summary.set_halign(Gtk.Align.END)
+        self.selection_summary.set_valign(Gtk.Align.CENTER)
+        review_actions.append(back)
+        review_actions.append(self.selection_summary)
+        self.review_content.append(review_actions)
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self._key_pressed)
@@ -57,12 +77,14 @@ class CapturePreview(Gtk.Stack):
         clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540)
         scroll.set_child(clamp)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
-                      margin_start=24, margin_end=24, margin_top=24, margin_bottom=24)
+                      margin_start=16, margin_end=16, margin_top=24, margin_bottom=24)
         clamp.set_child(box)
         heading = Gtk.Label(label=title, xalign=0)
         heading.add_css_class("title-1")
         box.append(heading)
-        box.append(Gtk.Label(label=message, xalign=0, wrap=True))
+        description = Gtk.Label(label=message, xalign=0, wrap=True)
+        description.add_css_class("dim-label")
+        box.append(description)
         self.add_named(scroll, name)
         return box
 
@@ -101,14 +123,20 @@ class CapturePreview(Gtk.Stack):
         self.selection_summary.set_text(f"{count} selected · Preview only")
 
     def _key_pressed(self, _controller, key, _code, _modifiers):
-        if key == Gdk.KEY_Escape and self.get_visible_child_name() == "review":
+        page = self.get_visible_child_name()
+        if key == Gdk.KEY_Escape and page == "review":
             self.back()
+            return True
+        if (page == "compose" and key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
+                and _modifiers & Gdk.ModifierType.CONTROL_MASK):
+            self.review()
             return True
         return False
 
     def back(self):
         if not self.locked:
             self.set_visible_child_name("compose")
+            self._clear_suggestions()
             self.review_button.grab_focus()
 
     def lock(self):
