@@ -19,7 +19,7 @@ jobs:
       - name: Install GTK and virtual display
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common
       - name: Exercise preview window with synthetic contacts
         env:
           PYTHONPATH: src

@@ -9,7 +9,7 @@ from forest.gnome.window import ForestWindow
 from forest.llm import prompts
 from forest.gnome.profile import Profile
 from forest.gnome.preferences import PreviewPreferences
-from gi.repository import Adw, Gio, GLib
+from gi.repository import Adw, GdkPixbuf, Gio, GLib, Gtk
 
 
 @dataclass(frozen=True)
@@ -94,13 +94,25 @@ def verify():
         preferences.due.set_value(14)
         assert (win.language, win.due_days) == (2, 14)
         assert not session.writes
-        for name in ("contacts", "today", "notes"):
-            assert win.icon_theme.has_icon(f"forest-preview-{name}-symbolic")
-        for stack in (win.views, win.contact_views):
-            pages = stack.get_pages()
-            for index in range(pages.get_n_items()):
-                icon = pages.get_item(index).get_icon_name()
-                assert win.icon_theme.has_icon(icon), f"missing switcher icon: {icon}"
+        # has_icon() only checks the theme index; GTK can still draw
+        # image-missing if the runtime lacks a working SVG loader.
+        assets = (Path(__file__).resolve().parents[1] /
+                  "src/forest/gnome/icons/hicolor/scalable/actions")
+        for stack, pages in ((win.views, (("contacts", "contacts"), ("today", "today"),
+                                           ("assistant", "assistant"))),
+                             (win.contact_views, (("notes", "notes"), ("profile", "contacts")))):
+            for page_name, name in pages:
+                page = stack.get_page(stack.get_child_by_name(page_name))
+                icon = f"forest-preview-{name}-symbolic"
+                assert page.get_icon_name() == icon
+                paintable = win.icon_theme.lookup_icon(
+                    icon, None, 16, 1, Gtk.TextDirection.LTR, Gtk.IconLookupFlags.FORCE_SYMBOLIC)
+                source = paintable.get_file()
+                assert source is not None and source.get_path(), f"no real icon file: {icon}"
+                assert Path(source.get_path()).resolve() == assets / f"{icon}.svg"
+                assert paintable.is_symbolic(), f"not a symbolic icon: {icon}"
+                pixels = GdkPixbuf.Pixbuf.new_from_file(source.get_path())
+                assert (pixels.get_width(), pixels.get_height()) == (16, 16)
         win.views.set_visible_child_name("assistant")
         assistant = win.assistant_preview
         assert assistant.mode.get_selected() == prompts.TASKS.index(prompts.CHAT)

@@ -57,7 +57,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self.icon_theme.add_search_path(icon_path)
         self.views = Adw.ViewStack(vexpand=True)
         self.views.add_titled_with_icon(self.split, "contacts", "Contacts",
-                                       self._icon("avatar-default-symbolic", "contacts"))
+                                       "forest-preview-contacts-symbolic")
         wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         wrapper.append(self.views)
         self.switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
@@ -167,10 +167,10 @@ class ForestWindow(Adw.ApplicationWindow):
         note.append(self.contact_views)
         notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.contact_views.add_titled_with_icon(notes, "notes", "Notes",
-                                               self._icon("document-edit-symbolic", "notes"))
+                                               "forest-preview-notes-symbolic")
         self.profile_view = ProfileView()
         self.contact_views.add_titled_with_icon(self.profile_view, "profile", "Profile",
-                                                self._icon("avatar-default-symbolic", "contacts"))
+                                                "forest-preview-contacts-symbolic")
         self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
         label = Gtk.Label(label="Notes", xalign=0)
         label.add_css_class("title-2")
@@ -226,7 +226,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.today_view = TodayView(self._open_today_contact, self._focus_search)
         today_shell.set_content(self.today_view)
         self.views.add_titled_with_icon(today_shell, "today", "Today",
-                                       self._icon("x-office-calendar-symbolic", "today"))
+                                       "forest-preview-today-symbolic")
         self.assistant_preview = AssistantPreview()
         assistant_shell = Adw.ToolbarView()
         assistant_header = Adw.HeaderBar()
@@ -236,7 +236,7 @@ class ForestWindow(Adw.ApplicationWindow):
         assistant_shell.add_top_bar(assistant_header)
         assistant_shell.set_content(self.assistant_preview)
         self.views.add_titled_with_icon(assistant_shell, "assistant", "Assistant",
-                                       self._icon("mail-message-new-symbolic", "notes"))
+                                       "forest-preview-assistant-symbolic")
         self.views.connect("notify::visible-child-name", self._view_changed)
         self._action(app, "preferences", ["<Primary>comma"], self._preferences)
         self.connect("close-request", self._close)
@@ -437,11 +437,6 @@ class ForestWindow(Adw.ApplicationWindow):
         self.pending.pop(self.key, None)
         self._show_reading()
         self._activate(self.list, row)
-
-    def _icon(self, standard: str, fallback: str) -> str:
-        if self.icon_theme.has_icon(standard):
-            return standard
-        return f"forest-preview-{fallback}-symbolic"
 
     def _contact_view_changed(self, *_args) -> None:
         show_profile = self.contact_views.get_visible_child_name() == "profile"
