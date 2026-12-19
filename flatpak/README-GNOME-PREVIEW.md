@@ -1,31 +1,63 @@
-# Forest GNOME preview: local test package
+# Forest GNOME Flatpak
 
-This proposal is **not** a release or a Flathub submission. It uses the distinct
-`io.github.jasonl111.Forest.Preview` ID and the GNOME Platform/SDK 50 pair, not
-the stable KDE-based Flatpak ID. The manifest grants only the window and the
-GPU: the Wayland socket, X11 with its shared memory (`fallback-x11`, `ipc`) for
-desktops without Wayland, and `--device=dri` so GTK draws on the GPU instead of
-in software. These match the Qt manifest. Do not add host/home filesystem,
-network, PulseAudio, other devices, or broad D-Bus overrides to make the preview
-work. The manifest is JSON with `/* */` comments, which flatpak-builder accepts;
-keep `/` out of the comment text, because flatpak-builder then fails to parse it.
+The preview uses GNOME Platform and SDK 50 on x86_64 and aarch64. Its application
+ID stays `io.github.jasonl111.Forest.Preview` so it can coexist with Qt. G16
+will reuse the stable ID `io.github.jasonl111.Forest` and its existing
+`~/.var/app/io.github.jasonl111.Forest` data directory. This preview neither
+moves nor merges either directory. GNOME has no AppImage. The Qt AppImage
+continues unchanged until the G16 decision.
 
-Before building, confirm that the GNOME runtime and SDK ref are available for
-your test architecture:
+## Build from the repository root
+
+Use a native host of each architecture and the current Flathub builder. Its
+`flathub-build` command builds with the sandbox enabled, composes full media
+URLs and exports a screenshots ref for the repo lint. This is a local staging
+repository, not a publication to Flathub.
 
 ```sh
-flatpak remote-info flathub org.gnome.Platform//50
-flatpak remote-info flathub org.gnome.Sdk//50
-flatpak-builder --user --install --install-deps-from=flathub \
-    build-gnome-preview flatpak/io.github.jasonl111.Forest.Preview.json
-flatpak info --show-permissions io.github.jasonl111.Forest.Preview
-flatpak run io.github.jasonl111.Forest.Preview
+app=io.github.jasonl111.Forest.Preview
+flatpak install --user -y flathub org.flatpak.Builder
+python3 -I tests/gnome_flatpak.py
+desktop-file-validate "flatpak/$app.desktop"
+appstreamcli validate "flatpak/$app.metainfo.xml"
+flatpak run --user --command=flatpak-builder-lint org.flatpak.Builder manifest "flatpak/$app.json"
+flatpak run --user --command=flathub-build org.flatpak.Builder "flatpak/$app.json"
+flatpak run --user --command=flatpak-builder-lint org.flatpak.Builder repo repo
+flatpak install --user -y ./repo "$app"
+flatpak info --user --show-permissions "$app"
+flatpak run --user --command=forest-check-sandbox "$app"
+flatpak run --user "$app"
 ```
 
-After a local build and install, look for **Forest GNOME Preview** in the
-application grid. Its launcher, Forest icon and AppStream metadata are exported
-under the preview ID above, separately from the stable Forest entry. There is
-no GNOME preview release or public screenshot claim in the metadata.
+The desktop launcher opens disposable sample notes. To test G01 and G11,
+run `flatpak run --user --command=forest-gnome-library "$app"` separately
+and choose a disposable library through the portal. Both launchers reject
+path arguments. The separate launcher uses the packaged application ID for
+D-Bus activation. Test with fictional data only.
+
+## Permission boundary
+
+The manifest documents each finish argument in a JSON comment property.
+Wayland is preferred. X11 and its shared memory are for fallback only.
+Flatpak may also serialize the implied `x11` bit alongside `fallback-x11`.
+DRI provides GTK rendering and Vulkan compute. The outer app has network
+access for confirmed model downloads. Flatpak grants this at app scope,
+not per click. The existing model guard verifies the offline sub-sandbox.
+There is no audio grant until G12, no filesystem grant and no extra bus
+policy. Do not add overrides to make a failing test pass.
+
+## Updating a preview
+
+The source archive pins the tested main revision and checksum. Changes in
+a local checkout do not automatically enter the package. For a new preview,
+update the archive URL and SHA-256, the installed version and the bilingual
+development release in metainfo together. Refresh screenshots from
+`tests/gnome_smoke.py` with fictional contacts, commit the PNGs first and
+pin those URLs to their commit so AppStream can check them before merge.
+The two native jobs in `gnome-flatpak.yml` also check the installed Python
+dependencies and the model guard without downloading weights.
+
+## Desktop checks
 
 The contact preview only uses generated notes in its own disposable directory.
 After installing the preview **for your user** in a clean GNOME Wayland test
@@ -49,11 +81,10 @@ you can reset those grants after all tests with
 The manual checkpoints don't cover screen-reader output, a real library, or
 model execution. Keep those separate from this smoke result.
 
-Build and real portal smoke are QA gates, not yet verified. Target x86_64 first;
-the shared dependency manifest also pins a cryptography aarch64 wheel, but that
-architecture still needs independent package and runtime confirmation. The
-manifest reuses the stable pinned dependency list; an architecture lacking a
-matching runtime/source should fail, not add network or sandbox permissions.
-Before distribution, verify runtime Python/GI and dependency ABI, pin source to
-a release commit and add real GNOME preview release and screenshot metadata. Do not change
-the existing stable manifest or workflows for this experiment.
+In the separate library command, cancel the folder chooser first, then
+choose a synthetic library. Check that only the selected folder is visible.
+Confirm and cancel a preset download, then complete one and try a question.
+Expect streamed suggestions, no automatic writes and no late output after
+Ctrl+L. Repeat with Orca, light, dark and high contrast, a different system
+accent, and 150% text in English and Chinese at 360×294 and desktop size.
+Check that About shows the preview release in the selected language.
