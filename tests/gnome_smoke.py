@@ -178,7 +178,9 @@ def verify():
         assert win.reader.get_current_uri() is None
         win.reader.select_region(0, -1)
         assert win.reader.get_selection_bounds()[-2:] == (0, len(session.notes["a"]))
-        formatting = win.reader.get_attributes().get_iterator()
+        # Pango's iterator borrows the list; keep the boxed owner alive.
+        attributes = win.reader.get_attributes()
+        formatting = attributes.get_iterator()
         assert formatting.get(Pango.AttrType.WEIGHT) is not None
         assert formatting.range()[1] == len("# 近期关注".encode())
         formatting.next()
@@ -250,7 +252,8 @@ def verify():
         assert win.list.get_first_child() is None
         assert not win.pending and win.key is None
         assert win.reader.get_text() == ""
-        assert win.reader.get_attributes().get_iterator().get(Pango.AttrType.WEIGHT) is None
+        locked_attributes = win.reader.get_attributes()
+        assert locked_attributes.get_iterator().get(Pango.AttrType.WEIGHT) is None
         assert assistant.locked and not assistant.references
         assert capture_preview.get_visible_child_name() == "locked"
         assert read(capture_preview.draft.get_buffer()) == "" and not capture_preview.selected
