@@ -2806,11 +2806,14 @@ def test_import_into_private_library_stays_encrypted(app, tmp_path, lib, monkeyp
     assert len(out.created) == 3 and out.photos == 1 and not out.failed
     names = {p.name for p in private.scan().people}
     assert {"赵一鸣", "钱多多"} <= names
-    assert private.read_avatar(out.created[0]).startswith(b"\xff\xd8\xff")
+    avatar = private.read_avatar(out.created[0])
+    assert avatar.startswith(b"\xff\xd8\xff")
+    # 16 bytes so random ciphertext never matches by chance; 3 bytes did about once in 2,100 runs.
+    avatar_head = avatar[:16]
     for f in (tmp_path / "sealed").rglob("*"):
         if f.is_file():
             data = f.read_bytes()
-            assert "赵一鸣".encode() not in data and b"yiming.zhao" not in data and b"PNG" not in data
+            assert "赵一鸣".encode() not in data and b"yiming.zhao" not in data and avatar_head not in data
 
 
 def test_message_dialog_fits_wrapped_text(app):
