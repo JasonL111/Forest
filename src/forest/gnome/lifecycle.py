@@ -11,7 +11,7 @@ def announce(widget, message):
         widget.announce(message, Gtk.AccessibleAnnouncementPriority.MEDIUM)
 
 
-def dialog_body(dialog):
+def dialog_body(dialog, overlay=None):
     view = Adw.ToolbarView()
     header = Adw.HeaderBar()
     header.set_title_widget(Gtk.Label(label=dialog.get_title(), wrap=True, css_classes=["heading"]))
@@ -20,7 +20,9 @@ def dialog_body(dialog):
                    margin_start=12, margin_end=12, margin_top=12, margin_bottom=12)
     view.set_content(Gtk.ScrolledWindow(child=body, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                         propagate_natural_height=True))
-    dialog.set_child(view)
+    if overlay:
+        overlay.set_child(view)
+    dialog.set_child(overlay or view)
     return body
 
 
@@ -66,10 +68,12 @@ class ContactActions:
     def shortcuts(self):
         dialog = Adw.Dialog(title=tr("联系人快捷键"), content_width=420)
         body = dialog_body(dialog)
+        rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+        body.append(rows)
         for label, key in [(label, key) for _, label, key in commands()] + list(trash_commands()):
             row = Adw.ActionRow(title=label)
             row.add_suffix(Gtk.ShortcutLabel(accelerator=key))
-            body.append(row)
+            rows.append(row)
         dialog.present(self.window)
 
     def notify(self, message):
@@ -101,7 +105,7 @@ class ContactActions:
 
     def move(self):
         w = self.window
-        if w.locked or w.editing or not w.key or w.get_visible_dialog():
+        if w.locked or w.editing or not w.key or w.get_visible_dialog() or w.search.has_focus():
             return
         announce(w, tr("正在移到回收站…"))
         try:
@@ -225,12 +229,9 @@ class Trash(Adw.Dialog):
         self.owner = owner
         self.confirmation = None
         self.entries = []
+        self.pending = []
         self.overlay = Adw.ToastOverlay()
-        body = dialog_body(self)
-        view = self.get_child()
-        self.set_child(None)
-        self.overlay.set_child(view)
-        self.set_child(self.overlay)
+        body = dialog_body(self, self.overlay)
         self.status = Adw.StatusPage(icon_name="user-trash-symbolic", css_classes=["compact"])
         body.append(self.status)
         self.rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["boxed-list"])
@@ -247,6 +248,7 @@ class Trash(Adw.Dialog):
                 Gtk.CallbackAction.new(lambda *_, b=button: b.get_sensitive() and b.activate())))
             body.append(button)
             self.buttons.append(button)
+        self.rows.update_property([Gtk.AccessibleProperty.LABEL], [tr("回收站里的笔记")])
         self.rows.connect("row-selected", self.selection)
         self.reload()
 
@@ -255,10 +257,11 @@ class Trash(Adw.Dialog):
             button.set_sensitive(row is not None)
 
     def clear(self):
+        self.pending.clear()
         if self.confirmation:
-            self.confirmation.set_body("")
-            self.confirmation.force_close()
-            self.confirmation = None
+            dialog, self.confirmation = self.confirmation, None
+            dialog.set_body("")
+            dialog.force_close()
         self.entries.clear()
         self.rows.unselect_all()
         while row := self.rows.get_first_child():
@@ -285,6 +288,8 @@ class Trash(Adw.Dialog):
             self.rows.append(Adw.ActionRow(title=entry.name, subtitle=stamp, use_markup=False))
         if self.entries:
             self.rows.select_row(self.rows.get_first_child())
+        elif self.get_mapped():
+            announce(self, title)
 
     def selected(self):
         row = self.rows.get_selected_row()
@@ -312,13 +317,14 @@ class Trash(Adw.Dialog):
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
         self.confirmation = dialog
+        self.pending = entries
 
         def response(_, choice):
             if self.confirmation is dialog:
                 self.confirmation = None
+                confirmed, self.pending = self.pending, []
                 if choice == "delete":
-                    self.apply(entries, restore=False)
-            entries.clear()
+                    self.apply(confirmed, restore=False)
             dialog.set_body("")
 
         dialog.connect("response", response)

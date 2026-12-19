@@ -51,6 +51,7 @@ def verify(app, password, width, language):
             return w.key
 
         def confirm(trash, choice):
+            settle()
             alert = w.get_visible_dialog()
             assert alert.get_default_response() == alert.get_close_response() == "cancel"
             assert alert.get_response_appearance("delete") == Adw.ResponseAppearance.DESTRUCTIVE
