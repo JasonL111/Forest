@@ -38,7 +38,7 @@ class PreviewPreferences(Adw.PreferencesDialog):
         sample_title = tr("语言示例：{language}")
         self.language = Adw.ComboRow(
             title=tr("界面语言"),
-            subtitle=tr("关闭设置后切换语言。"),
+            subtitle=tr("更改后立即切换界面语言。"),
             model=languages,
             selected=language,
         )

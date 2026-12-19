@@ -3,6 +3,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from ..i18n import tr, tr_noop, trn
 from ..llm import prompts
+from .accessibility import announce
 from .assistant_session import AssistantSession
 
 
@@ -294,8 +295,7 @@ class AssistantPreview(Gtk.Box):
         self.error.set_visible(False)
 
     def _announce(self, text):
-        if hasattr(self, "announce"):
-            self.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
+        announce(self, text)
 
     def start(self):
         if self.locked or self.source_id:
