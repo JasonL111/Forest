@@ -163,9 +163,13 @@ def verify_language_switch(app):
         ):
             window.lookup_action("preferences").activate(None)
             dialog = window.get_visible_dialog()
+            # Present the sheet before interacting. On libadwaita 1.5 an
+            # immediate close can leave it covering the screenshot.
+            settle_frames()
             dialog.language.set_selected(index)
             dialog.close()
             settle_frames()
+            assert window.get_visible_dialog() is None
             assert window.save_button.get_label() == save
             assert assistant.compose.get_title() == prompt
             assert capture_view.review_button.get_label() == review

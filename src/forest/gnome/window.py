@@ -211,19 +211,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.lock_action = self._action(app, "lock", ["<Primary>l"], self._ask_lock)
         self.search_action = self._action(app, "search", ["<Primary>f"], self._focus_search)
         self._show_reading()
-        try:
-            for c in session.contacts():
-                row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
-                                    use_markup=False, title_lines=1, subtitle_lines=1)
-                row.add_prefix(Adw.Avatar(size=28, text=c.name, show_initials=True,
-                                          valign=Gtk.Align.CENTER))
-                row.contact = c
-                self.rows.append(row)
-                self.list.append(row)
-        except Exception:
-            self.read_failed = True
-            self._toast(tr("无法读取联系人。"))
-        self._filter()
+        self._load_contacts()
         today_shell = Adw.ToolbarView()
         today_shell.add_top_bar(self._narrow_only_header("today", breakpoint))
         self.today_view = TodayView(self._open_today_contact, self._focus_search, ui_language=language())
@@ -246,6 +234,43 @@ class ForestWindow(Adw.ApplicationWindow):
         self.views.connect("notify::visible-child-name", self._view_changed)
         self._action(app, "preferences", ["<Primary>comma"], self._preferences)
         self.connect("close-request", self._close)
+
+    def _load_contacts(self):
+        try:
+            for c in self.session.contacts():
+                row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
+                                    use_markup=False, title_lines=1, subtitle_lines=1)
+                row.add_prefix(Adw.Avatar(size=28, text=c.name, show_initials=True,
+                                          valign=Gtk.Align.CENTER))
+                row.contact = c
+                self.rows.append(row)
+                self.list.append(row)
+        except Exception:
+            self.read_failed = True
+            self._toast(tr("无法读取联系人。"))
+        self._filter()
+
+    def reload_contacts(self):
+        key = self.key
+        for row in self.rows:
+            self.list.remove(row)
+        self.rows.clear()
+        self.read_failed = False
+        self._load_contacts()
+        if key:
+            row = next((item for item in self.rows if item.contact.key == key), None)
+            if row:
+                try:
+                    self.saved = self.session.load(key)
+                except Exception:
+                    self._toast(tr("无法打开此联系人。"))
+                else:
+                    self._show_reading()
+                self.list.select_row(row)
+                self.identity_subtitle.set_text(row.contact.subtitle)
+                self.identity_subtitle.set_visible(bool(row.contact.subtitle))
+                self._contact_view_changed()
+        self._refresh_today()
 
     def _translate_controls(self) -> None:
         for menu in self.menus:
@@ -280,6 +305,9 @@ class ForestWindow(Adw.ApplicationWindow):
         model.append(tr("设置…"), "win.preferences")
         model.append(tr("锁定资料库"), "win.lock")
         if self.library_flow:
+            from .transfers import commands
+            for name, label, _ in commands(self.session.is_private):
+                model.append(label, "win." + name)
             model.append(tr("修改加密库密码…") if self.session.is_private else tr("复制到新的加密库…"),
                          "win.password")
             model.append(tr("关闭资料库"), "win.leave")
@@ -658,6 +686,8 @@ class ForestWindow(Adw.ApplicationWindow):
             self._toast(tr("无法锁定资料库。"))
             return
         self.locked = True
+        if self.library_flow and self.library_flow.transfer:
+            self.library_flow.transfer.cancel()
         self.set_focus(None)
         self.assistant_preview.lock()
         self.capture_preview.lock()
