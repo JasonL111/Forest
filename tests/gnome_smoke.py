@@ -165,9 +165,13 @@ def verify_language_switch(app):
         ):
             window.lookup_action("preferences").activate(None)
             dialog = window.get_visible_dialog()
+            # Present the sheet before interacting. On libadwaita 1.5 an
+            # immediate close can leave it covering the screenshot.
+            settle_frames()
             dialog.language.set_selected(index)
             dialog.close()
             settle_frames()
+            assert window.get_visible_dialog() is None
             assert window.save_button.get_label() == save
             assert assistant.compose.get_title() == prompt
             assert capture_view.review_button.get_label() == review
@@ -199,6 +203,76 @@ def verify_language_switch(app):
         settings.set_property("gtk-xft-dpi", dpi)
         settings.set_property("gtk-decoration-layout", decorations)
         window.destroy()
+def verify_help(win, app):
+    from forest.gnome.help import ACCELS, PAGES, shortcut_groups
+    from forest.i18n import EN_, ZH, language_as
+
+    for index, lang, label in ((1, ZH, "键盘快捷键"), (2, EN_, "Keyboard Shortcuts")):
+        win._set_language(index)
+        with language_as(lang):
+            listed = {accel for _, rows in shortcut_groups() for _, accel in rows}
+        assert set(ACCELS.values()) <= listed
+        for button in win.menus:
+            model = button.get_menu_model()
+            assert model.get_n_items() == 2
+            general = model.get_item_link(1, Gio.MENU_LINK_SECTION)
+            assert general.get_item_attribute_value(1, "label", None).unpack() == label
+            assert button.get_accessible_role() == Gtk.AccessibleRole.BUTTON
+        win.lookup_action("about").activate(None)
+        settle_frames()
+        dialog = win.get_visible_dialog()
+        assert isinstance(dialog, Adw.AboutDialog)
+        assert dialog.get_license_type() == Gtk.License.AGPL_3_0
+        assert dialog.get_issue_url().endswith("/issues")
+        assert dialog.get_release_notes_version() and dialog.get_release_notes()
+        assert ("首次发布" if index == 1 else "First Flatpak") in dialog.get_release_notes()
+        dialog.close()
+        settle_frames()
+
+    for name, accel in ACCELS.items():
+        assert win.lookup_action(name) is not None
+        assert Gtk.accelerator_parse(accel) in [
+            Gtk.accelerator_parse(a) for a in app.get_accels_for_action("win." + name)]
+    assert not app.get_actions_for_accel("<Primary>n")
+    for name in reversed(PAGES):
+        win.lookup_action(name).activate(None)
+        assert win.views.get_visible_child_name() == name
+    settle_frames()
+    win.lookup_action("menu").activate(None)
+    settle_frames()
+    opened = [b for b in win.menus if b.get_popover().get_visible()]
+    assert len(opened) == 1 and opened[0].get_mapped()
+    opened[0].popdown()
+    settle_frames()
+    win.lookup_action("shortcuts").activate(None)
+    settle_frames()
+    if hasattr(Adw, "ShortcutsDialog"):
+        dialog = win.get_visible_dialog()
+        assert isinstance(dialog, Adw.ShortcutsDialog)
+    else:
+        dialog = next(w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.ShortcutsWindow))
+        assert dialog.get_transient_for() == win and dialog.get_modal()
+    dialog.close()
+    settle_frames()
+    win._set_language(0)
+
+    compact = ForestWindow(app, Session())
+    compact.set_default_size(360, 294)
+    try:
+        compact.present()
+        settle_frames()
+        for command in ("shortcuts", "about"):
+            compact.lookup_action(command).activate(None)
+            settle_frames()
+            dialog = compact.get_visible_dialog()
+            assert dialog is not None and dialog.get_mapped()
+            assert compact.get_surface().get_width() == 360
+            assert compact.child_focus(Gtk.DirectionType.TAB_FORWARD)
+            capture(compact, f"forest-gnome-{command}-compact.png")
+            dialog.close()
+            settle_frames()
+    finally:
+        compact.destroy()
 
 
 def verify():
@@ -221,6 +295,7 @@ def verify():
         assert not win.detail_header.get_show_end_title_buttons()
         assert win.lookup_action("preferences") is not None
         assert win.lookup_action("lock") is not None
+        verify_help(win, app)
         preferences = PreviewPreferences(language=0, due_days=7, set_language=win._set_language,
                                          set_due_days=win._set_due_days)
         preferences.language.set_selected(2)
@@ -344,6 +419,16 @@ def verify():
         first.insert(first.get_end_iter(), " edited")
         first.end_user_action()
         assert first.get_can_undo(), "in-contact edits must support undo"
+        for command in ("close", "quit", "lock"):
+            win.lookup_action(command).activate(None)
+            settle_frames()
+            confirmation = win.get_visible_dialog()
+            assert isinstance(confirmation, Adw.AlertDialog)
+            assert confirmation.get_default_response() == "cancel"
+            assert win.get_focus() is confirmation.get_default_widget()
+            confirmation.close()
+            settle_frames()
+            assert win.pending and not win.locked and win.get_mapped()
         save = win.lookup_action("save")
         assert save.get_enabled()
         save.activate(None)
@@ -527,7 +612,8 @@ def verify():
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp, "XDG_DATA_HOME": tmp}):
+    with TemporaryDirectory() as tmp, patch("forest.paths.config_dir", return_value=Path(tmp)), \
+            patch("forest.paths.data_dir", return_value=Path(tmp)):
         verify()
     print("GNOME GTK smoke check passed")
     from gnome_today_settings_smoke import main as verify_today_settings
