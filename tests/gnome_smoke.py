@@ -295,6 +295,14 @@ def verify():
                             Contact("f", "Tessa Morrow", "Librarian"),
                             Contact("g", "Kai Santos", "Ceramicist")]
 
+                def profile(self, key, day):
+                    return Profile(
+                        basic=(("Residence", "北京市海淀区"),),
+                        other=(("Affiliation",
+                                "城市档案与社区口述历史资料整理志愿者协作小组"
+                                "暨跨馆藏数字资源目录研究项目"),),
+                    )
+
                 def today(self, day, _due_days):
                     alex = SimpleNamespace(name="Alex Rivera", stem="a")
                     mina = SimpleNamespace(name="Mina Park", stem="b")
@@ -334,6 +342,17 @@ def verify():
                 narrow.contact_views.set_visible_child_name("profile")
                 assert narrow.profile_view.get_first_child() is not None
                 assert not narrow.edit_button.get_visible()
+                # Match the preview's 430px target while applying 150% font DPI
+                # in this isolated Xvfb process, not on the user's desktop.
+                settings = narrow.get_settings()
+                font_dpi = settings.get_property("gtk-xft-dpi")
+                scale = font_dpi if font_dpi > 0 else 96 * 1024
+                try:
+                    settings.set_property("gtk-xft-dpi", round(scale * 1.5))
+                    capture(narrow, "forest-gnome-profile-cjk-150-narrow.png")
+                    assert narrow.profile_view.get_mapped() and narrow.split.get_collapsed()
+                finally:
+                    settings.set_property("gtk-xft-dpi", font_dpi)
                 narrow.contact_views.set_visible_child_name("notes")
                 assert narrow.edit_button.get_visible()
                 # Back returns to the selected list row, without losing selection.
@@ -359,6 +378,10 @@ def verify():
                 capture(narrow, "forest-gnome-capture-narrow.png")
                 assert narrow.capture_preview.get_visible_child_name() == "review"
                 assert narrow.capture_preview.selected[0].get_mapped()
+                narrow.views.set_visible_child_name("today")
+                assert narrow.today_view.get_visible_child_name() == "summary"
+                capture(narrow, "forest-gnome-today-narrow.png")
+                assert narrow.switcher_bar.get_reveal()
             finally:
                 narrow.destroy()
     finally:

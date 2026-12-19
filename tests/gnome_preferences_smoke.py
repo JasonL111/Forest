@@ -10,6 +10,7 @@ from gi.repository import Adw, GLib, Gtk
 
 from forest import i18n
 from forest.gnome.preferences import PreviewPreferences
+from gnome_smoke import capture
 
 
 def wait_for_layout(*widgets):
@@ -44,6 +45,7 @@ def main():
             assert language_changes == horizon_changes == []
             dialog.language.set_selected(1)
             assert dialog.language_sample.get_subtitle() == "联系人 · 今天 · 设置"
+            capture(dialog.get_root(), "forest-gnome-settings-narrow.png")
             assert dialog.get_title() == "Preview Preferences"
             assert i18n.language() == before
             dialog.language.set_selected(2)
