@@ -164,7 +164,8 @@ class ForestWindow(Adw.ApplicationWindow):
                                 valign=Gtk.Align.CENTER, hexpand=True)
         self.identity_name = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
         self.identity_name.add_css_class("title-1")
-        self.identity_subtitle = Gtk.Label(xalign=0, wrap=True)
+        self.identity_subtitle = Gtk.Label(xalign=0, wrap=True,
+                                           wrap_mode=Pango.WrapMode.WORD_CHAR)
         self.identity_subtitle.add_css_class("dim-label")
         identity_text.append(self.identity_name)
         identity_text.append(self.identity_subtitle)

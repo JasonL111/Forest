@@ -11,7 +11,7 @@ from forest.gnome.window import ForestWindow
 from forest.llm import prompts
 from forest.gnome.profile import Profile
 from forest.gnome.preferences import PreviewPreferences
-from gi.repository import Adw, GdkPixbuf, Gio, GLib, Gtk
+from gi.repository import Adw, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 
 @dataclass(frozen=True)
@@ -164,6 +164,19 @@ def verify():
         win._open_today_contact("a")
         assert win.views.get_visible_child_name() == "contacts" and win.key == "a"
         assert win.reader.get_text() == session.notes["a"] and not win.editing
+        # A long organization name must not force horizontal overflow.
+        subtitle = win.identity_subtitle
+        saved_subtitle = subtitle.get_text()
+        larger = Pango.AttrList()
+        larger.insert(Pango.attr_scale_new(1.5))
+        subtitle.set_attributes(larger)
+        subtitle.set_text("InternationalResearchInstitute" * 4)
+        try:
+            minimum, _, _, _ = subtitle.measure(Gtk.Orientation.HORIZONTAL, -1)
+            assert minimum <= 300, f"large contact subtitle needs {minimum}px"
+        finally:
+            subtitle.set_text(saved_subtitle)
+            subtitle.set_attributes(None)
         win.contact_views.set_visible_child_name("profile")
         assert win.profile_view.get_first_child() is not None
         assert not win.lookup_action("edit").get_enabled()
