@@ -58,6 +58,9 @@ class LibraryAdapter:
             if password is None:
                 raise PasswordRequired()
             candidate = PrivateLibrary.unlock(candidate.root, password)
+        self._activate(candidate)
+
+    def _activate(self, candidate: Library) -> None:
         try:
             if not candidate.is_library():
                 raise LibraryUnavailable("Not a Forest library")
