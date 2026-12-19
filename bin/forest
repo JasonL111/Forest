@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start forest from a git checkout.  Usage: bin/forest [library-dir]
+# Start forest from a git checkout.  Usage: bin/forest [--qt] [library-dir]
 set -eu
 here=$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")
 root=$(/usr/bin/dirname "$here")

@@ -43,11 +43,10 @@ def ptrace_restricted() -> bool:
         return False
 
 
-def private_diagnostics() -> None:
+def private_diagnostics(*, qt: bool = True) -> None:
     """Keep untrusted text, filenames and tracebacks out of desktop logs."""
     import sys
     import threading
-    from PySide6.QtCore import qInstallMessageHandler
 
     def report(*_):
         if sys.stderr is not None:
@@ -56,4 +55,6 @@ def private_diagnostics() -> None:
     sys.excepthook = report
     sys.unraisablehook = report
     threading.excepthook = report
-    qInstallMessageHandler(lambda *_: None)
+    if qt:
+        from PySide6.QtCore import qInstallMessageHandler
+        qInstallMessageHandler(lambda *_: None)

@@ -1,4 +1,4 @@
-"""Start forest:  python3 -m forest [library-dir]"""
+"""Start forest:  python3 -m forest [--qt] [library-dir]"""
 
 from __future__ import annotations
 
@@ -25,9 +25,56 @@ def main(argv: list[str] | None = None) -> int:
     from .harden import disable_core_dumps
     hardening = disable_core_dumps()
 
+    # Packaged Qt builds do not ship GTK. The GNOME library backend
+    # deliberately refuses Flatpak document paths. Never bypass that check.
+    from . import bundle
+    force_qt = argv[1:2] == ["--qt"]
+    if force_qt:
+        argv.pop(1)
+    # Legacy library arguments still belong to Qt. GTK only accepts
+    # directories chosen by the user in the native folder picker.
+    if (sys.platform == "linux" and len(argv) == 1 and not force_qt
+            and os.environ.get("FOREST_UI") != "qt"
+            and not bundle.active() and not os.path.lexists("/.flatpak-info")):
+        return _gtk_main(argv[0], hardening)
+    return _qt_main(argv, hardening)
+
+
+def _gtk_main(program: str, hardening: dict[str, bool]) -> int:
     from .harden import private_diagnostics, ptrace_restricted
+    private_diagnostics(qt=False)
+    i18n.use_saved_setting()
+    try:
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw
+        if (Adw.get_major_version(), Adw.get_minor_version()) < (1, 7):
+            raise ImportError
+    except (ImportError, ValueError):
+        print(tr("需要 PyGObject、GTK 4 和 libadwaita 1.7 或更高版本。可用 --qt 启动 Qt 版。"),
+              file=sys.stderr)
+        return 1
+
+    # Do not launch a second toolkit or reopen a saved library on GTK errors.
+    from .gnome.library import run_application
+    warning = ""
+    if not all(hardening.values()):
+        warning = tr("没能完全关闭核心转储")
+    elif not ptrace_restricted():
+        warning = tr("无法确认系统限制了进程调试，同一账号下的程序可能读取模型内存。")
+    return run_application(program, preview=False, warning=warning)
+
+
+def _qt_main(argv: list[str], hardening: dict[str, bool]) -> int:
+    from .harden import private_diagnostics, ptrace_restricted
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:
+        i18n.use_saved_setting()
+        print(tr("Qt 版需要 PySide6。"), file=sys.stderr)
+        return 1
     private_diagnostics()
-    from PySide6.QtWidgets import QApplication
 
     from . import settings as settings_mod
     from .gui import pickers, theme
@@ -64,6 +111,8 @@ def main(argv: list[str] | None = None) -> int:
     if win.restart_command:
         # 设置 › 界面语言 › 现在重启: the window closed like a quit; start again.
         from . import relaunch
+        # A language-change restart drops --qt and any library argument.
+        os.environ["FOREST_UI"] = "qt"
         try:
             relaunch.restart(win.restart_command)
         except OSError:

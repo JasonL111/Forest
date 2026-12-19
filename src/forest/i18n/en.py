@@ -8,6 +8,11 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 EN: dict[str, str | tuple[str, str]] = {
     "Forest GNOME 预览版需要 PyGObject、GTK 4 和 libadwaita 1.7 或更高版本。":
         "Forest GNOME preview requires PyGObject, GTK 4 and libadwaita 1.7+.",
+    "需要 PyGObject、GTK 4 和 libadwaita 1.7 或更高版本。可用 --qt 启动 Qt 版。":
+        "Forest needs PyGObject, GTK 4 and libadwaita 1.7 or later. Use --qt to start the Qt version.",
+    "打开已有资料库，或在空文件夹中新建资料库。": "Open a library or create one in an empty folder.",
+    "离线联系人笔记": "Offline notes about your contacts",
+    "Qt 版需要 PySide6。": "The Qt version requires PySide6.",
     # GNOME Capture
     "草稿已更改，请重新整理。": "The draft changed. Review it again.",
     "准备听写": "Prepare Dictation",

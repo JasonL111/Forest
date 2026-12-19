@@ -1,4 +1,4 @@
-"""Opt-in native library window. Run with python -m forest.gnome.library.
+"""Native library window for Linux and the explicit library preview.
 
 The disposable preview and its Flatpak launcher never enter this module.
 """
@@ -127,8 +127,9 @@ def native_folder(path):
 
 
 class LibraryFlow:
-    def __init__(self, app):
+    def __init__(self, app, *, preview=True):
         self.app = app
+        self.preview = preview
         app.connect("window-removed", self.removed)
         self.session = LibraryAdapter()
         self.transfer = None
@@ -216,14 +217,15 @@ class LibraryFlow:
 
     def landing(self):
         locked = self.session.is_locked
-        window = Adw.ApplicationWindow(application=self.app, title=tr("Forest 示例"),
+        title = tr("Forest 示例") if self.preview else "Forest"
+        window = Adw.ApplicationWindow(application=self.app, title=title,
                                        default_width=600, default_height=500)
         layout = Adw.ToolbarView()
         header = Adw.HeaderBar()
         header.pack_end(Gtk.Button(icon_name="preferences-desktop-keyboard-shortcuts-symbolic",
                                    tooltip_text=tr("键盘快捷键"), action_name="win.shortcuts"))
         layout.add_top_bar(header)
-        page = Adw.StatusPage(title=tr("Forest 已锁定") if locked else tr("Forest 示例"),
+        page = Adw.StatusPage(title=tr("Forest 已锁定") if locked else title,
                               icon_name="changes-prevent-symbolic" if locked else "folder-symbolic")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         page.set_child(box)
@@ -249,11 +251,17 @@ class LibraryFlow:
             if primary:
                 window.set_default_widget(item)
 
+        quit_action = Gio.SimpleAction.new("quit", None)
+        quit_action.connect("activate", lambda *_: window.close())
+        window.add_action(quit_action)
+        self.app.set_accels_for_action("win.quit", ["<Primary>q"])
+
         if locked:
             command(tr("解锁"), "unlock", "<Primary>u", self.unlock, True)
             command(tr("关闭资料库"), "leave", "<Primary>w", self.leave)
         else:
-            page.set_description(tr("仅用于测试。请选择虚构资料库。"))
+            page.set_description(tr("仅用于测试。请选择虚构资料库。") if self.preview else
+                                 tr("打开已有资料库，或在空文件夹中新建资料库。"))
             command(tr("打开资料库…"), "open", "<Primary>o", lambda: self.choose("open"), True)
             command(tr("新建资料库…"), "new", "<Primary>n", self.new)
             box.append(button(tr("导入加密副本…"), lambda: self.start_transfer("copy-import")))
@@ -272,7 +280,7 @@ class LibraryFlow:
     def shortcuts(self):
         dialog = Adw.Dialog(title=tr("键盘快捷键"), content_width=400)
         body = dialog_body(dialog)
-        for label, key in [(tr("打开资料库…"), "o"), (tr("新建资料库…"), "n"),
+        for label, key in [(tr("退出"), "q"), (tr("打开资料库…"), "o"), (tr("新建资料库…"), "n"),
                            (tr("锁定资料库"), "l"), (tr("解锁"), "u"),
                            (tr("修改加密库密码…"), "<Shift>p"), (tr("复制到新的加密库…"), "<Shift>p"),
                            *((label, key) for _, label, key in commands(self.session.is_private)),
@@ -381,7 +389,8 @@ class LibraryFlow:
         previous = [p for p in self.recent if p != path][:4]
         self.recent = {path: self.session.is_private, **{p: self.recent[p] for p in previous}}
         window = ForestWindow(self.app, self.session, library_flow=self)
-        window.set_title(tr("Forest 示例"))
+        if self.preview:
+            window.set_title(tr("Forest 示例"))
         window._action(self.app, "leave", ["<Primary>w"], self.leave)
         window._action(self.app, "password", ["<Primary><Shift>p"], self.password)
         self.overlay = window.overlay
@@ -422,6 +431,23 @@ class LibraryFlow:
                                  tr("复制"), lambda: self.choose("copy"))
 
 
+def run_application(program, *, preview, warning=""):
+    app_id = "io.github.jasonl111.Forest.LibraryPreview" if preview else "io.github.jasonl111.Forest"
+    app = Adw.Application(application_id=app_id)
+    flow = LibraryFlow(app, preview=preview)
+
+    def activate(_app):
+        if flow.window:
+            flow.window.present()
+        else:
+            flow.landing()
+            if warning:
+                flow.report(warning)
+
+    app.connect("activate", activate)
+    return app.run([program])
+
+
 def main():
     if len(sys.argv) != 1:
         return 2
@@ -429,10 +455,7 @@ def main():
 
     disable_core_dumps()
     i18n.set_language(i18n.system_language())
-    app = Adw.Application(application_id="io.github.jasonl111.Forest.LibraryPreview")
-    flow = LibraryFlow(app)
-    app.connect("activate", lambda _: flow.window.present() if flow.window else flow.landing())
-    return app.run([sys.argv[0]])
+    return run_application(sys.argv[0], preview=True)
 
 
 if __name__ == "__main__":
