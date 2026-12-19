@@ -12,6 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
+from .help import ACCELS, PAGES, about, shortcuts, translate_menu
 from ..i18n import AUTO, EN_, language, resolve, set_language, tr
 from .lifecycle import ContactActions
 from .accessibility import announce
@@ -21,6 +22,7 @@ from .capture_preview import CapturePreview
 from .preferences import LANGUAGE_VALUES, PreviewPreferences
 from .profile_view import ProfileView
 from .note_typography import note_attributes
+from .profile_editor import ProfileEditor
 
 
 class Contact(Protocol):
@@ -189,6 +191,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_view = ProfileView()
         self.contact_views.add_titled(self.profile_view, "profile", tr("资料"))
         self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
+        self.profile_editor = ProfileEditor(self)
         self.note_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
                                     valign=Gtk.Align.START, vexpand=False)
         notes.append(self.note_stack)
@@ -206,12 +209,12 @@ class ForestWindow(Adw.ApplicationWindow):
         self.editor.add_controller(editor_keys)
         self.note_stack.set_visible_child_name("read")
 
-        self.save_action = self._action(app, "save", ["<Primary>s"], self._save)
+        self.save_action = self._action(app, "save", [ACCELS["save"]], self._save)
         self.edit_action = self._action(app, "edit", [], self._begin_edit)
         self.cancel_action = self._action(app, "cancel-edit", [], self._request_cancel_edit)
         self.split.connect("notify::show-content", self._on_detail_visibility)
-        self.lock_action = self._action(app, "lock", ["<Primary>l"], self._ask_lock)
-        self.search_action = self._action(app, "search", ["<Primary>f"], self._focus_search)
+        self.lock_action = self._action(app, "lock", [ACCELS["lock"]], self._ask_lock)
+        self.search_action = self._action(app, "search", [ACCELS["search"]], self._focus_search)
         self._show_reading()
         self._reload_contacts()
         self.contacts_ui = ContactActions(self, app) if hasattr(session, "create_contact") else None
@@ -240,7 +243,19 @@ class ForestWindow(Adw.ApplicationWindow):
         self._translate_controls()
         self.split.connect("notify::collapsed", self._navigation_titles)
         self.views.connect("notify::visible-child-name", self._view_changed)
-        self._action(app, "preferences", ["<Primary>comma"], self._preferences)
+        self._action(app, "preferences", [ACCELS["preferences"]], self._preferences)
+        self._action(app, "menu", [ACCELS["menu"]], self._open_menu)
+        self._action(app, "about", [ACCELS["about"]], lambda: about(self))
+        self._action(app, "quit", [ACCELS["quit"]], self.close)
+        if library_flow:
+            # LibraryFlow installs landing-page help before presenting each
+            # window and owns Ctrl+W (leave). Bind main-window help on map.
+            self.connect("map", lambda *_: self._bind_shortcuts(app))
+        else:
+            self._bind_shortcuts(app)
+            self._action(app, "close", [ACCELS["close"]], self.close)
+        for page in PAGES:
+            self._action(app, page, [ACCELS[page]], lambda name=page: self.views.set_visible_child_name(name))
         self.connect("close-request", self._close)
 
     def _clear_rows(self):
@@ -276,7 +291,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self.key = None
         self.saved = ""
         self.pending.clear()
-        self.profile_view.clear()
+        self.profile_editor.clear()
+        self.profile_editor.load_avatar()
         self.contact_views.set_visible_child_name("notes")
         self._show_reading()
         self.identity_name.set_text("")
@@ -296,9 +312,31 @@ class ForestWindow(Adw.ApplicationWindow):
             caption = tr("提问") if compact and name == "assistant" else title
             self.views.get_page(self.views.get_child_by_name(name)).set_title(caption)
 
+    def reload_contacts(self):
+        # After an import: rebuild the list and keep the open contact.
+        key = self.key
+        self._reload_contacts()
+        if key:
+            row = next((item for item in self.rows if item.contact.key == key), None)
+            if row:
+                try:
+                    self.saved = self.session.load(key)
+                except Exception:
+                    self._toast(tr("无法打开此联系人。"))
+                else:
+                    self._show_reading()
+                self.identity_subtitle.set_text(row.contact.subtitle)
+                self.identity_subtitle.set_visible(bool(row.contact.subtitle))
+                self._contact_view_changed()
+        self._refresh_today()
+
     def _translate_controls(self) -> None:
         for menu in self.menus:
-            self._translate_menu(menu)
+            translate_menu(menu, self.session if self.library_flow else None)
+            if self.contacts_ui:
+                section = Gio.Menu()
+                self.contacts_ui.populate_menu(section)
+                menu.get_menu_model().prepend_section(None, section)
         self._navigation_titles()
         self.sidebar.set_title(tr("联系人"))
         self.list_header.get_title_widget().set_title(tr("联系人"))
@@ -321,20 +359,14 @@ class ForestWindow(Adw.ApplicationWindow):
         self.menus.append(button)
         return button
 
-    def _translate_menu(self, button):
-        model = Gio.Menu()
-        if self.contacts_ui:
-            self.contacts_ui.populate_menu(model)
-        model.append(tr("设置…"), "win.preferences")
-        model.append(tr("锁定资料库"), "win.lock")
-        if self.library_flow:
-            model.append(tr("修改加密库密码…") if self.session.is_private else tr("复制到新的加密库…"),
-                         "win.password")
-            model.append(tr("关闭资料库"), "win.leave")
-            model.append(tr("键盘快捷键"), "win.shortcuts")
-        button.set_menu_model(model)
-        button.set_tooltip_text(tr("主菜单"))
-        button.update_property([Gtk.AccessibleProperty.LABEL], [tr("主菜单")])
+    def _bind_shortcuts(self, app):
+        self._action(app, "shortcuts", [ACCELS["shortcuts"]], lambda: shortcuts(self))
+
+    def _open_menu(self):
+        for button in self.menus:
+            if button.get_mapped():
+                button.popup()
+                break
 
     def _narrow_chrome(self, header: Adw.HeaderBar, breakpoint: Adw.Breakpoint) -> None:
         menu = self._app_menu()
@@ -538,7 +570,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self.list.select_row(previous)
             return
         self.list.select_row(row)
-        self.profile_view.clear()
+        self.profile_editor.clear()
         self.contact_views.set_visible_child_name("notes")
         self.key = c.key
         self.saved = text
@@ -546,6 +578,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.detail.set_title(tr("联系人详情"))
         self.identity_name.set_text(c.name)
         self.identity_avatar.set_text(c.name)
+        self.profile_editor.load_avatar()
         self.identity_subtitle.set_text(c.subtitle)
         self.identity_subtitle.set_visible(bool(c.subtitle))
         self.stack.set_visible_child_name("note")
@@ -574,13 +607,18 @@ class ForestWindow(Adw.ApplicationWindow):
         if show_profile and self.editing:
             self.contact_views.set_visible_child_name("notes")
             return
+        if not show_profile and self.profile_editor.draft and self.profile_editor.draft.dirty:
+            self.contact_views.set_visible_child_name("profile")
+            return
         self.edit_action.set_enabled(self.key is not None and not self.locked and not show_profile)
         self.edit_button.set_visible(self.edit_action.get_enabled())
         if not show_profile or self.key is None or self.locked:
-            self.profile_view.clear()
+            self.profile_editor.clear()
             return
         loader = getattr(self.session, "profile", None)
         try:
+            if self.profile_editor.open():
+                return
             result = loader(self.key, self.clock()) if loader is not None else None
         except Exception:
             result = None
@@ -684,6 +722,9 @@ class ForestWindow(Adw.ApplicationWindow):
     def _save(self) -> None:
         if self.locked or self.key is None or self.key not in self.pending:
             return
+        if self.profile_editor.draft:
+            self.profile_editor.save()
+            return
         text = self.pending[self.key]
         try:
             self.session.save(self.key, text)
@@ -710,6 +751,8 @@ class ForestWindow(Adw.ApplicationWindow):
             self._toast(tr("无法锁定资料库。"))
             return
         self.locked = True
+        if self.library_flow and self.library_flow.transfer:
+            self.library_flow.transfer.cancel()
         self.set_focus(None)
         self.assistant_preview.lock()
         self.capture_preview.lock()
@@ -754,3 +797,6 @@ class ForestWindow(Adw.ApplicationWindow):
         dialog.set_close_response("cancel")
         dialog.connect("response", lambda _, response: callback() if response == "confirm" else None)
         dialog.present(self)
+        # Stacked responses can otherwise focus the destructive button on Enter.
+        if default := dialog.get_default_widget():
+            default.grab_focus()

@@ -117,6 +117,44 @@ class LibraryAdapter:
             raise LibraryUnavailable("Open this contact before reading their profile")
         return build_profile(self._selected, day)
 
+    def _profile_person(self, key):
+        self._active()
+        person = self._selected
+        if person is None or person.stem != key or self._paths.get(key) != person.path:
+            raise LibraryUnavailable("Reload the contact")
+        return person
+
+    def profile_draft(self, key):
+        from .profile_draft import ProfileDraft
+
+        person = self._profile_person(key)
+        if not person.read_only_reason and person.doc.has_frontmatter:
+            return ProfileDraft(person)
+
+    def save_profile(self, key, draft):
+        from copy import deepcopy
+
+        current = self._profile_person(key)
+        if current.disk_hash != draft.revision or current.path != draft.path:
+            raise LibraryUnavailable("Stale profile")
+        # A rejected write must never leak into the next note save.
+        candidate = deepcopy(current)
+        draft.apply(candidate)
+        self._active().save(candidate)
+        self._selected = candidate
+
+    def avatar(self, key):
+        self._profile_person(key)
+        return self._active().read_avatar(key)
+
+    def replace_avatar(self, key, previous, data):
+        if self.avatar(key) != previous:
+            raise LibraryUnavailable("Avatar changed")
+        if data is None:
+            self._active().remove_avatar(key)
+        else:
+            self._active().set_avatar(key, data)
+
     def today(self, day, due_days):
         from ..today import build
 
