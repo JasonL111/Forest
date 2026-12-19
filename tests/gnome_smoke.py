@@ -6,6 +6,7 @@ from subprocess import run
 from time import monotonic, sleep
 
 from forest.gnome.window import ForestWindow
+from forest.gnome.preferences import PreviewPreferences
 from gi.repository import Adw, Gio, GLib
 
 
@@ -80,6 +81,13 @@ def verify():
             if not ctx.pending():
                 break
             ctx.iteration(False)
+        assert win.lookup_action("preferences") is not None
+        preferences = PreviewPreferences(language=0, due_days=7, set_language=win._set_language,
+                                         set_due_days=win._set_due_days)
+        preferences.language.set_selected(2)
+        preferences.due.set_value(14)
+        assert (win.language, win.due_days) == (2, 14)
+        assert not session.writes
         assert len(win.rows) == 2, "contact construction failed"
         alex, mina = win.rows
         assert alex.get_title() == "Alex <Rivera>", "name must stay literal"

@@ -12,6 +12,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
 from .today_view import TodayView
+from .preferences import PreviewPreferences
 
 
 class Contact(Protocol):
@@ -46,6 +47,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.split = Adw.NavigationSplitView(min_sidebar_width=240, max_sidebar_width=320)
         self.clock = today
         self.due_days = 7
+        self.language = 0
         self.views = Adw.ViewStack(vexpand=True)
         self.views.add_titled_with_icon(self.split, "contacts", "Contacts", "system-users-symbolic")
         wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -64,6 +66,7 @@ class ForestWindow(Adw.ApplicationWindow):
                                       tooltip_text="Lock Library", action_name="win.lock")
         self.lock_button.update_property([Gtk.AccessibleProperty.LABEL], ["Lock Library"])
         list_header.pack_start(self.lock_button)
+        list_header.pack_start(self._preferences_button())
         self.search_toggle = Gtk.ToggleButton(icon_name="system-search-symbolic",
                                              tooltip_text="Search Contacts")
         self.search_toggle.update_property([Gtk.AccessibleProperty.LABEL], ["Search Contacts"])
@@ -198,12 +201,32 @@ class ForestWindow(Adw.ApplicationWindow):
                                 action_name="win.lock")
         today_lock.update_property([Gtk.AccessibleProperty.LABEL], ["Lock Library"])
         today_header.pack_end(today_lock)
+        today_header.pack_end(self._preferences_button())
         today_shell.add_top_bar(today_header)
         self.today_view = TodayView(self._open_today_contact, self._focus_search)
         today_shell.set_content(self.today_view)
         self.views.add_titled_with_icon(today_shell, "today", "Today", "x-office-calendar-symbolic")
         self.views.connect("notify::visible-child-name", self._view_changed)
-        self.connect("close-request", self._close)
+        self._action(app, "preferences", ["<Primary>comma"], self._preferences)
+        self.connect("close-request", self._close")
+
+    def _preferences_button(self) -> Gtk.Button:
+        button = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Preferences",
+                            action_name="win.preferences")
+        button.update_property([Gtk.AccessibleProperty.LABEL], ["Preferences"])
+        return button
+
+    def _preferences(self) -> None:
+        dialog = PreviewPreferences(language=self.language, due_days=self.due_days,
+                                    set_language=self._set_language, set_due_days=self._set_due_days)
+        dialog.present(self)
+
+    def _set_language(self, language: int) -> None:
+        self.language = language
+
+    def _set_due_days(self, due_days: int) -> None:
+        self.due_days = due_days
+        self._refresh_today()
 
     def _view_titles(self, title: Gtk.Widget) -> Gtk.Stack:
         titles = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
