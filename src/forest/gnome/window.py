@@ -47,7 +47,7 @@ class ForestWindow(Adw.ApplicationWindow):
 
         list_view = Adw.ToolbarView()
         list_header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="Contacts"))
-        self.lock_button = Gtk.Button(icon_name="system-lock-screen-symbolic",
+        self.lock_button = Gtk.Button(icon_name="changes-prevent-symbolic",
                                       tooltip_text="Lock Library", action_name="win.lock")
         self.lock_button.update_property([Gtk.AccessibleProperty.LABEL], ["Lock Library"])
         list_header.pack_start(self.lock_button)
@@ -200,7 +200,7 @@ class ForestWindow(Adw.ApplicationWindow):
             row.set_visible(visible)
             count += visible
         if self.locked:
-            self.list_status.set_icon_name("system-lock-screen-symbolic")
+            self.list_status.set_icon_name("changes-prevent-symbolic")
             self.list_status.set_title("Library Locked")
             self.list_status.set_description("")
         elif self.read_failed and not self.rows:
@@ -284,6 +284,11 @@ class ForestWindow(Adw.ApplicationWindow):
         self.identity_subtitle.set_visible(bool(c.subtitle))
         self.stack.set_visible_child_name("note")
         self.split.set_show_content(True)
+        if self.split.get_collapsed():
+            # In single-pane navigation, enter the editor instead of selecting
+            # the first selectable identity label. In the wide layout keep
+            # focus in the contact list for keyboard browsing.
+            self.editor.grab_focus()
 
     def _discard_and_activate(self, row) -> None:
         self.pending.pop(self.key, None)
@@ -346,7 +351,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.identity_subtitle.set_visible(False)
         self.heading.set_title("Forest")
         self.detail.set_title("Forest")
-        self.status.set_icon_name("system-lock-screen-symbolic")
+        self.status.set_icon_name("changes-prevent-symbolic")
         self.status.set_title("Library Locked")
         self.status.set_description("Close this window to leave the library.")
         self.stack.set_visible_child_name("status")
