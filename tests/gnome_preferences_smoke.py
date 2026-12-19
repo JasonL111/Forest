@@ -33,11 +33,19 @@ def main():
         dialog = PreviewPreferences(language=0, due_days=7,
                                     set_language=language_changes.append,
                                     set_due_days=horizon_changes.append)
+        chinese_dialog = PreviewPreferences(
+            language=0, due_days=7, set_language=language_changes.append,
+            set_due_days=horizon_changes.append, ui_language=i18n.ZH,
+        )
+        assert chinese_dialog.language.get_subtitle() == "仅更新下方示例，不切换应用语言。"
+        assert chinese_dialog.language_sample.get_title() == "语言示例"
         window.present()
         dialog.present(window)
         try:
             wait_for_layout(dialog.language, dialog.due, dialog.language_sample)
             assert "not saved" in dialog.get_visible_page().get_description()
+            assert dialog.language.get_subtitle() == "Updates the sample below, not the app language."
+            assert dialog.language_sample.get_title() == "Language Sample"
             for widget in (dialog.language, dialog.due, dialog.language_sample):
                 assert widget.get_width() <= window.get_width()
             assert dialog.language_sample.get_subtitle() == "Contacts · Today · Settings"

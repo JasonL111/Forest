@@ -36,12 +36,12 @@ class PreviewPreferences(Adw.PreferencesDialog):
         interface = Adw.PreferencesGroup(title=tr("界面"))
         self.language = Adw.ComboRow(
             title=tr("界面语言"),
-            subtitle=tr("可试用此选项，但它不会切换本次预览的语言。"),
+            subtitle=tr("仅更新下方示例，不切换应用语言。"),
             model=Gtk.StringList.new([tr("跟随系统"), tr("简体中文"), tr("英语")]),
             selected=language,
         )
         interface.add(self.language)
-        self.language_sample = Adw.ActionRow(title=tr("预览"), activatable=False,
+        self.language_sample = Adw.ActionRow(title=tr("语言示例"), activatable=False,
                                              selectable=False)
         self.language_sample.set_use_markup(False)
         interface.add(self.language_sample)
