@@ -12,14 +12,9 @@ from .. import i18n, vaultcrypt
 from ..i18n import tr
 from .folder_picker import select_folder
 from .library_adapter import LibraryAdapter, PasswordRequired
+from .accessibility import announce
 from .window import ForestWindow
 from gi.repository import Adw, Gio, GLib, GObject, Gtk, Pango
-
-
-def announce(widget, text):
-    # GtkAccessible.announce was added in GTK 4.14.
-    if hasattr(widget, "announce"):
-        widget.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
 
 
 def button(label, callback, *, primary=False):

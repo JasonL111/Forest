@@ -12,8 +12,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
-from ..i18n import tr
 from ..i18n import AUTO, language, resolve, set_language, tr
+from .accessibility import announce
 from .today_view import TodayView
 from .assistant_preview import AssistantPreview
 from .capture_preview import CapturePreview
@@ -271,28 +271,19 @@ class ForestWindow(Adw.ApplicationWindow):
         self.contact_views.get_page(self.profile_view).set_title(tr("资料"))
 
     def _app_menu(self) -> Gtk.MenuButton:
-        model = Gio.Menu()
-        model.append("Preferences", "win.preferences")
-        if self.library_flow:
-            model.append(tr("锁定资料库"), "win.lock")
-            model.append(tr("修改加密库密码…") if self.session.is_private else tr("复制到新的加密库…"),
-                         "win.password")
-            model.append(tr("关闭资料库"), "win.leave")
-            model.append(tr("键盘快捷键"), "win.shortcuts")
-        else:
-            model.append("Lock Library", "win.lock")
-        button = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Application Menu",
-                                menu_model=model)
-        button.update_property([Gtk.AccessibleProperty.LABEL], ["Application Menu"])
         button = Gtk.MenuButton(icon_name="open-menu-symbolic")
         self.menus.append(button)
         return button
 
-    @staticmethod
-    def _translate_menu(button):
+    def _translate_menu(self, button):
         model = Gio.Menu()
         model.append(tr("设置…"), "win.preferences")
         model.append(tr("锁定资料库"), "win.lock")
+        if self.library_flow:
+            model.append(tr("修改加密库密码…") if self.session.is_private else tr("复制到新的加密库…"),
+                         "win.password")
+            model.append(tr("关闭资料库"), "win.leave")
+            model.append(tr("键盘快捷键"), "win.shortcuts")
         button.set_menu_model(model)
         button.set_tooltip_text(tr("主菜单"))
         button.update_property([Gtk.AccessibleProperty.LABEL], [tr("主菜单")])
@@ -315,11 +306,14 @@ class ForestWindow(Adw.ApplicationWindow):
     def _preferences(self) -> None:
         dialog = PreviewPreferences(ui_language=language(), language=self.language, due_days=self.due_days,
                                     set_language=self._set_language, set_due_days=self._set_due_days)
-        dialog.connect("closed", lambda *_: self._apply_language())
         dialog.present(self)
 
     def _set_language(self, index: int) -> None:
+        # Apply at once, as GNOME preferences do. Waiting for the dialog's
+        # "closed" signal left the old language in place when the close
+        # animation never finished (libadwaita 1.5 bottom sheet at 360 px).
         self.language = index
+        self._apply_language()
 
     def _apply_language(self) -> None:
         # Change only UI text. Keep editor buffers, undo history and drafts intact.
@@ -642,7 +636,6 @@ class ForestWindow(Adw.ApplicationWindow):
         try:
             self.session.save(self.key, text)
         except Exception:
-            self._toast(tr("笔记未保存。更改仍保留在编辑器中。"))
             self._toast(tr("无法保存笔记。更改仍在此处。"))
             return
         self.saved = text
@@ -651,7 +644,6 @@ class ForestWindow(Adw.ApplicationWindow):
 
     def _ask_lock(self) -> None:
         if self.pending:
-            self._confirm(tr("锁定资料库？"), tr("未保存的更改将丢失。"),
             self._confirm(tr("要锁定资料库吗？"), tr("未保存的更改将会丢失。"),
                           tr("锁定资料库"), self._lock)
         else:
@@ -702,8 +694,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.status.set_description(tr("关闭此窗口以退出资料库。"))
         self.stack.set_visible_child_name("status")
         self.split.set_show_content(True)
-        if hasattr(self, "announce"):
-            self.announce(tr("资料库已锁定"), Gtk.AccessibleAnnouncementPriority.MEDIUM)
+        announce(self, tr("资料库已锁定"))
 
         if self.library_flow and show_landing:
             self.library_flow.landing()
@@ -711,7 +702,6 @@ class ForestWindow(Adw.ApplicationWindow):
     def _close(self, *_args) -> bool:
         if not self.pending:
             return False
-        self._confirm(tr("关闭资料库？"), tr("未保存的更改将丢失。"),
         self._confirm(tr("不保存就关闭吗？"), tr("未保存的更改将会丢失。"),
                       tr("放弃更改"), self.destroy)
         return True
