@@ -38,7 +38,7 @@ def main():
             language=1, due_days=7, set_language=language_changes.append,
             set_due_days=horizon_changes.append, ui_language=i18n.ZH,
         )
-        assert chinese_dialog.language.get_subtitle() == "关闭设置后切换语言。"
+        assert chinese_dialog.language.get_subtitle() == "更改后立即切换界面语言。"
         assert chinese_dialog.language_sample.get_title() == "语言示例：简体中文"
         settings = window.get_settings()
         font_dpi = settings.get_property("gtk-xft-dpi")
@@ -48,7 +48,7 @@ def main():
         try:
             wait_for_layout(dialog.language, dialog.due, dialog.language_sample)
             assert "not saved" in dialog.get_visible_page().get_description()
-            assert dialog.language.get_subtitle() == "Close Settings to apply the language."
+            assert dialog.language.get_subtitle() == "Changes the interface language right away."
             assert dialog.language_sample.get_title().endswith(dialog.language.get_model().get_string(0))
             assert_430(window, language=dialog.language, reminder_days=dialog.due,
                        language_sample=dialog.language_sample)

@@ -11,6 +11,7 @@ from gi.repository import Adw, Gio, GLib, Gtk, Pango
 from .. import contacts_import as ci, vaultcrypt as vc
 from ..i18n import tr, trn
 from ..vault import batch
+from .accessibility import announce
 
 
 def commands(private):
@@ -286,7 +287,6 @@ class Transfer:
         error.add_css_class("error")
 
         def submit():
-            from .library import announce
             if not self.active():
                 return
             password = self.rows[0].get_text() if self.rows else ""
@@ -305,7 +305,7 @@ class Transfer:
                      submit, risk=not exporting)
 
     def review(self, data, start=0):
-        from .library import announce, button
+        from .library import button
         result, entries, people = self.data = data
         if not entries:
             self.finish(tr("文件里没有可导入的联系人。"))
@@ -373,7 +373,7 @@ class Transfer:
             self.committing = done == total
 
     def run(self, work, completed, *, cancellable=False):
-        from .library import announce, button
+        from .library import button
         self.clear()
         self.scroll.get_vadjustment().set_value(0)
         preparing = self.mode == "contacts-import" and not cancellable

@@ -163,8 +163,6 @@ def verify_language_switch(app):
         ):
             window.lookup_action("preferences").activate(None)
             dialog = window.get_visible_dialog()
-            # libadwaita 1.5 can ignore close() before the first presentation frame.
-            settle_frames()
             dialog.language.set_selected(index)
             dialog.close()
             settle_frames()
