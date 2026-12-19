@@ -16,9 +16,9 @@
   </branding>
   <description>
     <p>Explore the experimental GTK and libadwaita interface for Forest. Browse sample contacts, read and edit sample notes, and try the agenda and example assistant workflows.</p>
-    <p>The desktop launcher uses disposable sample data. A separate library command lets you choose a test folder and try a local model. Only a confirmed model download needs the network. Audio recording is unavailable.</p>
+    <p>The desktop launcher uses disposable sample data. A separate library command lets you choose a test folder and try a local model. Only a confirmed model download needs the network. In library mode, start dictation with a compatible local model and its voice component. The microphone opens only when you start recording.</p>
     <p xml:lang="zh_CN">体验 Forest 的 GTK 与 libadwaita 实验界面。可以浏览示例联系人、阅读并编辑示例笔记，以及试用日程和助手示例。</p>
-    <p xml:lang="zh_CN">桌面入口使用临时示例数据。单独的资料库命令可选择测试目录并试用本地模型。仅在确认下载模型后联网。此版本不提供录音。</p>
+    <p xml:lang="zh_CN">桌面入口使用临时示例数据。单独的资料库命令可选择测试目录并试用本地模型。仅在确认下载模型后联网。在资料库模式下，可使用兼容的本地模型和语音组件听写。只有主动开始录音时才开启麦克风。</p>
   </description>
   <launchable type="desktop-id">io.github.jasonl111.Forest.Preview.desktop</launchable>
   <url type="homepage">https://github.com/JasonL111/Forest</url>
@@ -57,6 +57,12 @@
     <lang>zh_CN</lang>
   </languages>
   <releases>
+    <release type="development" version="0.1.0-preview2" date="2026-12-19">
+      <description>
+        <p>Dictate into a Capture draft and review local suggestions before saving selected changes. Locking the library stops recording and clears the draft.</p>
+        <p xml:lang="zh_CN">可将听写内容插入速记草稿，核对本地模型的建议后再确认写入所选项目。锁库会停止录音并清除草稿。</p>
+      </description>
+    </release>
     <release type="development" version="0.1.0-preview1" date="2026-12-19">
       <description>
         <p>First Flatpak preview for GNOME 50. Explore sample contacts and reminders or try local suggestions in a separate test library.</p>

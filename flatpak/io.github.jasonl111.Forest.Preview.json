@@ -66,7 +66,7 @@
       "build-commands": [
         "mkdir -p /app/lib/forest /app/bin",
         "cp -R upstream/src/forest /app/lib/forest/",
-        "printf '%s\\n' \"version = '0.1.0-preview1'\" > /app/lib/forest/forest/_version.py",
+        "printf '%s\\n' \"version = '0.1.0-preview2'\" > /app/lib/forest/forest/_version.py",
         "find /app/lib/forest -name __pycache__ -prune -exec rm -rf {} +",
         "install -Dm644 upstream/LICENSE /app/share/licenses/io.github.jasonl111.Forest.Preview/LICENSE",
         "install -Dm755 forest-check-sandbox.sh /app/bin/forest-check-sandbox",
@@ -81,8 +81,8 @@
       "sources": [
         {
           "type": "archive",
-          "url": "https://github.com/JasonL111/Forest/archive/434800fb904a3389a825f9ed332d4b9873f75c986f1540193f20a6cc468bb988.tar.gz",
-          "sha256": "513c07512b7432c6f4901850a2ea864533af83b7e42f626c081cb850c01ab830",
+          "url": "https://github.com/JasonL111/Forest/archive/3a35dd6f98cf3fe977cb9b14c646de8d77541ac13008d9f7426cfe28bd2d6811.tar.gz",
+          "sha256": "439df72229912411cb91b5a0bd3b05d9aa9586e1b8a47866adc03d90c5ac8ca6",
           "dest": "upstream"
         },
         {
