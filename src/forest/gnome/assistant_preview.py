@@ -1,33 +1,34 @@
 """Design-only Assistant workspace. No model or library is available here."""
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
+from ..i18n import tr, tr_noop, trn
 from ..llm import prompts
 from .assistant_session import AssistantSession
 
 
 _LABELS = {
-    prompts.CHAT: "Free Chat", prompts.ASK: "People Q&A",
-    prompts.DRAFT: "Draft Message", prompts.TOPICS: "Meeting Prep",
+    prompts.CHAT: tr_noop("自由对话"), prompts.ASK: tr_noop("人物问答"),
+    prompts.DRAFT: tr_noop("草拟消息"), prompts.TOPICS: tr_noop("会面准备"),
 }
 _MODE_HELP = {
-    prompts.CHAT: "Try a general question, with no references by default.",
-    prompts.ASK: "Choose a sample contact before trying this mode.",
-    prompts.DRAFT: "Try a request to draft a message.",
-    prompts.TOPICS: "Try a request to prepare for a meeting.",
+    prompts.CHAT: tr_noop("试着提个普通问题。默认不引用联系人。"),
+    prompts.ASK: tr_noop("请先选择一位示例联系人。"),
+    prompts.DRAFT: tr_noop("说说你想草拟什么消息。"),
+    prompts.TOPICS: tr_noop("说说你想为会面做哪些准备。"),
 }
 _PROMPT_TITLES = {
-    prompts.CHAT: "Your Question", prompts.ASK: "Question About a Person",
-    prompts.DRAFT: "Message Brief", prompts.TOPICS: "Meeting Details",
+    prompts.CHAT: tr_noop("你的问题"), prompts.ASK: tr_noop("关于联系人的问题"),
+    prompts.DRAFT: tr_noop("消息要点"), prompts.TOPICS: tr_noop("会面详情"),
 }
 _RESULT_TITLES = {
-    prompts.CHAT: "Example Reply", prompts.ASK: "Example Answer",
-    prompts.DRAFT: "Example Message", prompts.TOPICS: "Example Talking Points",
+    prompts.CHAT: tr_noop("示例回复"), prompts.ASK: tr_noop("示例回答"),
+    prompts.DRAFT: tr_noop("示例消息"), prompts.TOPICS: tr_noop("示例谈话要点"),
 }
 _SAMPLE_REPLIES = {
-    prompts.CHAT: "Start with one clear question, then confirm the next step.",
-    prompts.ASK: "The sample contact is organizing a workshop.",
-    prompts.DRAFT: "Hi, would you have time to catch up next week?",
-    prompts.TOPICS: "Ask how the workshop went, then agree on a follow-up.",
+    prompts.CHAT: tr_noop("先提出一个明确的问题，再确认下一步。"),
+    prompts.ASK: tr_noop("这位示例联系人正在筹备工作坊。"),
+    prompts.DRAFT: tr_noop("你好，下周有空聊聊吗？"),
+    prompts.TOPICS: tr_noop("问问工作坊进展如何，再商量后续安排。"),
 }
 _SAMPLE_CONTACTS = ("Alex Rivera", "Mina Park", "Renée Dubois")
 
@@ -59,21 +60,17 @@ class AssistantPreview(Gtk.Box):
                                margin_top=16, margin_bottom=16, margin_start=16, margin_end=16)
         clamp.set_child(self.content)
 
-        controls = Adw.PreferencesGroup(title="Assistant Preview",
-                                        description="Fixed examples only. No model or real contacts.")
-        self.mode = Adw.ComboRow(title="Mode", selected=prompts.TASKS.index(prompts.CHAT),
-                                 model=Gtk.StringList.new([_LABELS[t] for t in prompts.TASKS]))
-        self.mode.connect("notify::selected", self._mode_changed)
+        self.controls = controls = Adw.PreferencesGroup()
+        self.mode = Adw.ComboRow(model=self._mode_labels(), selected=prompts.TASKS.index(prompts.CHAT))
+        self.mode_handler = self.mode.connect("notify::selected", self._mode_changed)
         controls.add(self.mode)
         self.mode_help = Gtk.Label(xalign=0, wrap=True, margin_top=4)
         self.mode_help.add_css_class("dim-label")
         self.content.append(controls)
         controls.add(self.mode_help)
 
-        self.references_group = Adw.PreferencesGroup(title="Sample References")
-        self.picker = Gtk.MenuButton(label="Add", valign=Gtk.Align.CENTER,
-                                    tooltip_text="Only fictional contacts can be added.")
-        self.picker.update_property([Gtk.AccessibleProperty.LABEL], ["Add Sample Reference"])
+        self.references_group = Adw.PreferencesGroup()
+        self.picker = Gtk.MenuButton(valign=Gtk.Align.CENTER)
         popover = Gtk.Popover()
         self.options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
                                margin_top=8, margin_bottom=8, margin_start=8, margin_end=8)
@@ -87,17 +84,13 @@ class AssistantPreview(Gtk.Box):
         self.error.add_css_class("error")
         self.references_group.add(self.error)
 
-        self.compose = Adw.PreferencesGroup(description="Your draft stays in this preview.")
+        self.compose = Adw.PreferencesGroup()
         self.content.append(self.compose)
         self.content.append(self.references_group)
         self.question = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, height_request=88,
                                      accepts_tab=False,
                                      top_margin=10, bottom_margin=10,
                                      left_margin=12, right_margin=12)
-        self.question.update_property(
-            [Gtk.AccessibleProperty.DESCRIPTION],
-            ["Press Control and Enter to run the simulation."],
-        )
         editor = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
                                     min_content_height=88, max_content_height=200,
                                     propagate_natural_height=True)
@@ -112,10 +105,10 @@ class AssistantPreview(Gtk.Box):
         escape.connect("key-pressed", self._escape_pressed)
         self.add_controller(escape)
 
-        self.try_button = Gtk.Button(label="Run Simulation", halign=Gtk.Align.END)
+        self.try_button = Gtk.Button(halign=Gtk.Align.END)
         self.try_button.add_css_class("suggested-action")
         self.try_button.connect("clicked", lambda *_: self.start())
-        self.stop_button = Gtk.Button(label="Stop", halign=Gtk.Align.END, visible=False)
+        self.stop_button = Gtk.Button(halign=Gtk.Align.END, visible=False)
         self.stop_button.connect("clicked", lambda *_: self.stop())
         actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.END)
         actions.append(self.try_button)
@@ -144,7 +137,7 @@ class AssistantPreview(Gtk.Box):
                         margin_top=24, margin_bottom=24, margin_start=16, margin_end=16)
         reply_clamp.set_child(reply)
         self.pages.add_named(reply_scroll, "result")
-        self.result = Adw.PreferencesGroup(description="Fixed example. This reply was not generated.")
+        self.result = Adw.PreferencesGroup()
         reply_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         reply_card.add_css_class("card")
         self.answer.set_margin_top(12)
@@ -154,10 +147,48 @@ class AssistantPreview(Gtk.Box):
         reply_card.append(self.answer)
         self.result.add(reply_card)
         reply.append(self.result)
-        self.back_button = Gtk.Button(label="Back to Prompt", halign=Gtk.Align.START)
+        self.back_button = Gtk.Button(halign=Gtk.Align.START)
         self.back_button.connect("clicked", lambda *_: self._back_to_prompt())
         reply.append(self.back_button)
+        self._translate_controls()
         self._mode_changed()
+
+    @staticmethod
+    def _mode_labels():
+        return Gtk.StringList.new([tr(_LABELS[t]) for t in prompts.TASKS])
+
+    def _translate_controls(self):
+        self.controls.set_title(tr("助手示例"))
+        self.controls.set_description(tr("仅展示固定示例，不使用模型或真实联系人。"))
+        self.mode.set_title(tr("模式"))
+        self.references_group.set_title(tr("示例引用"))
+        self.picker.set_label(tr("添加…"))
+        self.picker.set_tooltip_text(tr("只能添加虚构联系人。"))
+        self.picker.update_property([Gtk.AccessibleProperty.LABEL], [tr("添加示例引用…")])
+        self.compose.set_description(tr("草稿仅保留在本次预览中。"))
+        self.question.update_property([Gtk.AccessibleProperty.DESCRIPTION],
+                                      [tr("按 Ctrl+Enter 运行模拟。")])
+        self.try_button.set_label(tr("运行模拟"))
+        self.stop_button.set_label(tr("停止"))
+        self.result.set_description(tr("这是固定示例，并非模型生成的回复。"))
+        self.back_button.set_label(tr("返回输入"))
+
+    def retranslate(self):
+        self._translate_controls()
+        index = self.mode.get_selected()
+        # Replacing the model normally clears references and cancels the session.
+        with self.mode.handler_block(self.mode_handler):
+            self.mode.set_model(self._mode_labels())
+            self.mode.set_selected(index)
+        task = prompts.TASKS[index]
+        self._translate_prompt(task)
+        self._render_references()
+        self.status.set_text(tr(self.status_message))
+        if self.error.get_visible():
+            self.error.set_text(tr("请添加示例引用以继续人物问答。"))
+        if self.pages.get_visible_child_name() == "result":
+            self.result.set_title(tr(_RESULT_TITLES[task]))
+            self.answer.set_text(tr(_SAMPLE_REPLIES[task]))
 
     def _key_pressed(self, _controller, key, _code, modifiers):
         if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and modifiers & Gdk.ModifierType.CONTROL_MASK:
@@ -192,10 +223,10 @@ class AssistantPreview(Gtk.Box):
             self.options.remove(child)
         for name in _SAMPLE_CONTACTS:
             if name in self.references:
-                row = Adw.ActionRow(title=name, subtitle="Fictional reference", use_markup=False)
+                row = Adw.ActionRow(title=name, subtitle=tr("虚构联系人"), use_markup=False)
                 remove = Gtk.Button(icon_name="list-remove-symbolic", valign=Gtk.Align.CENTER,
-                                    tooltip_text=f"Remove {name}")
-                remove.update_property([Gtk.AccessibleProperty.LABEL], [f"Remove {name}"])
+                                    tooltip_text=tr("移除 {name}", name=name))
+                remove.update_property([Gtk.AccessibleProperty.LABEL], [tr("移除 {name}", name=name)])
                 remove.connect("clicked", lambda _, n=name: self.change_reference(n, False))
                 row.add_suffix(remove)
                 self.reference_list.append(row)
@@ -204,8 +235,8 @@ class AssistantPreview(Gtk.Box):
                 option.connect("clicked", lambda _, n=name: self.change_reference(n, True))
                 self.options.append(option)
         count = len(self.references)
-        title = f"{count} sample references" if count != 1 else "1 sample reference"
-        self.references_group.set_description(title if count else "None added")
+        title = trn("{n} 条示例引用", count)
+        self.references_group.set_description(title if count else tr("尚未添加"))
         self.reference_list.set_visible(bool(self.references))
         self.picker.set_sensitive(not self.locked and len(self.references) < len(_SAMPLE_CONTACTS))
 
@@ -224,19 +255,22 @@ class AssistantPreview(Gtk.Box):
     def _mode_changed(self, *_args):
         self.references.clear()
         task = prompts.TASKS[self.mode.get_selected()]
-        self.mode_help.set_text(_MODE_HELP[task])
+        self._translate_prompt(task)
         # Most modes foreground the prompt. People Q&A puts its required
         # reference first, before the prompt can leave the narrow viewport.
         if task == prompts.ASK:
             self.content.reorder_child_after(self.compose, self.references_group)
         else:
             self.content.reorder_child_after(self.references_group, self.compose)
-        self.compose.set_title(_PROMPT_TITLES[task])
-        self.question.update_property([Gtk.AccessibleProperty.LABEL], [_PROMPT_TITLES[task]])
         self._render_references()
         self._idle_status()
 
-    def _idle_status(self, message="Ready to simulate"):
+    def _translate_prompt(self, task):
+        self.mode_help.set_text(tr(_MODE_HELP[task]))
+        self.compose.set_title(tr(_PROMPT_TITLES[task]))
+        self.question.update_property([Gtk.AccessibleProperty.LABEL], [tr(_PROMPT_TITLES[task])])
+
+    def _idle_status(self, message=None):
         if self.source_id:
             GLib.source_remove(self.source_id)
             self.source_id = 0
@@ -249,18 +283,25 @@ class AssistantPreview(Gtk.Box):
         self.stop_button.set_visible(False)
         self.try_button.set_visible(True)
         self.try_button.set_sensitive(not self.locked)
-        self.status.set_text(message)
+        self.status_message = message or tr_noop("可以开始模拟")
+        self.status.set_text(tr(self.status_message))
+        if message and not self.locked:
+            self._announce(tr(message))
         self.answer.set_text("")
         self.error.set_text("")
         self.pages.set_visible_child_name("compose")
         self.footer.set_visible(True)
         self.error.set_visible(False)
 
+    def _announce(self, text):
+        if hasattr(self, "announce"):
+            self.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
+
     def start(self):
         if self.locked or self.source_id:
             return
         task = prompts.TASKS[self.mode.get_selected()]
-        self._idle_status("Running a fictional conversation…")
+        self._idle_status(tr_noop("正在模拟对话…"))
         self.spinner.set_visible(True)
         self.spinner.start()
         self.stop_button.set_visible(True)
@@ -286,22 +327,21 @@ class AssistantPreview(Gtk.Box):
                 return self._finish(task, "".join(self._reply_pieces))
             else:
                 self.source_id = 0
-                self._idle_status("Simulation stopped" if event.kind == "stopped"
-                                  else "Sample unavailable. Try again.")
+                self._idle_status(tr_noop("模拟已停止") if event.kind == "stopped"
+                                  else tr_noop("示例不可用，请重试。"))
                 return GLib.SOURCE_REMOVE
         return GLib.SOURCE_CONTINUE
 
     def _finish(self, task, answer):
         self.source_id = 0
-        self._idle_status("Simulation finished")
+        self._idle_status(tr_noop("模拟已完成") if answer is not None else tr_noop("需要示例引用"))
         if answer is None:
-            self.status.set_text("Sample reference required")
-            self.error.set_text("Add a sample reference to continue with People Q&A.")
+            self.error.set_text(tr("请添加示例引用以继续人物问答。"))
             self.error.set_visible(True)
             self.picker.grab_focus()
         else:
-            self.result.set_title(_RESULT_TITLES[task])
-            self.answer.set_text(answer)
+            self.result.set_title(tr(_RESULT_TITLES[task]))
+            self.answer.set_text(tr(answer))
             self.pages.set_visible_child_name("result")
             self.footer.set_visible(False)
             self.answer.grab_focus()
@@ -312,19 +352,18 @@ class AssistantPreview(Gtk.Box):
 
     def stop(self):
         if self.source_id:
-            self._idle_status("Simulation stopped")
+            self._idle_status(tr_noop("模拟已停止"))
             if self.question.get_mapped():
                 self.question.grab_focus()
 
     def lock(self):
         self.locked = True
         self.references.clear()
-        self._idle_status("Library locked. Preview cleared.")
         old_buffer = self.question.get_buffer()
         old_buffer.set_enable_undo(False)
         old_buffer.set_text("")
         self.question.set_buffer(Gtk.TextBuffer())
         self.mode.set_selected(prompts.TASKS.index(prompts.CHAT))
-        self._idle_status("Library locked. Preview cleared.")
+        self._idle_status(tr_noop("资料库已锁定，预览已清空。"))
         self._render_references()
         self.content.set_sensitive(False)
