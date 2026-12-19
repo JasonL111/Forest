@@ -16,6 +16,7 @@
 
 - `Adw.ToggleGroup`、`Adw.Breakpoint`、`Adw.Clamp`、`Adw.MultiLayoutView`（1.6）按需
 - 依据：[GNOME HIG](https://developer.gnome.org/hig/)，具体章节在实现 PR 里写明
+- 审查清单：[14-hig-checklist.md](14-hig-checklist.md)（逐页问题、对照截图、待决定事项）
 
 ## 验收 / Acceptance
 
