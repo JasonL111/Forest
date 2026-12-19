@@ -1600,7 +1600,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "来源：{source}": "Source: {source}",
     "选择{suggestion}": "Select {suggestion}",
     "已选 {count} 项 · 仅供预览": "{count} selected · Preview only",
-    "关闭设置后切换语言。": "Close Settings to apply the language.",
+    "更改后立即切换界面语言。": "Changes the interface language right away.",
     "居住地": "Residence",
     "电子邮箱": "Email",
     "联系间隔": "Contact interval",

@@ -4,11 +4,7 @@ from datetime import datetime
 from gi.repository import Adw, Gtk
 
 from ..i18n import tr, trn
-
-
-def announce(widget, message):
-    if hasattr(widget, "announce"):
-        widget.announce(message, Gtk.AccessibleAnnouncementPriority.MEDIUM)
+from .accessibility import announce
 
 
 def dialog_body(dialog, overlay=None):

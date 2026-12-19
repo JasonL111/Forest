@@ -14,6 +14,7 @@ from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
 from ..i18n import AUTO, language, resolve, set_language, tr
 from .lifecycle import ContactActions
+from .accessibility import announce
 from .today_view import TodayView
 from .assistant_preview import AssistantPreview
 from .capture_preview import CapturePreview
@@ -345,11 +346,14 @@ class ForestWindow(Adw.ApplicationWindow):
     def _preferences(self) -> None:
         dialog = PreviewPreferences(ui_language=language(), language=self.language, due_days=self.due_days,
                                     set_language=self._set_language, set_due_days=self._set_due_days)
-        dialog.connect("closed", lambda *_: self._apply_language())
         dialog.present(self)
 
     def _set_language(self, index: int) -> None:
+        # Apply at once, as GNOME preferences do. Waiting for the dialog's
+        # "closed" signal left the old language in place when the close
+        # animation never finished (libadwaita 1.5 bottom sheet at 360 px).
         self.language = index
+        self._apply_language()
 
     def _apply_language(self) -> None:
         # Change only UI text. Keep editor buffers, undo history and drafts intact.
@@ -721,8 +725,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.status.set_description(tr("关闭此窗口以退出资料库。"))
         self.stack.set_visible_child_name("status")
         self.split.set_show_content(True)
-        if hasattr(self, "announce"):
-            self.announce(tr("资料库已锁定"), Gtk.AccessibleAnnouncementPriority.MEDIUM)
+        announce(self, tr("资料库已锁定"))
 
         if self.library_flow and show_landing:
             self.library_flow.landing()
