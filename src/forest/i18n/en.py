@@ -6,6 +6,15 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
+    # GNOME Capture
+    "草稿已更改，请重新整理。": "The draft changed. Review it again.",
+    "准备听写": "Prepare Dictation",
+    "模型已就绪。按“听写”开启麦克风。": "Ready. Press Dictate to turn on the microphone.",
+    "本机模型或语音组件不可用，麦克风未开启。": "Local speech model unavailable. The microphone is off.",
+    "模型只接收速记和提到的联系人姓名或别名，不发送笔记。": "Only the draft and the names or aliases it mentions go to the model. Contact notes stay private.",
+    "准备、开始或完成听写": "Prepare, Start or Finish Dictation",
+    "● 正在听写 {time}": "● Recording {time}",
+    "确认写入所选建议": "Confirm Selected Changes",
     # GNOME contacts
     "通讯录": "People",
     "提问": "Ask",
@@ -1743,4 +1752,24 @@ EN: dict[str, str | tuple[str, str]] = {
     "{n} 条示例引用": ('{n} sample reference', '{n} sample references'),
     "提前 {n} 天提醒": ('{n} day before', '{n} days before'),
     "{year}年{month}月{day}日": "{year}-{month}-{day}",
+    "草稿仅在本次解锁期间保留。": "Your draft is kept only while the library is unlocked.",
+    "确认写入": "File Selected",
+    "整理建议": "Suggest Changes",
+    "整理建议所需的本机模型尚未连接。": "The local model for suggestions is not connected.",
+    "速记草稿和建议已清空。": "The Capture draft and suggestions have been cleared.",
+    "只会写入你选中的项目。": "Only your selected changes will be filed.",
+    "没有可供确认的建议。": "No suggestions are available to review.",
+    "已选 {n} 项": ('{n} change selected', '{n} changes selected'),
+    "已恢复本次解锁期间未完成的速记。": "Your unfinished draft from this session is ready to resume.",
+    "正在录音。麦克风已开启。": "Recording. The microphone is on.",
+    "正在关闭麦克风…": "Closing the Microphone…",
+    "听写所需的本机模型尚未连接。未打开麦克风。": "The local dictation model is not connected. The microphone is off.",
+    "麦克风不可用。请检查系统的声音设置。": "The microphone is unavailable. Check your system sound settings.",
+    "已取消听写。": "Dictation cancelled.",
+    "{field}：{value}": "{field}: {value}",
+    "标记为完成": "Mark as Done",
+    "记一次互动": "Log an Interaction",
+    "礼尚往来": "Gifts and Gestures",
+    '请先输入速记。': 'Write a capture draft first.',
+    '原文未找到已存在的联系人。': 'No existing contacts were found in the draft.',
 }
