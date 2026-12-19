@@ -6,9 +6,21 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
+    # GNOME transfers
+    "已加密并读回核对。联系人 {people}，文件 {files}。": "Encrypted and verified. Contacts: {people}. Files: {files}.",
+    "已恢复到明文库。联系人 {people}，文件 {files}。": "Restored without encryption. Contacts: {people}. Files: {files}.",
+    "请选择本地文件或独立的空目录。": "Choose a local file or a separate empty folder.",
+    "请选择尚不存在的 .forest 文件。": "Choose a new file ending in .forest.",
+    "第 {first}–{last} 项，共 {count} 项。未识别 {missing} 项。不导入照片。":
+        "Showing {first}–{last} of {count}. Unrecognized: {missing}. Photos are excluded.",
+    "已达到人数上限。仅导入预览中的联系人。": "Limit reached. Only previewed contacts can be imported.",
+    "可能重复：{name}（{stem}）。合并时保留已有值。": "Possible match: {name} ({stem}). Merging keeps existing values.",
+    "可能与第 {index} 项重复。": "Possible duplicate of item {index}.",
+    "上一页": "Previous Page",
+    "下一页": "Next Page",
+    "无法读取通讯录。请选择有效的 vCard 或 CSV 文件。": "Could not read contacts. Choose a valid vCard or CSV file.",
     # GNOME library
     "放弃更改": "Discard Changes",
-    "笔记未保存。更改仍保留在编辑器中。": "Could not save notes. Your changes are still here.",
     "普通资料库": "Plain Library",
     "加密资料库": "Private Library",
     "Forest 示例": "Forest Preview",
@@ -24,7 +36,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "复制到新的加密库…": "Copy to a New Private Library…",
     "新建资料库": "New Library",
     "关闭资料库？": "Close Library?",
-    "锁定资料库？": "Lock Library?",
     "未保存的更改将丢失。": "Unsaved changes will be discarded.",
     "操作失败。请检查文件夹和读写权限。": "Operation failed. Check the folder and its read and write permissions.",
     "无法访问所选文件夹。": "The selected folder is unavailable.",
