@@ -1,0 +1,63 @@
+"""Exercise the actual preview preferences dialog without a library or settings file."""
+from time import monotonic, sleep
+from unittest.mock import patch
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk
+
+from forest import i18n
+from forest.gnome.preferences import PreviewPreferences
+
+
+def wait_for_layout(*widgets):
+    context = GLib.MainContext.default()
+    until = monotonic() + 2
+    while monotonic() < until:
+        context.iteration(False)
+        if all(w.get_mapped() and w.get_width() > 0 for w in widgets):
+            return
+        sleep(0.01)
+    raise AssertionError("Preferences controls did not map in the narrow window")
+
+
+def main():
+    Adw.init()
+    window = Adw.Window(default_width=430, default_height=680)
+    language_changes, horizon_changes = [], []
+    before = i18n.language()
+    with patch.dict("os.environ", {"LC_ALL": "C"}):
+        dialog = PreviewPreferences(language=0, due_days=7,
+                                    set_language=language_changes.append,
+                                    set_due_days=horizon_changes.append)
+        window.present()
+        dialog.present(window)
+        try:
+            wait_for_layout(dialog.language, dialog.due, dialog.language_sample)
+            assert "not saved" in dialog.get_visible_page().get_description()
+            for widget in (dialog.language, dialog.due, dialog.language_sample):
+                assert widget.get_width() <= window.get_width()
+            assert dialog.language_sample.get_subtitle() == "Contacts · Today · Settings"
+            assert not dialog.language_sample.get_activatable()
+            assert language_changes == horizon_changes == []
+            dialog.language.set_selected(1)
+            assert dialog.language_sample.get_subtitle() == "联系人 · 今天 · 设置"
+            assert dialog.get_title() == "Preview Preferences"
+            assert i18n.language() == before
+            dialog.language.set_selected(2)
+            assert dialog.language_sample.get_subtitle() == "Contacts · Today · Settings"
+            dialog.due.set_value(14)
+            assert language_changes == [1, 2] and horizon_changes == [14]
+            assert dialog.due.get_numeric()
+            assert dialog.due.get_update_policy() == Gtk.SpinButtonUpdatePolicy.IF_VALID
+        finally:
+            dialog.close()
+            window.destroy()
+    assert i18n.language() == before
+    print("GTK preview preferences scope and language sample passed")
+
+
+if __name__ == "__main__":
+    main()
