@@ -86,7 +86,6 @@ def verify():
         win.list.emit("row-activated", alex)
         first = win.editor.get_buffer()
         assert read(first) == session.notes["a"]
-        capture(win, "forest-gnome-wide.png")
         assert not first.get_can_undo(), "initial load must not enter edit history"
 
         first.begin_user_action()
@@ -117,7 +116,38 @@ def verify():
         assert len(session.writes) == 1, "switching and locking must not save"
         if os.environ.get("FOREST_GNOME_SCREENSHOT_DIR"):
             win.set_visible(False)
-            narrow = ForestWindow(app, Session())
+            class ScreenshotSession(Session):
+                def __init__(self):
+                    super().__init__()
+                    self.notes["a"] = (
+                        "Met at the neighborhood plant swap. Alex is helping the library "
+                        "start a seed exchange this spring.\n\n"
+                        "Send the volunteer roster after Thursday’s meeting and ask "
+                        "which herbs they still need."
+                    )
+                    self.notes["b"] = (
+                        "Mina shared references for our typography project. She likes "
+                        "quiet cafés and is free on Friday mornings.\n\n"
+                        "Follow up next month about the design workshop."
+                    )
+
+                def contacts(self):
+                    return [Contact("a", "Alex Rivera", "Community organizer"),
+                            Contact("b", "Mina Park", "Product designer"),
+                            Contact("c", "Renée Dubois", "Photographer"),
+                            Contact("d", "Jordan Kim", "Archivist"),
+                            Contact("e", "Sam Okafor", "Illustrator"),
+                            Contact("f", "Tessa Morrow", "Librarian"),
+                            Contact("g", "Kai Santos", "Ceramicist")]
+
+            wide = ForestWindow(app, ScreenshotSession())
+            try:
+                wide.present()
+                wide.list.emit("row-activated", wide.rows[0])
+                capture(wide, "forest-gnome-wide.png")
+            finally:
+                wide.destroy()
+            narrow = ForestWindow(app, ScreenshotSession())
             narrow.set_default_size(430, 680)
             narrow.present()
             try:
