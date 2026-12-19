@@ -4,8 +4,9 @@ from tempfile import TemporaryDirectory
 
 from gnome_lifecycle_smoke import settle
 from gnome_smoke import widget_descendants
-from forest.gnome.library_adapter import LibraryAdapter
-from forest.gnome.window import ForestWindow
+from forest.gnome.library import LibraryFlow
+from forest.gnome.activity import commands
+from forest.gnome.transfers import commands as transfers
 from forest.i18n import set_language, tr
 from forest.vault.body import EXCHANGE_TYPES, list_exchanges
 from gi.repository import Adw, Gio, Gtk
@@ -14,10 +15,16 @@ from gi.repository import Adw, Gio, Gtk
 def verify(app, language, width, password=None):
     set_language(language)
     with TemporaryDirectory() as directory:
-        session = LibraryAdapter()
+        flow = LibraryFlow(app)
+        session = flow.session
         session.create(directory, password=password)
         key = session.create_contact("Test")
-        w = ForestWindow(app, session)
+        flow.opened()
+        w = flow.window
+        reserved = {"<Primary>" + key for _, _, key in transfers(session.is_private)}
+        for name, _, accel in commands():
+            assert accel not in reserved, name
+            assert app.get_actions_for_accel(accel) == ["win." + name]
         w.set_default_size(width, 294 if width == 360 else 680)
         w.present()
         settle()
@@ -96,7 +103,7 @@ def verify(app, language, width, password=None):
             submit(form)
             assert form.error.get_visible() and path.read_bytes().endswith(b"external\n")
             assert "secret" not in session._profile_person(key).body
-        w._lock()
+        w._lock(show_landing=False)
         stale.emit("button-clicked")
         submit(form)
         assert not ui.dialog and not ui.restore and not ui.rows.get_first_child()

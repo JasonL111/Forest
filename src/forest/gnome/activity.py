@@ -22,8 +22,8 @@ class Change:
 
 def commands():
     return (
-        ("log-contact", tr("记一次联系"), "<Primary><Shift>i"),
-        ("log-exchange", tr("记一次往来"), "<Primary><Shift>e"),
+        ("log-contact", tr("记一次联系"), "<Primary><Shift>j"),
+        ("log-exchange", tr("记一次往来"), "<Primary><Shift>g"),
         ("undo-exchange", tr("撤销删除"), "<Primary><Shift>z"),
     )
 
