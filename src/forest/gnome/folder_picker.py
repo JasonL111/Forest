@@ -89,8 +89,8 @@ def select_folder(parent, *, title: str,
                 raise FolderSelectionError("The selection is not a local folder")
             path = _validated_path(selected.get_path(), mount)
         except GLib.Error as error:
-            if (error.matches(Gtk.dialog_error_quark(), Gtk.DialogError.DISMISSED)
-                    or error.matches(Gtk.dialog_error_quark(), Gtk.DialogError.CANCELLED)
+            if (error.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED)
+                    or error.matches(Gtk.DialogError.quark(), Gtk.DialogError.CANCELLED)
                     or error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED)):
                 done(None, None)
             else:
