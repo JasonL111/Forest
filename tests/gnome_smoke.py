@@ -23,7 +23,8 @@ class Contact:
 
 class Session:
     def __init__(self):
-        self.notes = {"a": "Synthetic note A", "b": "Synthetic note B"}
+        self.notes = {"a": "# 近期关注\n\n<b>literal</b> [example](https://example.invalid/)",
+                      "b": "Synthetic note B"}
         self.writes = []
         self.locked = False
 
@@ -164,6 +165,16 @@ def verify():
         win._open_today_contact("a")
         assert win.views.get_visible_child_name() == "contacts" and win.key == "a"
         assert win.reader.get_text() == session.notes["a"] and not win.editing
+        assert win.reader.get_selectable() and not win.reader.get_use_markup()
+        assert win.reader.get_current_uri() is None
+        win.reader.select_region(0, -1)
+        assert win.reader.get_selection_bounds()[-2:] == (0, len(session.notes["a"]))
+        attributes = win.reader.get_attributes()
+        formatting = attributes.get_iterator()
+        assert formatting.get(Pango.AttrType.WEIGHT) is not None
+        assert formatting.range()[1] == len("# 近期关注".encode())
+        formatting.next()
+        assert formatting.get(Pango.AttrType.WEIGHT) is None
         # A long organization name must not force horizontal overflow.
         subtitle = win.identity_subtitle
         saved_subtitle = subtitle.get_text()
@@ -187,6 +198,7 @@ def verify():
         assert read(first) == session.notes["a"]
         assert not first.get_can_undo(), "initial load must not enter edit history"
 
+        original = session.notes["a"]
         first.begin_user_action()
         first.insert(first.get_end_iter(), " edited")
         first.end_user_action()
@@ -194,7 +206,7 @@ def verify():
         save = win.lookup_action("save")
         assert save.get_enabled()
         save.activate(None)
-        assert session.writes == [("a", "Synthetic note A edited")]
+        assert session.writes == [("a", original + " edited")]
         assert not save.get_enabled()
         assert win.reader.get_text() == session.notes["a"] and not win.editing
 
@@ -220,6 +232,8 @@ def verify():
         assert win.list.get_first_child() is None
         assert not win.pending and win.key is None
         assert win.reader.get_text() == ""
+        locked_attributes = win.reader.get_attributes()
+        assert locked_attributes.get_iterator().get(Pango.AttrType.WEIGHT) is None
         assert assistant.locked and not assistant.references
         assert capture_preview.get_visible_child_name() == "locked"
         assert read(capture_preview.draft.get_buffer()) == "" and not capture_preview.selected
@@ -234,8 +248,10 @@ def verify():
                 def __init__(self):
                     super().__init__()
                     self.notes["a"] = (
+                        "## Latest conversation\n\n"
                         "Met at the neighborhood plant swap. Alex is helping the library "
                         "start a seed exchange this spring.\n\n"
+                        "## Follow-up\n\n"
                         "Send the volunteer roster after Thursday’s meeting and ask "
                         "which herbs they still need."
                     )

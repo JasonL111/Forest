@@ -17,6 +17,7 @@ from .assistant_preview import AssistantPreview
 from .capture_preview import CapturePreview
 from .preferences import PreviewPreferences
 from .profile_view import ProfileView
+from .note_typography import note_attributes
 
 
 class Contact(Protocol):
@@ -185,9 +186,6 @@ class ForestWindow(Adw.ApplicationWindow):
         notes.append(self.note_stack)
         self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True, yalign=0, valign=Gtk.Align.START)
-        typography = Pango.AttrList()
-        typography.insert(Pango.attr_line_height_new(1.32))
-        self.reader.set_attributes(typography)
         self.note_stack.add_named(self.reader, "read")
         self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=12,
                                    bottom_margin=12, left_margin=12, right_margin=12,
@@ -473,10 +471,15 @@ class ForestWindow(Adw.ApplicationWindow):
             result = None
         self.profile_view.render(result)
 
+    def _render_reader(self, text: str) -> None:
+        self.reader.select_region(0, 0)
+        self.reader.set_text(text)
+        self.reader.set_attributes(note_attributes(text))
+
     def _show_reading(self) -> None:
         self.editing = False
         self._reset_editor("")
-        self.reader.set_text((self.saved or "No notes yet.") if self.key is not None else "")
+        self._render_reader((self.saved or "No notes yet.") if self.key is not None else "")
         if self.saved:
             self.reader.remove_css_class("dim-label")
         else:
@@ -496,7 +499,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.editing = True
         self.contact_switcher.set_sensitive(False)
         self._reset_editor(self.saved)
-        self.reader.set_text("")
+        self._render_reader("")
         self.note_stack.set_visible_child_name("edit")
         self.edit_action.set_enabled(False)
         self.edit_button.set_visible(False)

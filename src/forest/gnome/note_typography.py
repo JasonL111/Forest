@@ -1,0 +1,32 @@
+"""Literal Notes reader with a small, non-interpreting typography layer."""
+import re
+
+from gi.repository import Pango
+
+_HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+\S")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
+
+
+def note_attributes(text: str) -> Pango.AttrList:
+    """Style heading lines without changing source text or interpreting markup."""
+    attrs = Pango.AttrList()
+    attrs.insert(Pango.attr_line_height_new(1.32))
+    fence: tuple[str, int] | None = None
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        end = offset + len(body.encode("utf-8"))
+        if marker := _FENCE.match(body):
+            token, rest = marker.groups()
+            if fence is None:
+                fence = (token[0], len(token))
+            elif token[0] == fence[0] and len(token) >= fence[1] and not rest.strip():
+                fence = None
+        elif fence is None and (heading := _HEADING.match(body)):
+            level = len(heading[1])
+            for attr in (Pango.attr_weight_new(Pango.Weight.SEMIBOLD),
+                         Pango.attr_scale_new(1.23 if level <= 2 else 1.10)):
+                attr.start_index, attr.end_index = offset, end
+                attrs.insert(attr)
+        offset += len(line.encode("utf-8"))
+    return attrs
