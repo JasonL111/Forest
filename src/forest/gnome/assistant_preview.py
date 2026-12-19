@@ -2,6 +2,7 @@
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from ..llm import prompts
+from .assistant_session import AssistantSession
 
 
 _LABELS = {
@@ -31,6 +32,13 @@ _SAMPLE_REPLIES = {
 _SAMPLE_CONTACTS = ("Alex Rivera", "Mina Park", "Renée Dubois")
 
 
+def _sample_transport(task):
+    def sample(_messages, *, should_stop, **_options):
+        if not should_stop():
+            yield _SAMPLE_REPLIES[task]
+    return sample
+
+
 class AssistantPreview(Gtk.Box):
     def __init__(self):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, vexpand=True)
@@ -38,6 +46,8 @@ class AssistantPreview(Gtk.Box):
         self.append(toolbar)
         self.references = set()
         self.source_id = 0
+        self._session = None
+        self._reply_pieces = []
         self.locked = False
         clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -230,6 +240,10 @@ class AssistantPreview(Gtk.Box):
         if self.source_id:
             GLib.source_remove(self.source_id)
             self.source_id = 0
+        if self._session is not None:
+            self._session.lock()
+            self._session = None
+        self._reply_pieces.clear()
         self.spinner.stop()
         self.spinner.set_visible(False)
         self.stop_button.set_visible(False)
@@ -253,19 +267,41 @@ class AssistantPreview(Gtk.Box):
         self.try_button.set_visible(False)
         if self.stop_button.get_mapped():
             self.stop_button.grab_focus()
-        self.source_id = GLib.timeout_add(650, self._finish, task, bool(self.references))
+        if task == prompts.ASK and not self.references:
+            self.source_id = GLib.timeout_add(650, self._finish, task, None)
+            return
+        # This preview never sends the typed draft or opens contact files.
+        # The selected names are from a fixed fictional list.
+        notes = [prompts.Note(f"sample-{i}.md", f"Fictional example contact: {name}.")
+                 for i, name in enumerate(_SAMPLE_CONTACTS) if name in self.references]
+        self._session = AssistantSession(_sample_transport(task))
+        self._session.start(task, "Run the fixed example.", selected_notes=notes)
+        self.source_id = GLib.timeout_add(650, self._poll_session, task)
 
-    def _finish(self, task, has_references):
+    def _poll_session(self, task):
+        for event in self._session.drain():
+            if event.kind == "piece":
+                self._reply_pieces.append(event.text)
+            elif event.kind == "done":
+                return self._finish(task, "".join(self._reply_pieces))
+            else:
+                self.source_id = 0
+                self._idle_status("Simulation stopped" if event.kind == "stopped"
+                                  else "Sample unavailable. Try again.")
+                return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    def _finish(self, task, answer):
         self.source_id = 0
         self._idle_status("Simulation finished")
-        if task == prompts.ASK and not has_references:
+        if answer is None:
             self.status.set_text("Sample reference required")
             self.error.set_text("Add a sample reference to continue with People Q&A.")
             self.error.set_visible(True)
             self.picker.grab_focus()
         else:
             self.result.set_title(_RESULT_TITLES[task])
-            self.answer.set_text(_SAMPLE_REPLIES[task])
+            self.answer.set_text(answer)
             self.pages.set_visible_child_name("result")
             self.footer.set_visible(False)
             self.answer.grab_focus()
