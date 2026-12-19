@@ -83,7 +83,10 @@ def verify():
         assert len(win.rows) == 2, "contact construction failed"
         alex, mina = win.rows
         assert alex.get_title() == "Alex <Rivera>", "name must stay literal"
-        win.list.emit("row-activated", alex)
+        win.views.set_visible_child_name("today")
+        assert win.today_view.status.get_title() == "Nothing on the Agenda"
+        win._open_today_contact("a")
+        assert win.views.get_visible_child_name() == "contacts" and win.key == "a"
         assert win.reader.get_text() == session.notes["a"] and not win.editing
         win.lookup_action("edit").activate(None)
         first = win.editor.get_buffer()
@@ -120,6 +123,8 @@ def verify():
         assert win.list.get_first_child() is None
         assert not win.pending and win.key is None
         assert win.reader.get_text() == ""
+        win.views.set_visible_child_name("today")
+        assert win.today_view.status.get_title() == "Library Locked"
         assert not save.get_enabled() and not win.search.get_sensitive()
         assert len(session.writes) == 1, "switching and locking must not save"
         if os.environ.get("FOREST_GNOME_SCREENSHOT_DIR"):

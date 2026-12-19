@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import date
 from typing import Protocol
 
 import gi
@@ -9,6 +10,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
+
+from .today_view import TodayView
 
 
 class Contact(Protocol):
@@ -27,7 +30,7 @@ class Session(Protocol):
 class ForestWindow(Adw.ApplicationWindow):
     """The window owns widgets and transient editing state, never file paths."""
 
-    def __init__(self, app: Adw.Application, session: Session) -> None:
+    def __init__(self, app: Adw.Application, session: Session, *, today=date.today) -> None:
         super().__init__(application=app, title="Forest", default_width=960, default_height=680)
         self.session = session
         self.key: str | None = None
@@ -41,9 +44,18 @@ class ForestWindow(Adw.ApplicationWindow):
         self.overlay = Adw.ToastOverlay()
         self.set_content(self.overlay)
         self.split = Adw.NavigationSplitView(min_sidebar_width=240, max_sidebar_width=320)
-        self.overlay.set_child(self.split)
+        self.clock = today
+        self.due_days = 7
+        self.views = Adw.ViewStack(vexpand=True)
+        self.views.add_titled_with_icon(self.split, "contacts", "Contacts", "system-users-symbolic")
+        wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        wrapper.append(self.views)
+        self.switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
+        wrapper.append(self.switcher_bar)
+        self.overlay.set_child(wrapper)
         breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 760sp"))
         breakpoint.add_setter(self.split, "collapsed", True)
+        breakpoint.add_setter(self.switcher_bar, "reveal", True)
         self.add_breakpoint(breakpoint)
 
         list_view = Adw.ToolbarView()
@@ -95,7 +107,9 @@ class ForestWindow(Adw.ApplicationWindow):
         detail = Adw.ToolbarView()
         detail_header = Adw.HeaderBar()
         self.heading = Adw.WindowTitle(title="Forest")
-        detail_header.set_title_widget(self.heading)
+        detail_titles = self._view_titles(self.heading)
+        detail_header.set_title_widget(detail_titles)
+        breakpoint.add_setter(detail_titles, "visible-child-name", "title")
         self.save_button = Gtk.Button(label="Save", action_name="win.save")
         self.save_button.add_css_class("suggested-action")
         self.save_button.set_visible(False)
@@ -175,7 +189,54 @@ class ForestWindow(Adw.ApplicationWindow):
             self.read_failed = True
             self._toast("Could not read contacts.")
         self._filter()
+        today_shell = Adw.ToolbarView()
+        today_header = Adw.HeaderBar()
+        today_titles = self._view_titles(Adw.WindowTitle(title="Today"))
+        today_header.set_title_widget(today_titles)
+        breakpoint.add_setter(today_titles, "visible-child-name", "title")
+        today_lock = Gtk.Button(icon_name="changes-prevent-symbolic", tooltip_text="Lock Library",
+                                action_name="win.lock")
+        today_lock.update_property([Gtk.AccessibleProperty.LABEL], ["Lock Library"])
+        today_header.pack_end(today_lock)
+        today_shell.add_top_bar(today_header)
+        self.today_view = TodayView(self._open_today_contact, self._focus_search)
+        today_shell.set_content(self.today_view)
+        self.views.add_titled_with_icon(today_shell, "today", "Today", "x-office-calendar-symbolic")
+        self.views.connect("notify::visible-child-name", self._view_changed)
         self.connect("close-request", self._close)
+
+    def _view_titles(self, title: Gtk.Widget) -> Gtk.Stack:
+        titles = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
+        titles.add_named(Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.NARROW),
+                         "switcher")
+        titles.add_named(title, "title")
+        return titles
+
+    def _view_changed(self, *_args) -> None:
+        if self.views.get_visible_child_name() == "today":
+            self._refresh_today()
+
+    def _refresh_today(self) -> None:
+        today = self.clock()
+        snapshot = None
+        if not self.locked:
+            reader = getattr(self.session, "today", None)
+            if reader is not None:
+                try:
+                    snapshot = reader(today, self.due_days)
+                except Exception:
+                    self.today_view.render(today, unavailable=True)
+                    return
+        self.today_view.render(today, snapshot, locked=self.locked)
+
+    def _open_today_contact(self, key: str) -> None:
+        row = next((row for row in self.rows if row.contact.key == key), None)
+        if row is None or self.locked:
+            return
+        self.views.set_visible_child_name("contacts")
+        self.search.set_text("")
+        self._filter()
+        self.list.emit("row-activated", row)
 
     def _action(self, app, name, shortcuts, callback):
         action = Gio.SimpleAction.new(name, None)
@@ -189,6 +250,7 @@ class ForestWindow(Adw.ApplicationWindow):
 
     def _focus_search(self) -> None:
         if not self.locked:
+            self.views.set_visible_child_name("contacts")
             self.split.set_show_content(False)
             self.search_toggle.set_active(True)
             self.search.grab_focus()
@@ -415,6 +477,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.heading.set_title("Forest")
         self.detail.set_title("Forest")
         self.status.set_icon_name("changes-prevent-symbolic")
+        self._refresh_today()
         self.status.set_title("Library Locked")
         self.status.set_description("Close this window to leave the library.")
         self.stack.set_visible_child_name("status")

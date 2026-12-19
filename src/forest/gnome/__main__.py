@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -31,9 +32,16 @@ def main() -> int:
         (root / "people").mkdir()
         library = Library(root)
         data = Path(__file__).with_name("preview_contacts.json").read_text(encoding="utf-8")
-        for key, name, role, note in json.loads(data):
+        fixed_day = date(2027, 3, 12)
+        for index, (key, name, role, note) in enumerate(json.loads(data)):
             person = library.create_person(key, name, [("role", role)])
             person.set_body(note + "\n")
+            if index == 0:
+                person.set("next_contact", "2027-03-12")
+            elif index == 1:
+                person.set("next_contact", "2027-03-15")
+            elif index == 2:
+                person.set("last_contact", "2027-03-10")
             library.save(person)
 
         session = LibraryAdapter()
@@ -44,7 +52,7 @@ def main() -> int:
         )
 
         def activate(application):
-            window = application.get_active_window() or ForestWindow(application, session)
+            window = application.get_active_window() or ForestWindow(application, session, today=lambda: fixed_day)
             window.present()
 
         app.connect("activate", activate)

@@ -106,6 +106,11 @@ class LibraryAdapter:
         return [Contact(p.stem, p.name, " · ".join(filter(None, (p.field("role"), p.field("org")))))
                 for p in sorted(people, key=lambda person: person.name.casefold())]
 
+    def today(self, day, due_days):
+        from ..today import build
+
+        return build(self._active().scan().people, day, due_days)
+
     def load(self, key: str) -> str:
         library = self._active()
         person = library.load(self._paths[key])
