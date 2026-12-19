@@ -84,6 +84,8 @@ def verify():
         alex, mina = win.rows
         assert alex.get_title() == "Alex <Rivera>", "name must stay literal"
         win.list.emit("row-activated", alex)
+        assert win.reader.get_text() == session.notes["a"] and not win.editing
+        win.lookup_action("edit").activate(None)
         first = win.editor.get_buffer()
         assert read(first) == session.notes["a"]
         assert not first.get_can_undo(), "initial load must not enter edit history"
@@ -97,14 +99,19 @@ def verify():
         save.activate(None)
         assert session.writes == [("a", "Synthetic note A edited")]
         assert not save.get_enabled()
+        assert win.reader.get_text() == session.notes["a"] and not win.editing
 
         win.list.emit("row-activated", mina)
+        assert win.reader.get_text() == session.notes["b"]
+        win.lookup_action("edit").activate(None)
         second = win.editor.get_buffer()
         assert second is not first
         assert read(first) == "" and not first.get_can_undo() and not first.get_can_redo()
         assert read(second) == "Synthetic note B"
         assert not second.get_can_undo() and not second.get_can_redo()
 
+        win.lookup_action("cancel-edit").activate(None)
+        assert win.reader.get_text() == session.notes["b"] and not win.editing
         win.lookup_action("lock").activate(None)
         locked = win.editor.get_buffer()
         assert session.locked and win.locked
@@ -112,6 +119,7 @@ def verify():
         assert read(locked) == "" and not locked.get_can_undo() and not locked.get_can_redo()
         assert win.list.get_first_child() is None
         assert not win.pending and win.key is None
+        assert win.reader.get_text() == ""
         assert not save.get_enabled() and not win.search.get_sensitive()
         assert len(session.writes) == 1, "switching and locking must not save"
         if os.environ.get("FOREST_GNOME_SCREENSHOT_DIR"):

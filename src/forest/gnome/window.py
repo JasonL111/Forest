@@ -8,7 +8,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GObject, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
 
 class Contact(Protocol):
@@ -34,6 +34,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.locked = False
         self.read_failed = False
         self.saved = ""
+        self.editing = False
         self.rows: list[Gtk.ListBoxRow] = []
         self.pending: dict[str, str] = {}
 
@@ -99,6 +100,10 @@ class ForestWindow(Adw.ApplicationWindow):
         self.save_button.add_css_class("suggested-action")
         self.save_button.set_visible(False)
         detail_header.pack_end(self.save_button)
+        self.edit_button = Gtk.Button(label="Edit", action_name="win.edit", visible=False)
+        detail_header.pack_end(self.edit_button)
+        self.cancel_button = Gtk.Button(label="Cancel", action_name="win.cancel-edit", visible=False)
+        detail_header.pack_start(self.cancel_button)
         detail.add_top_bar(detail_header)
         self.detail = Adw.NavigationPage.new(detail, "Contact")
         self.split.set_content(self.detail)
@@ -133,18 +138,30 @@ class ForestWindow(Adw.ApplicationWindow):
         label = Gtk.Label(label="Notes", xalign=0)
         label.add_css_class("title-2")
         note.append(label)
+        self.note_stack = Gtk.Stack(vhomogeneous=False)
+        note.append(self.note_stack)
+        self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                                selectable=True)
+        self.note_stack.add_named(self.reader, "read")
         self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=12,
                                    bottom_margin=12, left_margin=12, right_margin=12,
                                    vexpand=True, height_request=250)
         self.editor.update_property([Gtk.AccessibleProperty.LABEL], ["Notes"])
         self.editor.add_css_class("card")
         self._reset_editor("")
-        note.append(self.editor)
+        self.note_stack.add_named(self.editor, "edit")
+        editor_keys = Gtk.EventControllerKey()
+        editor_keys.connect("key-pressed", self._editor_key_pressed)
+        self.editor.add_controller(editor_keys)
+        self.note_stack.set_visible_child_name("read")
 
         self.save_action = self._action(app, "save", ["<Primary>s"], self._save)
+        self.edit_action = self._action(app, "edit", [], self._begin_edit)
+        self.cancel_action = self._action(app, "cancel-edit", [], self._request_cancel_edit)
+        self.split.connect("notify::show-content", self._on_detail_visibility)
         self.lock_action = self._action(app, "lock", ["<Primary>l"], self._ask_lock)
         self.search_action = self._action(app, "search", ["<Primary>f"], self._focus_search)
-        self._set_save_available(False)
+        self._show_reading()
         try:
             for c in session.contacts():
                 row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
@@ -241,7 +258,7 @@ class ForestWindow(Adw.ApplicationWindow):
         return buffer.get_text(*buffer.get_bounds(), True)
 
     def _changed(self, *_args) -> None:
-        if self.key is None:
+        if self.key is None or not self.editing:
             return
         text = self._text()
         if text == self.saved:
@@ -273,8 +290,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.list.select_row(row)
         self.key = c.key
         self.saved = text
-        self._reset_editor(self.pending.get(c.key, text))
-        self._changed()
+        self._show_reading()
         self.heading.set_title("Contact")
         self.detail.set_title("Contact")
         self.identity_name.set_text(c.name)
@@ -284,16 +300,64 @@ class ForestWindow(Adw.ApplicationWindow):
         self.stack.set_visible_child_name("note")
         self.split.set_show_content(True)
         if self.split.get_collapsed():
-            # In single-pane navigation, enter the editor instead of selecting
-            # the first selectable identity label. In the wide layout keep
-            # focus in the contact list for keyboard browsing.
-            self.editor.grab_focus()
+            self.edit_button.grab_focus()
 
     def _discard_and_activate(self, row) -> None:
         self.pending.pop(self.key, None)
-        self._reset_editor(self.saved)
-        self._set_save_available(False)
+        self._show_reading()
         self._activate(self.list, row)
+
+    def _show_reading(self) -> None:
+        self.editing = False
+        self._reset_editor("")
+        self.reader.set_text((self.saved or "No notes yet.") if self.key is not None else "")
+        self.note_stack.set_visible_child_name("read")
+        self.edit_action.set_enabled(self.key is not None and not self.locked)
+        self.edit_button.set_visible(self.edit_action.get_enabled())
+        self.cancel_action.set_enabled(False)
+        self.cancel_button.set_visible(False)
+        self._set_save_available(False)
+
+    def _begin_edit(self) -> None:
+        if self.key is None or self.locked or self.editing:
+            return
+        self.editing = True
+        self._reset_editor(self.saved)
+        self.reader.set_text("")
+        self.note_stack.set_visible_child_name("edit")
+        self.edit_action.set_enabled(False)
+        self.edit_button.set_visible(False)
+        self.cancel_action.set_enabled(True)
+        self.cancel_button.set_visible(True)
+        self.editor.grab_focus()
+
+    def _editor_key_pressed(self, _controller, keyval, _keycode, _state) -> bool:
+        if keyval != Gdk.KEY_Escape or not self.editing:
+            return False
+        self._request_cancel_edit()
+        return True
+
+    def _request_cancel_edit(self) -> None:
+        if not self.editing:
+            return
+        if self.key in self.pending:
+            self._confirm("Discard unsaved changes?", "Your saved notes will not change.",
+                          "Discard Changes", self._finish_edit)
+        else:
+            self._finish_edit()
+
+    def _finish_edit(self) -> None:
+        self.pending.pop(self.key, None)
+        self._show_reading()
+        self.edit_button.grab_focus()
+
+    def _on_detail_visibility(self, split, _property) -> None:
+        if split.get_show_content() or not self.editing:
+            return
+        # Native Back keeps a dirty draft in its current contact. Selecting a
+        # different contact still requires explicit discard or saving it first.
+        if self.key not in self.pending:
+            self._show_reading()
 
     def _set_save_available(self, available: bool) -> None:
         self.save_action.set_enabled(available)
@@ -309,7 +373,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self._toast("Could not save notes. Your changes are still here.")
             return
         self.saved = text
-        self._changed()
+        self._finish_edit()
         self._toast("Notes saved")
 
     def _ask_lock(self) -> None:
@@ -332,7 +396,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.key = None
         self.saved = ""
         self.pending.clear()
-        self._reset_editor("")
+        self._show_reading()
         for row in self.rows:
             self.list.remove(row)
         self.rows.clear()
