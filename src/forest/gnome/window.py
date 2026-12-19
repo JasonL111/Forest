@@ -12,6 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
+from ..i18n import tr
 from .today_view import TodayView
 from .assistant_preview import AssistantPreview
 from .capture_preview import CapturePreview
@@ -36,9 +37,10 @@ class Session(Protocol):
 class ForestWindow(Adw.ApplicationWindow):
     """The window owns widgets and transient editing state, never file paths."""
 
-    def __init__(self, app: Adw.Application, session: Session, *, today=date.today) -> None:
+    def __init__(self, app: Adw.Application, session: Session, *, today=date.today, library_flow=None) -> None:
         super().__init__(application=app, title="Forest", default_width=960, default_height=680)
         self.session = session
+        self.library_flow = library_flow
         self.key: str | None = None
         self.locked = False
         self.read_failed = False
@@ -248,7 +250,14 @@ class ForestWindow(Adw.ApplicationWindow):
     def _app_menu(self) -> Gtk.MenuButton:
         model = Gio.Menu()
         model.append("Preferences", "win.preferences")
-        model.append("Lock Library", "win.lock")
+        if self.library_flow:
+            model.append(tr("锁定资料库"), "win.lock")
+            model.append(tr("修改加密库密码…") if self.session.is_private else tr("复制到新的加密库…"),
+                         "win.password")
+            model.append(tr("关闭资料库"), "win.leave")
+            model.append(tr("键盘快捷键"), "win.shortcuts")
+        else:
+            model.append("Lock Library", "win.lock")
         button = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Application Menu",
                                 menu_model=model)
         button.update_property([Gtk.AccessibleProperty.LABEL], ["Application Menu"])
@@ -565,7 +574,7 @@ class ForestWindow(Adw.ApplicationWindow):
         try:
             self.session.save(self.key, text)
         except Exception:
-            self._toast("Could not save notes. Your changes are still here.")
+            self._toast(tr("笔记未保存。更改仍保留在编辑器中。"))
             return
         self.saved = text
         self._finish_edit()
@@ -573,13 +582,13 @@ class ForestWindow(Adw.ApplicationWindow):
 
     def _ask_lock(self) -> None:
         if self.pending:
-            self._confirm("Lock the library?", "Unsaved changes will be discarded.",
-                          "Lock Library", self._lock)
+            self._confirm(tr("锁定资料库？"), tr("未保存的更改将丢失。"),
+                          tr("锁定资料库"), self._lock)
         else:
             self._lock()
 
-    def _lock(self) -> None:
-        if self.locked:
+    def _lock(self, *, show_landing=True) -> None:
+        if self.locked or (self.library_flow and self.library_flow.window is not self):
             return
         try:
             self.session.lock()
@@ -587,6 +596,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self._toast("Could not lock the library.")
             return
         self.locked = True
+        self.set_focus(None)
         self.assistant_preview.lock()
         self.capture_preview.lock()
         self.read_failed = False
@@ -598,6 +608,9 @@ class ForestWindow(Adw.ApplicationWindow):
         self._show_reading()
         for row in self.rows:
             self.list.remove(row)
+            row.set_title("")
+            row.set_subtitle("")
+            row.contact = None
         self.rows.clear()
         self.search.set_text("")
         self.search_toggle.set_active(False)
@@ -620,16 +633,19 @@ class ForestWindow(Adw.ApplicationWindow):
         self.stack.set_visible_child_name("status")
         self.split.set_show_content(True)
 
+        if self.library_flow and show_landing:
+            self.library_flow.landing()
+
     def _close(self, *_args) -> bool:
         if not self.pending:
             return False
-        self._confirm("Close without saving?", "Unsaved changes will be discarded.",
-                      "Discard Changes", self.destroy)
+        self._confirm(tr("关闭资料库？"), tr("未保存的更改将丢失。"),
+                      tr("放弃更改"), self.destroy)
         return True
 
     def _confirm(self, heading, body, confirm, callback) -> None:
         dialog = Adw.AlertDialog(heading=heading, body=body)
-        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("cancel", tr("取消"))
         dialog.add_response("confirm", confirm)
         dialog.set_response_appearance("confirm", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response("cancel")

@@ -136,3 +136,27 @@ class LibraryAdapter:
         # Retain the loaded revision: reloading here would hide external edits.
         person.set_body(text)
         library.save(person)
+
+    def open_private(self, path: Path, password: str) -> None:
+        """A password prompt commits us to private storage, even if META disappears."""
+        self._activate(PrivateLibrary.unlock(path, password))
+
+    def create(self, path: Path, *, password: str | None = None, copy=False) -> None:
+        from ..vaultcrypt import check_destination
+
+        destination = check_destination(path)
+        if password is not None:
+            source = self._active() if copy else None
+            candidate = PrivateLibrary.create(destination, password, source)
+        elif not copy:
+            (destination / "people").mkdir(mode=0o700)
+            candidate = Library(destination)
+        else:
+            raise LibraryUnavailable("An encrypted copy requires a password")
+        self._activate(candidate)
+
+    def change_password(self, current: str, new: str) -> None:
+        library = self._active()
+        if not isinstance(library, PrivateLibrary):
+            raise LibraryUnavailable("No private library")
+        library.change_password(current, new)
