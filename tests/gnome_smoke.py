@@ -1,5 +1,9 @@
 """Run with PYTHONPATH=src xvfb-run -a /usr/bin/python3 tests/gnome_smoke.py."""
+import os
 from dataclasses import dataclass
+from pathlib import Path
+from subprocess import run
+from time import monotonic, sleep
 
 from forest.gnome.window import ForestWindow
 from gi.repository import Adw, Gio, GLib
@@ -41,6 +45,28 @@ def read(buffer):
     return buffer.get_text(*buffer.get_bounds(), True)
 
 
+def capture(window, filename):
+    output = os.environ.get("FOREST_GNOME_SCREENSHOT_DIR")
+    if not output:
+        return
+    import gi
+
+    gi.require_version("GdkX11", "4.0")
+    from gi.repository import GdkX11
+
+    path = Path(output)
+    path.mkdir(parents=True, exist_ok=True)
+    deadline = monotonic() + 0.35
+    context = GLib.MainContext.default()
+    while monotonic() < deadline:
+        while context.pending() and monotonic() < deadline:
+            context.iteration(False)
+        sleep(0.01)
+    assert window.get_mapped()
+    xid = GdkX11.X11Surface.get_xid(window.get_surface())
+    run(["import", "-window", hex(xid), str(path / filename)], check=True)
+
+
 def verify():
     app = Adw.Application(application_id="io.github.jasonl111.Forest.Smoke",
                           flags=Gio.ApplicationFlags.NON_UNIQUE)
@@ -60,6 +86,7 @@ def verify():
         win.list.emit("row-activated", alex)
         first = win.editor.get_buffer()
         assert read(first) == session.notes["a"]
+        capture(win, "forest-gnome-wide.png")
         assert not first.get_can_undo(), "initial load must not enter edit history"
 
         first.begin_user_action()
@@ -88,6 +115,17 @@ def verify():
         assert not win.pending and win.key is None
         assert not save.get_enabled() and not win.search.get_sensitive()
         assert len(session.writes) == 1, "switching and locking must not save"
+        if os.environ.get("FOREST_GNOME_SCREENSHOT_DIR"):
+            win.set_visible(False)
+            narrow = ForestWindow(app, Session())
+            narrow.set_default_size(430, 680)
+            narrow.present()
+            try:
+                narrow.list.emit("row-activated", narrow.rows[1])
+                capture(narrow, "forest-gnome-narrow.png")
+                assert narrow.split.get_collapsed(), "narrow capture was not adaptive"
+            finally:
+                narrow.destroy()
     finally:
         win.destroy()
         app.quit()
