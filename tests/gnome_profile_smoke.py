@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
+from types import SimpleNamespace
 
 from forest.gnome.window import ForestWindow
 from forest.gnome.library_adapter import LibraryAdapter
@@ -69,6 +70,7 @@ def exercise(app, path, language, width):
     assert win.pending and win.save_action.get_enabled()
     assert win.overlay.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= win.get_width()
     assert editor.key_pressed(None, Gdk.KEY_Escape, 0, 0)
+    assert not row.get_text()
     assert not win.pending and editor.draft.fields["location"] == "Paris"
     editor.add_field()
     settle()
@@ -86,7 +88,9 @@ def exercise(app, path, language, width):
     next(widgets(editor.dialog, Adw.SpinRow)).set_value(7)
     confirm(editor)
     editor.edit_date(1)
-    next(widgets(editor.dialog, Adw.EntryRow)).set_text("Updated")
+    title, day = widgets(editor.dialog, Adw.EntryRow)
+    title.set_text("Updated")
+    day.set_text("2028-02-29")
     confirm(editor)
     editor.delete_date(1)
     editor.toast.emit("button-clicked")
@@ -98,12 +102,21 @@ def exercise(app, path, language, width):
     assert saved.aliases == ["Alias"]
     raw, event = saved.doc.get("important_dates")
     item = ImportantDate.decode(event)
+    assert item.date.isoformat() == "2028-02-29"
     assert raw == "opaque" and (item.title, item.repeat, item.lead) == ("Updated", "yearly", 7)
     pix = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 500, 300)
     pix.fill(0x336699ff)
-    data = photos.jpeg(photos.crop(pix, 2, .5, 1))
+    source = path / "sample.png"
+    pix.savev(str(source), "png", [], [])
+    chooser = SimpleNamespace(open_finish=lambda result: Gio.File.new_for_path(str(source)))
+    request = editor.request = Gio.Cancellable()
+    editor.picked(chooser, None, request)
+    zoom, horizontal, vertical = widgets(editor.dialog, Gtk.Scale)
+    zoom.set_value(2)
+    vertical.set_value(1)
+    confirm(editor)
+    data = library.read_avatar("fixture")
     assert photos.decode(data, stored=True).get_width() == 256
-    assert editor.replace(data)
     editor.remove_avatar()
     assert library.read_avatar("fixture") is None
     editor.undo()
@@ -115,13 +128,22 @@ def exercise(app, path, language, width):
     assert not library.load(person.path).doc.has("location")
     editor.help()
     confirm(editor)
+    other = library.load(person.path)
+    other.set("location", "External edit")
+    library.save(other)
     editor.delete_field("aliases")
+    win.save_action.activate(None)
+    assert win.pending and editor.draft.dirty
+    assert library.load(person.path).field("location") == "External edit"
+    assert session.profile_draft("fixture").fields["aliases"] == "Alias"
     editor.edit_date()
+    stale_field = next(widgets(editor.dialog, Adw.EntryRow))
+    stale_field.set_text("Private draft")
     stale = editor.request = Gio.Cancellable()
     win._lock()
     assert win.locked and not win.pending and not editor.draft and not editor.restore
     assert not view.get_first_child() and not win.identity_avatar.get_custom_image()
-    assert not editor.dialog and stale.is_cancelled()
+    assert not editor.dialog and stale.is_cancelled() and not stale_field.get_text()
     editor.picked(None, None, stale)
     win.destroy()
     session.close()
@@ -136,5 +158,8 @@ if __name__ == "__main__":
     settings.set_property("gtk-xft-dpi", 144 * 1024)
     with TemporaryDirectory() as temp:
         for language, width in (("en", 360), ("zh", 360), ("en", 960)):
+            style = Adw.StyleManager.get_default()
+            style.set_color_scheme(Adw.ColorScheme.FORCE_DARK if language == "zh"
+                                   else Adw.ColorScheme.FORCE_LIGHT)
             exercise(app, Path(temp) / f"{language}{width}", language, width)
     print("GNOME profile smoke passed")

@@ -53,6 +53,7 @@ class ProfileEditor:
         self.avatar = None
         self.rows = []
         self.saved_heading = None
+        window.connect("notify::default-width", self.queue_measure)
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.key_pressed)
@@ -119,6 +120,17 @@ class ProfileEditor:
         if callback and self.draft and not self.win.locked:
             callback()
 
+    def queue_measure(self, *_):
+        if self.rows:
+            self.view.add_tick_callback(self.measure_rows)
+
+    def measure_rows(self, *_):
+        for row, _, preview in self.rows:
+            width = row.get_delegate().get_width()
+            required = preview.create_pango_layout(row.get_text()).get_pixel_size()[0]
+            preview.get_parent().set_visible(required > width)
+        return False
+
     def clear_rows(self):
         for row, handler, preview in self.rows:
             row.disconnect(handler)
@@ -134,6 +146,10 @@ class ProfileEditor:
             request, self.request = self.request, None
             request.cancel()
         if self.dialog:
+            for field in self.dialog_fields:
+                field.set_enable_undo(False)
+                field.set_text("")
+            self.dialog_fields.clear()
             dialog, self.dialog = self.dialog, None
             dialog.set_child(None)
             dialog.force_close()
@@ -254,6 +270,7 @@ class ProfileEditor:
                                       lambda i=index: self.delete_date(i)))
             section.add(row)
         self.changed()
+        self.queue_measure()
 
     def field_row(self, section, key, label, value):
         row = entry(label, value)
@@ -269,20 +286,15 @@ class ProfileEditor:
         continuation = Adw.PreferencesRow(activatable=False, selectable=False, child=preview)
         section.add(continuation)
 
-        def resize(*_):
-            width = preview.create_pango_layout(row.get_text()).get_pixel_size()[0]
-            continuation.set_visible(width > 140)
-
         def update(*_):
             self.draft.fields[key] = row.get_text()
             preview.set_text(row.get_text())
-            resize()
+            self.queue_measure()
             self.changed()
 
         self.rows.append((row, row.connect("changed", update), preview))
         row.connect("entry-activated", lambda *_: self.win._save())
-        row.connect("map", resize)
-        resize()
+        row.connect("map", self.queue_measure)
 
     def delete_field(self, key):
         value = self.draft.fields.pop(key)
@@ -305,6 +317,7 @@ class ProfileEditor:
         self.offer(tr("已删除日期"), restore)
 
     def form(self, title):
+        self.dialog_fields = []
         self.dialog = Adw.Dialog(title=title, content_width=380, content_height=440)
         return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
                        margin_start=12, margin_end=12, margin_top=12, margin_bottom=12)
@@ -335,6 +348,7 @@ class ProfileEditor:
 
         def closed(*_):
             if self.dialog is dialog:
+                self.dialog_fields.clear()
                 self.dialog = None
             dialog.set_child(None)
 
@@ -368,6 +382,7 @@ class ProfileEditor:
             self.render()
             return True
 
+        self.dialog_fields.extend((name, value))
         self.present(box, tr("添加"), apply)
 
     def edit_date(self, index=None):
@@ -380,11 +395,21 @@ class ProfileEditor:
         title = entry(tr("日期名称"), item.title)
         title.set_activates_default(True)
         section.add(title)
+        date_field = entry(tr("日期"), item.date.isoformat())
+        date_field.set_activates_default(True)
+        section.add(date_field)
         calendar = Gtk.Calendar()
         calendar.update_property([Gtk.AccessibleProperty.LABEL], [tr("日期")])
         day = item.date
         calendar.select_day(GLib.DateTime.new_local(day.year, day.month, day.day, 12, 0, 0))
-        box.append(Gtk.ScrolledWindow(child=calendar, propagate_natural_height=True))
+        def choose_day(*_):
+            selected = item.date.replace(*calendar.get_date().get_ymd())
+            date_field.set_text(selected.isoformat())
+
+        calendar.connect("day-selected", choose_day)
+        picker = Gtk.Expander(label=tr("选择日期"))
+        picker.set_child(Gtk.ScrolledWindow(child=calendar, propagate_natural_height=True))
+        box.append(picker)
         options = group(box)
         rule = Adw.ComboRow(title=tr("重复"), model=Gtk.StringList.new(repeats()),
                             selected=dates.REPEATS.index(item.repeat))
@@ -395,7 +420,9 @@ class ProfileEditor:
         options.add(lead)
 
         def apply():
-            day = item.date.replace(*calendar.get_date().get_ymd())
+            day = dates.full_date(date_field.get_text())
+            if not day:
+                raise ValueError()
             raw = dates.ImportantDate(title.get_text().strip(), day, dates.REPEATS[rule.get_selected()],
                                       int(lead.get_value())).encode()
             if not dates.ImportantDate.decode(raw):
@@ -407,6 +434,7 @@ class ProfileEditor:
             self.render()
             return True
 
+        self.dialog_fields.extend((title, date_field))
         self.present(box, tr("应用"), apply)
 
     def pick(self):
@@ -447,7 +475,10 @@ class ProfileEditor:
             return False
         self.expire()
         self.avatar = data
-        self.show_avatar()
+        try:
+            self.show_avatar()
+        except (GLib.Error, ValueError):
+            self.win.identity_avatar.set_custom_image(None)
         self.render()
         if data:
             self.message(tr("头像已保存"))

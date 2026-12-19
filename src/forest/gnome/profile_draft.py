@@ -21,8 +21,7 @@ class ProfileDraft:
         doc = person.doc
         self.revision = person.disk_hash
         self.path = person.path
-        self.keys = set(doc.keys())
-        self.readonly = {k for k in self.keys if not doc.is_editable(k)}
+        self.readonly = {k for k in doc.keys() if not doc.is_editable(k)}
         self.original = {k: doc.get(k, "") for k in doc.keys() if k not in _INTERNAL}
         self.saved = {k: display(v) for k, v in self.original.items()}
         self.fields = self.saved.copy()
