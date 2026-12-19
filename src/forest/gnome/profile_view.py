@@ -2,6 +2,7 @@
 from gi.repository import Adw, Gtk
 
 from ..i18n import tr, trn
+from .navigation import describe_row
 
 
 def _field_row(label: str, value: str) -> Adw.PreferencesRow:
@@ -9,6 +10,7 @@ def _field_row(label: str, value: str) -> Adw.PreferencesRow:
                         subtitle_selectable=True, css_classes=["property"])
     row.set_title(label)
     row.set_subtitle(value)
+    describe_row(row, tr("可选择并复制内容"))
     return row
 
 

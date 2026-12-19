@@ -8,7 +8,7 @@ from ..gui.labels import field_label
 from ..i18n import tr, trn, tr_noop
 from ..llm.dictation import join
 from .accessibility import announce
-from .navigation import ResultView
+from .navigation import ResultView, describe_row
 from .capture_voice import Voice
 from .capture_suggestions import mentioned_contacts, suggest
 
@@ -162,6 +162,11 @@ class CapturePreview(ResultView):
         self.finish_button.set_label(tr("完成"))
         self.cancel_button.set_label(tr("取消"))
         self.stop_button.set_label(tr("停止"))
+        for button, description in ((self.listen_button, tr("准备、开始或完成听写")),
+                                    (self.finish_button, tr("结束听写并保留文字")),
+                                    (self.cancel_button, tr("取消本次听写")),
+                                    (self.stop_button, tr("按 Esc 停止"))):
+            button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [description])
         if self.filing is not None:
             self.page_labels["compose"][1].set_text(tr("草稿仅在本次解锁期间保留。"))
             self.review_button.set_label(tr("整理建议"))
@@ -192,6 +197,11 @@ class CapturePreview(ResultView):
             row.set_title(suggestion)
             details.append(tr("来源：{source}", source=source))
             row.set_subtitle("\n".join(details))
+            describe_row(row, "")
+            # The activatable row supplies relations to its own labels.
+            # The checkbox also needs the person's name and source sentence.
+            check.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)
+            check.reset_relation(Gtk.AccessibleRelation.DESCRIBED_BY)
             check.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
                                   [tr("选择{suggestion}", suggestion=f"{name} · {suggestion}"), row.get_subtitle()])
         if self.selected:
@@ -232,6 +242,7 @@ class CapturePreview(ResultView):
         for row, check in zip(self.rows, self.selected):
             row.set_title("")
             row.set_subtitle("")
+            row.reset_property(Gtk.AccessibleProperty.DESCRIPTION)
             check.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION], ["", ""])
             row.person_heading.set_text("")
         self.rows.clear()

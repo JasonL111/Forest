@@ -18,7 +18,7 @@ from ..i18n import EN_, language, resolve, set_language, tr
 from .lifecycle import ContactActions
 from .accessibility import announce
 from .today_view import TodayView
-from .navigation import StatusPanel
+from .navigation import StatusPanel, describe_row
 from .assistant_preview import AssistantPreview
 from .capture_filing import Filing
 from .capture_preview import CapturePreview
@@ -289,6 +289,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self.list.remove(row)
             row.set_title("")
             row.set_subtitle("")
+            row.reset_property(Gtk.AccessibleProperty.DESCRIPTION)
             row.avatar.set_text("")
             row.contact = None
         self.rows.clear()
@@ -304,6 +305,7 @@ class ForestWindow(Adw.ApplicationWindow):
                 row.avatar = Adw.Avatar(size=36, text=c.name, show_initials=True,
                                         valign=Gtk.Align.CENTER)
                 row.add_prefix(row.avatar)
+                describe_row(row, tr("打开联系人"))
                 row.contact = c
                 self.rows.append(row)
                 self.list.append(row)
@@ -370,6 +372,8 @@ class ForestWindow(Adw.ApplicationWindow):
                 menu.get_menu_model().prepend_section(None, section)
         self._navigation_titles()
         self.sidebar.set_title(tr("联系人"))
+        for row in self.rows:
+            describe_row(row, tr("打开联系人"))
         self.search.set_placeholder_text(tr("搜索联系人"))
         self.search.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
                                     [tr("搜索联系人"), tr("输入姓名或职务，按回车打开首个结果")])
@@ -386,10 +390,14 @@ class ForestWindow(Adw.ApplicationWindow):
             self.new_contact.set_tooltip_text(tr("新建联系人…"))
             self.new_contact.update_property([Gtk.AccessibleProperty.LABEL], [tr("新建联系人…")])
             self.create_first.set_label(tr("新建联系人…"))
+            for button in (self.new_contact, self.create_first):
+                button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [tr("输入新联系人的姓名")])
         for button, label in ((self.clear_search, tr("清除搜索")), (self.save_button, tr("保存")),
                               (self.cancel_button, tr("取消"))):
             button.set_label(label)
-        self.contact_switcher.update_property([Gtk.AccessibleProperty.LABEL], [tr("联系人分区")])
+        self.contact_switcher.update_property(
+            [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+            [tr("联系人分区"), tr("切换笔记和资料")])
         self.reader.update_property([Gtk.AccessibleProperty.LABEL], [tr("笔记")])
         self.editor.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
                                     [tr("笔记"), tr("按 Ctrl+S 保存，按 Esc 取消编辑")])

@@ -50,7 +50,8 @@ def translate_menu(button, session=None):
     menu.append_section(None, general)
     button.set_menu_model(menu)
     button.set_tooltip_text(tr("主菜单"))
-    button.update_property([Gtk.AccessibleProperty.LABEL], [tr("主菜单")])
+    button.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                           [tr("主菜单"), tr("按 F10 打开主菜单")])
 
 
 def shortcut_groups(session=None):

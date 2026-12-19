@@ -30,6 +30,12 @@ def check(app):
     try:
         run(["xdotool", "windowfocus", str(GdkX11.X11Surface.get_xid(w.get_surface()))], check=True)
         assert w.split.get_collapsed() and w.search.get_mapped()
+        for widget in (w.search, w.rows[0], w.edit_button, w.editor, w.save_button, w.cancel_button,
+                       w.contact_switcher, w.clear_search, *w.menus, w.assistant_preview.mode,
+                       w.assistant_preview.try_button, w.assistant_preview.stop_button,
+                       w.capture_preview.draft, w.capture_preview.review_button):
+            assert Gtk.test_accessible_has_property(widget, Gtk.AccessibleProperty.DESCRIPTION), widget
+        assert not Gtk.test_accessible_has_relation(w.rows[0], Gtk.AccessibleRelation.DESCRIBED_BY)
         assert w.rows[0].grab_focus()
         press("m")
         press("i")
@@ -92,6 +98,10 @@ def check(app):
         assert not capture.fill.get_visible()
         press("ctrl+Return")
         assert capture.result_header.get_mapped()
+        for check in capture.selected:
+            for relation in (Gtk.AccessibleRelation.LABELLED_BY, Gtk.AccessibleRelation.DESCRIBED_BY):
+                assert not Gtk.test_accessible_has_relation(check, relation)
+            assert Gtk.test_accessible_has_property(check, Gtk.AccessibleProperty.DESCRIPTION)
         press("alt+Left")
         assert capture.review_button.is_focus() and capture._text() and not capture.selected
         press("alt+3")

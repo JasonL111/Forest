@@ -3,7 +3,7 @@ from datetime import date
 
 from gi.repository import Adw, Gtk
 
-from .navigation import StatusPanel
+from .navigation import StatusPanel, describe_row
 from ..i18n import EN_, language_as, resolve, tr
 
 
@@ -78,6 +78,8 @@ class TodayView(Gtk.Stack):
                                        tr("请关闭并重新打开资料库后再试。") if unavailable else
                                        tr("暂时没有要查看的提醒或待跟进事项。"),
                                        optional=not locked and not unavailable)
+            self.find_button.update_property([Gtk.AccessibleProperty.DESCRIPTION],
+                                             [tr("打开联系人搜索")])
             self.find_button.set_visible(not locked and not unavailable)
             self.set_visible_child_name("status")
             return
@@ -122,7 +124,7 @@ class TodayView(Gtk.Stack):
                 row = Adw.ActionRow(use_markup=False, activatable=True)
                 row.set_title(title_text)
                 row.set_subtitle(label)
-                row.update_property([Gtk.AccessibleProperty.DESCRIPTION], [tr("打开联系人")])
+                describe_row(row, tr("打开联系人"))
                 chevron = Gtk.Image(icon_name="go-next-symbolic", valign=Gtk.Align.CENTER)
                 chevron.add_css_class("dim-label")
                 if self.decorate and item is not None:

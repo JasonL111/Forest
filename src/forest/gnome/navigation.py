@@ -1,5 +1,14 @@
-"""Shared two-level navigation for Assistant and Capture."""
+"""Shared presentation helpers for the main GNOME views."""
 from gi.repository import Adw, Gtk
+
+
+def describe_row(row, hint):
+    # AdwActionRow points DESCRIBED_BY at an internal label, which takes
+    # precedence over DESCRIPTION even when AT-SPI reads it as empty.
+    # Keep the subtitle together with the action hint for screen readers.
+    row.reset_relation(Gtk.AccessibleRelation.DESCRIBED_BY)
+    description = " · ".join(filter(None, (row.get_subtitle(), hint)))
+    row.update_property([Gtk.AccessibleProperty.DESCRIPTION], [description])
 
 
 class ResultView(Gtk.Box):

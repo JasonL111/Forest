@@ -4,7 +4,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 from ..i18n import tr, tr_noop, trn
 from ..llm import prompts
 from .accessibility import announce
-from .navigation import ResultView
+from .navigation import ResultView, describe_row
 from .assistant_session import AssistantSession
 
 
@@ -196,8 +196,13 @@ class AssistantPreview(ResultView):
         self.status.set_text(tr(self.status_message))
         if self.source_id:
             self.progress.set_text(tr(self.status_message))
-        self.try_button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [self.mode_help.get_text()])
+        self._describe_controls()
         self._translate_result(task)
+
+    def _describe_controls(self):
+        self.stop_button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [tr("按 Esc 停止")])
+        describe_row(self.mode, self.mode_help.get_text())
+        self.try_button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [self.mode_help.get_text()])
 
     def _translate_result(self, task):
         if self.pages.get_visible_page_tag() == "result":
@@ -240,10 +245,12 @@ class AssistantPreview(ResultView):
                 row = Adw.ActionRow(use_markup=False)
                 row.set_title(name)
                 row.set_subtitle(self._reference_subtitle())
+                describe_row(row, "")
                 remove = Gtk.Button(icon_name="list-remove-symbolic", valign=Gtk.Align.CENTER,
                                     tooltip_text=tr("移除 {name}", name=name))
                 remove.add_css_class("flat")
-                remove.update_property([Gtk.AccessibleProperty.LABEL], [tr("移除 {name}", name=name)])
+                remove.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                                       [tr("移除 {name}", name=name), tr("从本次提问中移除引用")])
                 remove.connect("clicked", lambda _, n=key: self.change_reference(n, False))
                 row.add_suffix(remove)
                 self.reference_list.append(row)
@@ -251,7 +258,8 @@ class AssistantPreview(ResultView):
                 label = Gtk.Label(label=name, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                   max_width_chars=20)
                 option = Gtk.Button(child=label)
-                option.update_property([Gtk.AccessibleProperty.LABEL], [name])
+                option.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                                       [name, tr("添加到本次提问的引用")])
                 option.connect("clicked", lambda _, n=key: self.change_reference(n, True))
                 self.options.append(option)
         count = len(self.references)
@@ -313,7 +321,7 @@ class AssistantPreview(ResultView):
         required = task == prompts.ASK if self.sample else task != prompts.CHAT
         missing = required and not self.references
         self.try_button.set_sensitive(not self.locked and not missing)
-        self.try_button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [self.mode_help.get_text()])
+        self._describe_controls()
         self.status.set_visible(bool(message) or (not self.sample and not missing))
         self.status_message = message or self.ready_message
         self.status.set_text(tr(self.status_message))
