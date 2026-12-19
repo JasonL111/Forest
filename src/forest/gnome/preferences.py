@@ -1,4 +1,4 @@
-"""Native preferences. Only the two shared settings below are editable here."""
+"""Native preferences. The model page is available in library mode."""
 from threading import Event, Thread
 
 from gi.repository import Adw, GLib, Gtk
@@ -12,7 +12,7 @@ LANGUAGE_VALUES = settings.UI_LANGUAGES
 
 
 class PreviewPreferences(Adw.PreferencesDialog):
-    def __init__(self, *, language, due_days, set_language, set_due_days, ui_language=EN_):
+    def __init__(self, *, language, due_days, set_language, set_due_days, ui_language=EN_, with_models=False):
         super().__init__(search_enabled=True)
         self.cancelled = Event()
         self.connect("closed", lambda *_: self.clear())
@@ -62,6 +62,11 @@ class PreviewPreferences(Adw.PreferencesDialog):
         self.prompt = None
         self.updating = False
         self.values = {"ui_language": language, "due_days": int(self.due.get_value())}
+        self.model_page = None
+        if with_models:
+            from .model_page import ModelPage
+            self.model_page = ModelPage(self)
+            self.add(self.model_page)
         self._translate(ui_language)
         self.language.connect("notify::selected", self._change, "ui_language", set_language)
         self.due.connect("notify::value", self._change, "due_days", set_due_days)
@@ -77,6 +82,8 @@ class PreviewPreferences(Adw.PreferencesDialog):
         self.updating = True
         with language_as(resolve(lang)):
             self.set_title(tr("设置"))
+            if self.model_page:
+                self.model_page.refresh()
             self.general.set_title(tr("常规"))
             self.reminders.set_title(tr("提醒"))
             self.privacy.set_title(tr("隐私"))
@@ -149,15 +156,15 @@ class PreviewPreferences(Adw.PreferencesDialog):
         self._menu_state()
         self._report(self.menu.get_subtitle())
 
-    def _confirm(self, heading, body, label, callback, entry=None):
+    def _confirm(self, heading, body, label, callback, entry=None, *, destructive=True):
         prompt = Adw.AlertDialog(heading=heading, body=body)
         prompt.add_response("cancel", tr("取消"))
         prompt.add_response("confirm", label)
         prompt.set_close_response("cancel")
         prompt.set_default_response("cancel")
-        if entry is None:
+        if entry is None and destructive:
             prompt.set_response_appearance("confirm", Adw.ResponseAppearance.DESTRUCTIVE)
-        else:
+        elif entry is not None:
             prompt.set_extra_child(entry)
         self.prompt = prompt
 
@@ -171,6 +178,8 @@ class PreviewPreferences(Adw.PreferencesDialog):
 
         prompt.connect("response", respond)
         prompt.present(self)
+        if not entry and (default := prompt.get_default_widget()):
+            default.grab_focus()
 
     def _ask_trust(self, row, model):
         if self.busy or self.cancelled.is_set():
@@ -210,6 +219,8 @@ class PreviewPreferences(Adw.PreferencesDialog):
             self.trust.set_sensitive(True)
             if self.remove_row:
                 self.remove_row.set_sensitive(True)
+            if self.model_page:
+                self.model_page.refresh()
             if not digest:
                 self._report(tr("没能信任这个模型"))
             elif official and digest != official:
@@ -221,6 +232,8 @@ class PreviewPreferences(Adw.PreferencesDialog):
                     self._report(tr("没能信任这个模型"))
                     return
                 row.set_subtitle(tr("已记录校验值，点按可重新核对。"))
+                if self.model_page:
+                    self.model_page.refresh()
                 self._report(tr("已记录校验值。"))
 
         def work():
@@ -275,6 +288,8 @@ class PreviewPreferences(Adw.PreferencesDialog):
         if self.cancelled.is_set():
             return
         self.cancelled.set()
+        if self.model_page:
+            self.model_page.clear()
         if self.prompt:
             entry = self.prompt.get_extra_child()
             if entry:

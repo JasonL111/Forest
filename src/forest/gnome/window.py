@@ -231,7 +231,12 @@ class ForestWindow(Adw.ApplicationWindow):
         today_shell.set_content(self.today_view)
         self.views.add_titled_with_icon(today_shell, "today", tr("今日"),
                                        "forest-preview-today-symbolic")
-        self.assistant_preview = AssistantPreview()
+        if library_flow:
+            from .local_assistant import LocalAssistant
+            self.assistant_preview = LocalAssistant(session)
+            self.connect("unrealize", lambda *_: self.assistant_preview.lock())
+        else:
+            self.assistant_preview = AssistantPreview()
         assistant_shell = Adw.ToolbarView()
         assistant_shell.add_top_bar(self._narrow_only_header("assistant", breakpoint))
         assistant_shell.set_content(self.assistant_preview)
@@ -389,7 +394,10 @@ class ForestWindow(Adw.ApplicationWindow):
     def _preferences(self) -> None:
         if self.locked or self.preferences:
             return
+        if self.library_flow:
+            self.assistant_preview.stop()
         dialog = PreviewPreferences(ui_language=language(), language=self.language, due_days=self.due_days,
+                                    with_models=bool(self.library_flow),
                                     set_language=self._set_language, set_due_days=self._set_due_days)
         self.preferences = dialog
         dialog.connect("closed", lambda *_: setattr(self, "preferences", None))
@@ -434,6 +442,8 @@ class ForestWindow(Adw.ApplicationWindow):
     def _view_changed(self, *_args) -> None:
         if self.views.get_visible_child_name() != "assistant":
             self.assistant_preview.stop()
+        elif self.library_flow and not self.locked:
+            self.assistant_preview.refresh_contacts([row.contact for row in self.rows])
         if self.views.get_visible_child_name() == "today":
             self._refresh_today()
 
