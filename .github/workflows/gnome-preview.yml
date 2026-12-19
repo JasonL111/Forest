@@ -1,14 +1,18 @@
 name: GNOME preview smoke
 on:
   push:
-    branches: [work/gnome-native]
+    branches: [main]
     paths:
       - 'src/forest/gnome/**'
-      - 'tests/gnome_smoke.py'
-      - 'tests/gnome_capture_keyboard.py'
-      - 'tests/gnome_assistant_preview.py'
-      - 'tests/gnome_preferences_smoke.py'
-      - 'tests/gnome_private_smoke.py'
+      - 'src/forest/i18n/**'
+      - 'tests/gnome_*.py'
+      - '.github/requirements-gnome-private.txt'
+      - '.github/workflows/gnome-preview.yml'
+  pull_request:
+    paths:
+      - 'src/forest/gnome/**'
+      - 'src/forest/i18n/**'
+      - 'tests/gnome_*.py'
       - '.github/requirements-gnome-private.txt'
       - '.github/workflows/gnome-preview.yml'
 permissions:
