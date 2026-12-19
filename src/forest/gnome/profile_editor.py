@@ -4,6 +4,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 from .. import important_dates as dates
 from ..i18n import tr, trn
 from . import profile_avatar as photos
+from .file_dialog import choose_file
 from .profile_view import _field_row
 
 
@@ -438,29 +439,28 @@ class ProfileEditor:
         self.present(box, tr("应用"), apply)
 
     def pick(self):
-        chooser = Gtk.FileDialog(title=tr("更换头像"))
         images = Gtk.FileFilter()
         images.set_name(tr("JPEG 或 PNG 图片"))
         for mime in ("image/jpeg", "image/png"):
             images.add_mime_type(mime)
         filters = Gio.ListStore.new(Gtk.FileFilter)
         filters.append(images)
-        chooser.set_filters(filters)
-        self.request = Gio.Cancellable()
-        chooser.open(self.win, self.request, self.picked, self.request)
+        self.request = request = Gio.Cancellable()
+        choose_file(self.win, "open", title=tr("更换头像"), filters=filters, cancellable=request,
+                    done=lambda file, error: self.picked(file, error, request))
 
-    def picked(self, chooser, result, request):
+    def picked(self, file, error, request):
         if self.request is not request or not self.draft or self.win.locked:
             return
         self.request = None
-        try:
-            file = chooser.open_finish(result)
-            photo = photos.read_photo(file.get_path())
-        except GLib.Error as error:
-            if not error.matches(Gtk.dialog_error_quark(), Gtk.DialogError.DISMISSED):
-                self.message(tr("无法读取头像。"))
+        if error:
+            self.message(tr("无法读取头像。"))
             return
-        except (ValueError, OSError):
+        if file is None:
+            return
+        try:
+            photo = photos.read_photo(file.get_path())
+        except (ValueError, OSError, GLib.Error):
             self.message(tr("无法读取头像。"))
             return
         box = self.form(tr("裁剪头像"))
