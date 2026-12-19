@@ -13,6 +13,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
 from .today_view import TodayView
+from .assistant_preview import AssistantPreview
 from .preferences import PreviewPreferences
 from .profile_view import ProfileView
 
@@ -226,6 +227,16 @@ class ForestWindow(Adw.ApplicationWindow):
         today_shell.set_content(self.today_view)
         self.views.add_titled_with_icon(today_shell, "today", "Today",
                                        self._icon("x-office-calendar-symbolic", "today"))
+        self.assistant_preview = AssistantPreview()
+        assistant_shell = Adw.ToolbarView()
+        assistant_header = Adw.HeaderBar()
+        assistant_titles = self._view_titles(Adw.WindowTitle(title="Assistant"))
+        assistant_header.set_title_widget(assistant_titles)
+        breakpoint.add_setter(assistant_titles, "visible-child-name", "title")
+        assistant_shell.add_top_bar(assistant_header)
+        assistant_shell.set_content(self.assistant_preview)
+        self.views.add_titled_with_icon(assistant_shell, "assistant", "Assistant",
+                                       self._icon("mail-message-new-symbolic", "notes"))
         self.views.connect("notify::visible-child-name", self._view_changed)
         self._action(app, "preferences", ["<Primary>comma"], self._preferences)
         self.connect("close-request", self._close)
@@ -256,6 +267,8 @@ class ForestWindow(Adw.ApplicationWindow):
         return titles
 
     def _view_changed(self, *_args) -> None:
+        if self.views.get_visible_child_name() != "assistant":
+            self.assistant_preview.stop()
         if self.views.get_visible_child_name() == "today":
             self._refresh_today()
 
@@ -535,6 +548,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self._toast("Could not lock the library.")
             return
         self.locked = True
+        self.assistant_preview.lock()
         self.read_failed = False
         self.key = None
         self.saved = ""

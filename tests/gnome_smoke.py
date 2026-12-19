@@ -6,6 +6,7 @@ from subprocess import run
 from time import monotonic, sleep
 
 from forest.gnome.window import ForestWindow
+from forest.llm import prompts
 from forest.gnome.profile import Profile
 from forest.gnome.preferences import PreviewPreferences
 from gi.repository import Adw, Gio, GLib
@@ -100,6 +101,22 @@ def verify():
             for index in range(pages.get_n_items()):
                 icon = pages.get_item(index).get_icon_name()
                 assert win.icon_theme.has_icon(icon), f"missing switcher icon: {icon}"
+        win.views.set_visible_child_name("assistant")
+        assistant = win.assistant_preview
+        assert assistant.mode.get_selected() == prompts.TASKS.index(prompts.CHAT)
+        assert assistant.mode.get_model().get_n_items() == len(prompts.TASKS)
+        assert not assistant.references
+        assistant.change_reference("Mina Park", True)
+        assert assistant.references == {"Mina Park"}
+        assistant.start()
+        assert assistant.source_id and assistant.stop_button.get_visible()
+        assistant.change_reference("Mina Park", False)
+        assert not assistant.source_id and not assistant.references
+        assistant.mode.set_selected(prompts.TASKS.index(prompts.ASK))
+        assistant.question.get_buffer().set_text("Disposable input")
+        assistant.start()
+        assistant.stop()
+        assert not assistant.source_id and assistant.status.get_text() == "Simulation stopped"
         assert len(win.rows) == 2, "contact construction failed"
         alex, mina = win.rows
         assert alex.get_title() == "Alex <Rivera>", "name must stay literal"
@@ -151,6 +168,8 @@ def verify():
         assert win.list.get_first_child() is None
         assert not win.pending and win.key is None
         assert win.reader.get_text() == ""
+        assert assistant.locked and not assistant.references
+        assert read(assistant.question.get_buffer()) == "" and not assistant.source_id
         win.views.set_visible_child_name("today")
         assert win.today_view.status.get_title() == "Library Locked"
         assert not save.get_enabled() and not win.search.get_sensitive()
