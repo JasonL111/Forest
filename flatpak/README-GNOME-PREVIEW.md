@@ -43,8 +43,9 @@ Flatpak may also serialize the implied `x11` bit alongside `fallback-x11`.
 DRI provides GTK rendering and Vulkan compute. The outer app has network
 access for confirmed model downloads. Flatpak grants this at app scope,
 not per click. The existing model guard verifies the offline sub-sandbox.
-There is no audio grant until G12, no filesystem grant and no extra bus
-policy. Do not add overrides to make a failing test pass.
+The PulseAudio socket grants the outer app audio access for Capture dictation.
+Only an explicit recording action opens the microphone. The model sub-sandbox
+has no audio socket. There is no filesystem grant or extra bus policy. Do not add overrides to make a failing test pass.
 
 ## Updating a preview
 
