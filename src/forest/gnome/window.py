@@ -24,13 +24,6 @@ class Session(Protocol):
     def lock(self) -> None: ...
 
 
-def _tool(icon: str, label: str, callback) -> Gtk.Button:
-    button = Gtk.Button(icon_name=icon, tooltip_text=label)
-    button.update_property([Gtk.AccessibleProperty.LABEL], [label])
-    button.connect("clicked", callback)
-    return button
-
-
 class ForestWindow(Adw.ApplicationWindow):
     """The window owns widgets and transient editing state, never file paths."""
 
@@ -39,6 +32,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.session = session
         self.key: str | None = None
         self.locked = False
+        self.read_failed = False
         self.saved = ""
         self.rows: list[Gtk.ListBoxRow] = []
         self.pending: dict[str, str] = {}
@@ -48,7 +42,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.set_content(self.overlay)
         self.split = Adw.NavigationSplitView(min_sidebar_width=240, max_sidebar_width=320)
         self.overlay.set_child(self.split)
-        breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 640sp"))
+        breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 760sp"))
         breakpoint.add_setter(self.split, "collapsed", True)
         self.add_breakpoint(breakpoint)
 
@@ -68,6 +62,7 @@ class ForestWindow(Adw.ApplicationWindow):
                                       margin_end=12, margin_top=8, margin_bottom=4)
         self.search.update_property([Gtk.AccessibleProperty.LABEL], ["Search contacts"])
         self.search.connect("search-changed", lambda *_: self._filter())
+        self.search.connect("stop-search", lambda *_: self.search.set_text(""))
         side.append(self.search)
         scrolling = Gtk.ScrolledWindow(vexpand=True)
         side.append(scrolling)
@@ -105,7 +100,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=12,
                                    bottom_margin=12, left_margin=12, right_margin=12,
                                    vexpand=True, height_request=250)
-        self.editor.update_relation([Gtk.AccessibleRelation.LABELLED_BY], [[label]])
+        self.editor.update_property([Gtk.AccessibleProperty.LABEL], ["Notes"])
         self.editor.add_css_class("card")
         self.editor.get_buffer().connect("changed", self._changed)
         note.append(self.editor)
@@ -122,6 +117,7 @@ class ForestWindow(Adw.ApplicationWindow):
                 self.rows.append(row)
                 self.list.append(row)
         except Exception:
+            self.read_failed = True
             self._toast("Could not read contacts.")
         self._filter()
         self.connect("close-request", self._close)
@@ -149,7 +145,10 @@ class ForestWindow(Adw.ApplicationWindow):
             visible = not self.locked and query in f"{c.name} {c.subtitle}".casefold()
             row.set_visible(visible)
             count += visible
-        if self.key is None and not self.locked:
+        if self.read_failed and not self.rows:
+            self.status.set_title("Could Not Read Contacts")
+            self.status.set_description("Close and reopen the library to try again.")
+        elif self.key is None and not self.locked:
             self.status.set_title("Select a Contact" if count else
                                   ("No Matching Contacts" if query else "No Contacts"))
             self.status.set_description("Choose a contact to read or edit their notes." if count else
@@ -174,6 +173,15 @@ class ForestWindow(Adw.ApplicationWindow):
         if self.locked:
             return
         c = row.contact
+        if c.key == self.key:
+            self.split.set_show_content(True)
+            return
+        if self.key in self.pending:
+            self._confirm("Discard unsaved changes?", "Save the current notes before switching to another contact.",
+                          "Discard Changes", lambda: self._discard_and_activate(row))
+            previous = next((r for r in self.rows if r.contact.key == self.key), None)
+            self.list.select_row(previous)
+            return
         try:
             text = self.session.load(c.key)
         except Exception:
@@ -181,6 +189,7 @@ class ForestWindow(Adw.ApplicationWindow):
             previous = next((r for r in self.rows if r.contact.key == self.key), None)
             self.list.select_row(previous)
             return
+        self.list.select_row(row)
         self.key = c.key
         self.saved = text
         self.switching = True
@@ -191,6 +200,14 @@ class ForestWindow(Adw.ApplicationWindow):
         self.detail.set_title(c.name)
         self.stack.set_visible_child_name("note")
         self.split.set_show_content(True)
+
+    def _discard_and_activate(self, row) -> None:
+        self.pending.pop(self.key, None)
+        self.switching = True
+        self.editor.get_buffer().set_text(self.saved)
+        self.switching = False
+        self.save_action.set_enabled(False)
+        self._activate(self.list, row)
 
     def _save(self) -> None:
         if self.locked or self.key is None or self.key not in self.pending:
@@ -221,6 +238,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self._toast("Could not lock the library.")
             return
         self.locked = True
+        self.read_failed = False
         self.key = None
         self.saved = ""
         self.pending.clear()
