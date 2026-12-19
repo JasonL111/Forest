@@ -38,6 +38,9 @@ def main() -> int:
             person.set_body(note + "\n")
             if index == 0:
                 person.set("next_contact", "2027-03-12")
+                person.set("location", "River District")
+                person.set("birthday", "1994-07-26")
+                person.set("important_dates", ['["Seed swap", "2027-04-17", "yearly", 7]'])
             elif index == 1:
                 person.set("next_contact", "2027-03-15")
             elif index == 2:

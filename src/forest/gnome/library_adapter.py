@@ -106,6 +106,14 @@ class LibraryAdapter:
         return [Contact(p.stem, p.name, " · ".join(filter(None, (p.field("role"), p.field("org")))))
                 for p in sorted(people, key=lambda person: person.name.casefold())]
 
+    def profile(self, key, day):
+        from .profile import build_profile
+
+        self._active()
+        if self._selected is None or self._selected.stem != key:
+            raise LibraryUnavailable("Open this contact before reading their profile")
+        return build_profile(self._selected, day)
+
     def today(self, day, due_days):
         from ..today import build
 

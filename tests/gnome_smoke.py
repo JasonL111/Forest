@@ -6,6 +6,7 @@ from subprocess import run
 from time import monotonic, sleep
 
 from forest.gnome.window import ForestWindow
+from forest.gnome.profile import Profile
 from forest.gnome.preferences import PreviewPreferences
 from gi.repository import Adw, Gio, GLib
 
@@ -27,6 +28,10 @@ class Session:
         assert not self.locked
         return [Contact("a", "Alex <Rivera>", "Gardener"),
                 Contact("b", "Mina Park", "Designer")]
+
+    def profile(self, key, day):
+        assert not self.locked
+        return Profile(basic=(("Residence", f"Synthetic residence {key}"),))
 
     def load(self, key):
         assert not self.locked
@@ -96,6 +101,11 @@ def verify():
         win._open_today_contact("a")
         assert win.views.get_visible_child_name() == "contacts" and win.key == "a"
         assert win.reader.get_text() == session.notes["a"] and not win.editing
+        win.contact_views.set_visible_child_name("profile")
+        assert win.profile_view.get_first_child() is not None
+        assert not win.lookup_action("edit").get_enabled()
+        win.contact_views.set_visible_child_name("notes")
+        assert win.profile_view.get_first_child() is None
         win.lookup_action("edit").activate(None)
         first = win.editor.get_buffer()
         assert read(first) == session.notes["a"]
@@ -123,7 +133,10 @@ def verify():
 
         win.lookup_action("cancel-edit").activate(None)
         assert win.reader.get_text() == session.notes["b"] and not win.editing
+        win.contact_views.set_visible_child_name("profile")
+        assert win.profile_view.get_first_child() is not None
         win.lookup_action("lock").activate(None)
+        assert win.profile_view.get_first_child() is None
         locked = win.editor.get_buffer()
         assert session.locked and win.locked
         assert locked is not second and read(second) == ""

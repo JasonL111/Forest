@@ -13,6 +13,7 @@ from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
 from .today_view import TodayView
 from .preferences import PreviewPreferences
+from .profile_view import ProfileView
 
 
 class Contact(Protocol):
@@ -151,12 +152,23 @@ class ForestWindow(Adw.ApplicationWindow):
         identity_text.append(self.identity_subtitle)
         identity.append(identity_text)
         note.append(identity)
-        note.append(Gtk.Separator(margin_bottom=8))
+        self.contact_views = Adw.ViewStack(vhomogeneous=False)
+        self.contact_switcher = Adw.ViewSwitcher(stack=self.contact_views,
+                                                policy=Adw.ViewSwitcherPolicy.WIDE,
+                                                halign=Gtk.Align.CENTER)
+        note.append(self.contact_switcher)
+        note.append(self.contact_views)
+        notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.contact_views.add_titled_with_icon(notes, "notes", "Notes", "document-edit-symbolic")
+        self.profile_view = ProfileView()
+        self.contact_views.add_titled_with_icon(self.profile_view, "profile", "Profile",
+                                                "avatar-default-symbolic")
+        self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
         label = Gtk.Label(label="Notes", xalign=0)
         label.add_css_class("title-2")
-        note.append(label)
+        notes.append(label)
         self.note_stack = Gtk.Stack(vhomogeneous=False, valign=Gtk.Align.START, vexpand=False)
-        note.append(self.note_stack)
+        notes.append(self.note_stack)
         self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True, yalign=0, valign=Gtk.Align.START)
         self.note_stack.add_named(self.reader, "read")
@@ -373,6 +385,8 @@ class ForestWindow(Adw.ApplicationWindow):
             self.list.select_row(previous)
             return
         self.list.select_row(row)
+        self.profile_view.clear()
+        self.contact_views.set_visible_child_name("notes")
         self.key = c.key
         self.saved = text
         self._show_reading()
@@ -392,12 +406,31 @@ class ForestWindow(Adw.ApplicationWindow):
         self._show_reading()
         self._activate(self.list, row)
 
+    def _contact_view_changed(self, *_args) -> None:
+        show_profile = self.contact_views.get_visible_child_name() == "profile"
+        if show_profile and self.editing:
+            self.contact_views.set_visible_child_name("notes")
+            return
+        self.edit_action.set_enabled(self.key is not None and not self.locked and not show_profile)
+        self.edit_button.set_visible(self.edit_action.get_enabled())
+        if not show_profile or self.key is None or self.locked:
+            self.profile_view.clear()
+            return
+        loader = getattr(self.session, "profile", None)
+        try:
+            result = loader(self.key, self.clock()) if loader is not None else None
+        except Exception:
+            result = None
+        self.profile_view.render(result)
+
     def _show_reading(self) -> None:
         self.editing = False
         self._reset_editor("")
         self.reader.set_text((self.saved or "No notes yet.") if self.key is not None else "")
         self.note_stack.set_visible_child_name("read")
-        self.edit_action.set_enabled(self.key is not None and not self.locked)
+        self.contact_switcher.set_sensitive(not self.locked)
+        self.edit_action.set_enabled(self.key is not None and not self.locked and
+                                     self.contact_views.get_visible_child_name() == "notes")
         self.edit_button.set_visible(self.edit_action.get_enabled())
         self.cancel_action.set_enabled(False)
         self.cancel_button.set_visible(False)
@@ -407,6 +440,7 @@ class ForestWindow(Adw.ApplicationWindow):
         if self.key is None or self.locked or self.editing:
             return
         self.editing = True
+        self.contact_switcher.set_sensitive(False)
         self._reset_editor(self.saved)
         self.reader.set_text("")
         self.note_stack.set_visible_child_name("edit")
@@ -481,6 +515,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self.key = None
         self.saved = ""
         self.pending.clear()
+        self.profile_view.clear()
+        self.contact_views.set_visible_child_name("notes")
         self._show_reading()
         for row in self.rows:
             self.list.remove(row)
