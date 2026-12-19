@@ -98,21 +98,22 @@ def verify():
         # image-missing if the runtime lacks a working SVG loader.
         assets = (Path(__file__).resolve().parents[1] /
                   "src/forest/gnome/icons/hicolor/scalable/actions")
-        for stack, pages in ((win.views, (("contacts", "contacts"), ("today", "today"),
-                                           ("assistant", "assistant"), ("capture", "capture"))),
-                             (win.contact_views, (("notes", "notes"), ("profile", "contacts")))):
-            for page_name, name in pages:
-                page = stack.get_page(stack.get_child_by_name(page_name))
-                icon = f"forest-preview-{name}-symbolic"
-                assert page.get_icon_name() == icon
-                paintable = win.icon_theme.lookup_icon(
-                    icon, None, 16, 1, Gtk.TextDirection.LTR, Gtk.IconLookupFlags.FORCE_SYMBOLIC)
-                source = paintable.get_file()
-                assert source is not None and source.get_path(), f"no real icon file: {icon}"
-                assert Path(source.get_path()).resolve() == assets / f"{icon}.svg"
-                assert paintable.is_symbolic(), f"not a symbolic icon: {icon}"
-                pixels = GdkPixbuf.Pixbuf.new_from_file(source.get_path())
-                assert (pixels.get_width(), pixels.get_height()) == (16, 16)
+        for name in ("contacts", "today", "assistant", "capture"):
+            page = win.views.get_page(win.views.get_child_by_name(name))
+            icon = f"forest-preview-{name}-symbolic"
+            assert page.get_icon_name() == icon
+            paintable = win.icon_theme.lookup_icon(
+                icon, None, 16, 1, Gtk.TextDirection.LTR, Gtk.IconLookupFlags.FORCE_SYMBOLIC)
+            source = paintable.get_file()
+            assert source is not None and source.get_path(), f"no real icon file: {icon}"
+            assert Path(source.get_path()).resolve() == assets / f"{icon}.svg"
+            assert paintable.is_symbolic(), f"not a symbolic icon: {icon}"
+            pixels = GdkPixbuf.Pixbuf.new_from_file(source.get_path())
+            assert (pixels.get_width(), pixels.get_height()) == (16, 16)
+        assert isinstance(win.contact_switcher, Gtk.StackSwitcher)
+        for name, title in (("notes", "Notes"), ("profile", "Profile")):
+            page = win.contact_views.get_page(win.contact_views.get_child_by_name(name))
+            assert page.get_title() == title and not page.get_icon_name()
         win.views.set_visible_child_name("assistant")
         assistant = win.assistant_preview
         assert assistant.mode.get_selected() == prompts.TASKS.index(prompts.CHAT)

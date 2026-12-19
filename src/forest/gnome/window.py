@@ -48,7 +48,8 @@ class ForestWindow(Adw.ApplicationWindow):
 
         self.overlay = Adw.ToastOverlay()
         self.set_content(self.overlay)
-        self.split = Adw.NavigationSplitView(min_sidebar_width=240, max_sidebar_width=320)
+        self.split = Adw.NavigationSplitView(min_sidebar_width=272, max_sidebar_width=300,
+                                             sidebar_width_fraction=0.30)
         self.clock = today
         self.due_days = 7
         self.language = 0
@@ -84,10 +85,10 @@ class ForestWindow(Adw.ApplicationWindow):
         self.sidebar = Adw.NavigationPage.new(list_view, "Contacts")
         self.split.set_sidebar(self.sidebar)
 
-        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         list_view.set_content(side)
-        self.search = Gtk.SearchEntry(placeholder_text="Search contacts", margin_start=12,
-                                      margin_end=12, margin_top=8, margin_bottom=4)
+        self.search = Gtk.SearchEntry(placeholder_text="Search contacts", margin_start=8,
+                                      margin_end=8, margin_top=4, margin_bottom=4)
         self.search.update_property([Gtk.AccessibleProperty.LABEL], ["Search contacts"])
         self.search.connect("search-changed", lambda *_: self._filter())
         self.search.connect("stop-search", lambda *_: self._close_search())
@@ -111,7 +112,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self.clear_search.connect("clicked", lambda *_: self.search.set_text(""))
         self.list_status.set_child(self.clear_search)
         self.sidebar_stack.add_named(self.list_status, "status")
-        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE,
+                                margin_start=8, margin_end=8, margin_top=6, margin_bottom=8)
         self.list.add_css_class("navigation-sidebar")
         self.list.connect("row-activated", self._activate)
         scrolling.set_child(self.list)
@@ -139,16 +141,18 @@ class ForestWindow(Adw.ApplicationWindow):
         self.status = Adw.StatusPage(icon_name="system-users-symbolic", title="Select a Contact",
                                      description="Choose a contact to read or edit their notes.")
         self.stack.add_named(self.status, "status")
-        scroll = Gtk.ScrolledWindow(vexpand=True)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.stack.add_named(scroll, "note")
-        clamp = Adw.Clamp(maximum_size=720, tightening_threshold=540)
+        clamp = Adw.Clamp(maximum_size=640, tightening_threshold=540)
         scroll.set_child(clamp)
-        note = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+        note = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20,
                          margin_start=24, margin_end=24, margin_top=24, margin_bottom=24)
+        breakpoint.add_setter(note, "margin-start", 18)
+        breakpoint.add_setter(note, "margin-end", 18)
+        breakpoint.add_setter(note, "margin-top", 20)
         clamp.set_child(note)
-        identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16,
-                           margin_bottom=16)
-        self.identity_avatar = Adw.Avatar(size=64, show_initials=True, valign=Gtk.Align.CENTER)
+        identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        self.identity_avatar = Adw.Avatar(size=56, show_initials=True, valign=Gtk.Align.CENTER)
         identity.append(self.identity_avatar)
         identity_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4,
                                 valign=Gtk.Align.CENTER, hexpand=True)
@@ -160,26 +164,23 @@ class ForestWindow(Adw.ApplicationWindow):
         identity_text.append(self.identity_subtitle)
         identity.append(identity_text)
         note.append(identity)
-        self.contact_views = Adw.ViewStack(vhomogeneous=False)
-        self.contact_switcher = Adw.ViewSwitcher(stack=self.contact_views,
-                                                policy=Adw.ViewSwitcherPolicy.WIDE,
-                                                halign=Gtk.Align.CENTER)
+        self.contact_views = Gtk.Stack(vhomogeneous=False, valign=Gtk.Align.START)
+        self.contact_switcher = Gtk.StackSwitcher(stack=self.contact_views, halign=Gtk.Align.START)
+        self.contact_switcher.update_property([Gtk.AccessibleProperty.LABEL], ["Contact Section"])
         note.append(self.contact_switcher)
         note.append(self.contact_views)
-        notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.contact_views.add_titled_with_icon(notes, "notes", "Notes",
-                                               "forest-preview-notes-symbolic")
+        notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.contact_views.add_titled(notes, "notes", "Notes")
         self.profile_view = ProfileView()
-        self.contact_views.add_titled_with_icon(self.profile_view, "profile", "Profile",
-                                                "forest-preview-contacts-symbolic")
+        self.contact_views.add_titled(self.profile_view, "profile", "Profile")
         self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
-        label = Gtk.Label(label="Notes", xalign=0)
-        label.add_css_class("title-2")
-        notes.append(label)
         self.note_stack = Gtk.Stack(vhomogeneous=False, valign=Gtk.Align.START, vexpand=False)
         notes.append(self.note_stack)
         self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True, yalign=0, valign=Gtk.Align.START)
+        typography = Pango.AttrList()
+        typography.insert(Pango.attr_line_height_new(1.32))
+        self.reader.set_attributes(typography)
         self.note_stack.add_named(self.reader, "read")
         self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=12,
                                    bottom_margin=12, left_margin=12, right_margin=12,
@@ -204,7 +205,7 @@ class ForestWindow(Adw.ApplicationWindow):
             for c in session.contacts():
                 row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
                                     use_markup=False, title_lines=1, subtitle_lines=1)
-                row.add_prefix(Adw.Avatar(size=32, text=c.name, show_initials=True,
+                row.add_prefix(Adw.Avatar(size=28, text=c.name, show_initials=True,
                                           valign=Gtk.Align.CENTER))
                 row.contact = c
                 self.rows.append(row)
@@ -470,6 +471,10 @@ class ForestWindow(Adw.ApplicationWindow):
         self.editing = False
         self._reset_editor("")
         self.reader.set_text((self.saved or "No notes yet.") if self.key is not None else "")
+        if self.saved:
+            self.reader.remove_css_class("dim-label")
+        else:
+            self.reader.add_css_class("dim-label")
         self.note_stack.set_visible_child_name("read")
         self.contact_switcher.set_sensitive(not self.locked)
         self.edit_action.set_enabled(self.key is not None and not self.locked and
