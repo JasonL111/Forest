@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from subprocess import run
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from time import monotonic, sleep
 from types import SimpleNamespace
 
@@ -610,7 +612,9 @@ def verify():
 
 
 if __name__ == "__main__":
-    verify()
+    with TemporaryDirectory() as tmp, patch("forest.paths.config_dir", return_value=Path(tmp)), \
+            patch("forest.paths.data_dir", return_value=Path(tmp)):
+        verify()
     print("GNOME GTK smoke check passed")
     from gnome_today_settings_smoke import main as verify_today_settings
 

@@ -12,8 +12,9 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
+from .. import settings
 from .help import ACCELS, PAGES, about, shortcuts, translate_menu
-from ..i18n import AUTO, EN_, language, resolve, set_language, tr
+from ..i18n import EN_, language, resolve, set_language, tr
 from .lifecycle import ContactActions
 from .accessibility import announce
 from .today_view import TodayView
@@ -60,9 +61,11 @@ class ForestWindow(Adw.ApplicationWindow):
         self.split = Adw.NavigationSplitView(min_sidebar_width=272, max_sidebar_width=300,
                                              sidebar_width_fraction=0.30)
         self.clock = today
-        self.due_days = 7
-        self.language = 0
-        set_language(resolve(AUTO))
+        saved = settings.load()
+        self.due_days = min(saved.due_days, 365)
+        self.language = LANGUAGE_VALUES.index(saved.ui_language)
+        set_language(resolve(saved.ui_language))
+        self.preferences = None
         self.menus = []
         self.page_headers = {}
         self.icon_theme = Gtk.IconTheme.get_for_display(self.get_display())
@@ -384,8 +387,12 @@ class ForestWindow(Adw.ApplicationWindow):
         return header
 
     def _preferences(self) -> None:
+        if self.locked or self.preferences:
+            return
         dialog = PreviewPreferences(ui_language=language(), language=self.language, due_days=self.due_days,
                                     set_language=self._set_language, set_due_days=self._set_due_days)
+        self.preferences = dialog
+        dialog.connect("closed", lambda *_: setattr(self, "preferences", None))
         dialog.present(self)
 
     def _set_language(self, index: int) -> None:
@@ -751,6 +758,10 @@ class ForestWindow(Adw.ApplicationWindow):
             self._toast(tr("无法锁定资料库。"))
             return
         self.locked = True
+        self.lookup_action("preferences").set_enabled(False)
+        if self.preferences:
+            self.preferences.clear()
+            self.preferences.force_close()
         if self.library_flow and self.library_flow.transfer:
             self.library_flow.transfer.cancel()
         self.set_focus(None)

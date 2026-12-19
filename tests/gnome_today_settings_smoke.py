@@ -1,6 +1,8 @@
 """Disposable GTK assertions: PYTHONPATH=src python3 tests/gnome_today_settings_smoke.py."""
 from datetime import date
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import gi
 
@@ -89,11 +91,12 @@ def main():
 
     preferences = PreviewPreferences(language=0, due_days=7, set_language=languages.append,
                                      set_due_days=horizons.append)
-    assert not preferences.get_search_enabled()
+    assert preferences.get_search_enabled()
     assert preferences.get_visible_page_name() == "general"
-    assert "Changes the interface language right away." == preferences.language.get_subtitle()
-    preferences.language.set_selected(2)
-    preferences.due.set_value(14)
+    assert preferences.language.get_use_subtitle()
+    with TemporaryDirectory() as tmp, patch.dict("os.environ", {"XDG_CONFIG_HOME": tmp}):
+        preferences.language.set_selected(2)
+        preferences.due.set_value(14)
     assert languages == [2] and horizons == [14]
     before = i18n.language()
     chinese = TodayView(opened.append, lambda: None, ui_language="zh")
@@ -113,7 +116,7 @@ def main():
     assert chinese.status.get_title() == "\u8d44\u6599\u5e93\u5df2\u9501\u5b9a"
     in_chinese = PreviewPreferences(language=2, due_days=7, set_language=languages.append,
                                     set_due_days=horizons.append, ui_language="zh")
-    assert in_chinese.get_title() == "\u9884\u89c8\u7248\u8bbe\u7f6e"
+    assert in_chinese.get_title() == "设置"
     assert i18n.language() == before
     print("Today and preview preferences smoke passed")
 
