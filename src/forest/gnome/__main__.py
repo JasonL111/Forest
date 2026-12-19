@@ -16,14 +16,21 @@ def main() -> int:
     from ..harden import disable_core_dumps
     disable_core_dumps()
 
+    from ..i18n import language_as, system_language, tr
+
     try:
-        from .window import ForestWindow
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
         from gi.repository import Adw, Gio
+        if (Adw.get_major_version(), Adw.get_minor_version()) < (1, 7):
+            raise ImportError("libadwaita < 1.7")
     except (ImportError, ValueError):
-        print("Forest GNOME preview requires PyGObject, GTK 4 and libadwaita 1.5+.",
-              file=sys.stderr)
+        with language_as(system_language()):
+            print(tr("Forest GNOME 预览版需要 PyGObject、GTK 4 和 libadwaita 1.7 或更高版本。"), file=sys.stderr)
         return 1
 
+    from .window import ForestWindow
     from ..vault import Library
     from .library_adapter import LibraryAdapter
 
