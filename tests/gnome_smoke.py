@@ -1,9 +1,11 @@
 """Run with PYTHONPATH=src xvfb-run -a /usr/bin/python3 tests/gnome_smoke.py."""
 import os
 from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 from subprocess import run
 from time import monotonic, sleep
+from types import SimpleNamespace
 
 from forest.gnome.window import ForestWindow
 from forest.llm import prompts
@@ -230,14 +232,32 @@ def verify():
                             Contact("f", "Tessa Morrow", "Librarian"),
                             Contact("g", "Kai Santos", "Ceramicist")]
 
-            wide = ForestWindow(app, ScreenshotSession())
+                def today(self, day, _due_days):
+                    alex = SimpleNamespace(name="Alex Rivera", stem="a")
+                    mina = SimpleNamespace(name="Mina Park", stem="b")
+                    return SimpleNamespace(
+                        empty=lambda: False,
+                        contacts=[SimpleNamespace(person=alex, date=day,
+                                                  reason="Confirm volunteers for the seed swap")],
+                        tasks=[(mina, SimpleNamespace(title="Send the workshop date",
+                                                     due=day + timedelta(days=1)))],
+                        upcoming=[SimpleNamespace(person=mina, title="Design workshop",
+                                                  kind="date", date=day + timedelta(days=4))],
+                        quiet=[], recent=[], bad_fields=[],
+                    )
+
+            fixed_day = lambda: date(2027, 3, 12)
+            wide = ForestWindow(app, ScreenshotSession(), today=fixed_day)
             try:
                 wide.present()
                 wide.list.emit("row-activated", wide.rows[0])
                 capture(wide, "forest-gnome-wide.png")
+                wide.views.set_visible_child_name("today")
+                assert wide.today_view.get_visible_child_name() == "summary"
+                capture(wide, "forest-gnome-today-wide.png")
             finally:
                 wide.destroy()
-            narrow = ForestWindow(app, ScreenshotSession())
+            narrow = ForestWindow(app, ScreenshotSession(), today=fixed_day)
             narrow.set_default_size(430, 680)
             narrow.present()
             try:
@@ -248,6 +268,19 @@ def verify():
                 assert narrow.list_header.get_show_start_title_buttons()
                 assert narrow.detail_header.get_show_end_title_buttons()
                 assert narrow.edit_button.get_mapped(), "narrow detail keeps its local edit control"
+                narrow.views.set_visible_child_name("assistant")
+                narrow.assistant_preview.change_reference("Mina Park", True)
+                narrow.assistant_preview.question.get_buffer().set_text(
+                    "What should I follow up on before Friday?")
+                capture(narrow, "forest-gnome-assistant-narrow.png")
+                assert narrow.assistant_preview.mode.get_mapped()
+                assert narrow.switcher_bar.get_reveal()
+                narrow.views.set_visible_child_name("capture")
+                narrow.capture_preview.load_sample()
+                narrow.capture_preview.review()
+                capture(narrow, "forest-gnome-capture-narrow.png")
+                assert narrow.capture_preview.get_visible_child_name() == "review"
+                assert narrow.capture_preview.selected[0].get_mapped()
             finally:
                 narrow.destroy()
     finally:
@@ -258,3 +291,6 @@ def verify():
 if __name__ == "__main__":
     verify()
     print("GNOME GTK smoke check passed")
+    from gnome_today_settings_smoke import main as verify_today_settings
+
+    verify_today_settings()
