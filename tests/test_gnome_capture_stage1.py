@@ -117,11 +117,35 @@ class VoiceTests(TestCase):
         self.voice.cancel()
         self.assertFalse(rec.open)
         self.assertFalse(self.voice.busy)
-        self.assertTrue(rec.waited)
         self.assertEqual(rec.data, bytes(6))
         self.pump()
         self.assertEqual(rec.data, bytes(6))
         self.assertEqual(self.received, [])
+
+    def test_blocked_input_wipes_completed_samples_before_join_and_late_chunk_on_end(self):
+        class Blocked(Recording):
+            def stop(self, wait=False):
+                self.waited = wait
+                if wait:
+                    assert not any(self.data[:4])
+                    assert self.data[4:] == b"le"
+
+            def audio(self):
+                return memoryview(self.data)[:4]
+
+        self.voice.factory = Blocked
+        self.voice.start(self)
+        rec = self.voice.recording
+        self.voice.cancel()
+        assert rec.waited and self.voice.draining
+        self.voice.start(self)
+        assert not self.voice.busy
+        rec.open = False
+        rec.on_end("")
+        assert not any(rec.data)
+        self.pump()
+        assert not self.voice.draining and self.messages[-1] == "cancelled"
+        assert not self.received
 
     def test_transcription_already_queued_when_locked_is_ignored(self):
         self.voice.start(self)

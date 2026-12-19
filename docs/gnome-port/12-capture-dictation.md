@@ -43,5 +43,5 @@
 - 「整理建议」通过 G11 的 `LocalTurn` 发送草稿、命中的姓名或别名及临时编号，不发送联系人笔记。按现有联系人、原文证据和版本筛选建议，不新增联系人或删除字段。逐条勾选并明确确认后才批量写入，部分写入保留草稿。Ctrl+Enter 整理或确认，Esc 取消或返回。
 - Ctrl+D 或「准备听写」检查模型及语音组件、沙箱和本地音频能力。与 G11 共用进程时隙。就绪后 60 秒内再次按 Ctrl+D 或点「听写」才开麦，再按一次完成。录音流关闭后才转写。离页、锁库、关闭和取消会停止会话并忽略迟到的结果。没有资料库的示例模式不启用模型或麦克风。
 - `tests/test_gnome_capture*.py` 检查证据、批量写入、取消、组件校验及本地 socket 协议。`tests/gnome_capture_keyboard.py` 覆盖 GTK 键盘、审阅、窄窗和替身录音生命周期。替身不验证实际模型效果或物理设备。
-- 设备限制：现有 `mic.Recording.stop()` 立即发出停止请求，等待正在阻塞的读取结束（最多等待 2 秒）。停止后读到的片段不计入录音。空闲虚拟音源下观察到约 1.5 秒的关闭延迟，尚不能保证所有设备即时释放。
+- 设备限制：现有 `mic.Recording.stop()` 立即发出停止请求，等待正在阻塞的读取结束（最多等待 2 秒）。停止后读到的片段不计入录音。已完成的采样先清零，设备占用的最后一块在读取返回后清零。空闲虚拟音源下观察到约 1.5 秒的关闭延迟。挂起的设备可能超过等待上限，恢复后才释放录音流，尚不能保证即时停麦。
 - GNOME HIG 参考 [Keyboard](https://developer.gnome.org/hig/guidelines/keyboard.html)、[Accessibility](https://developer.gnome.org/hig/guidelines/accessibility.html)、[Check Boxes](https://developer.gnome.org/hig/patterns/controls/checkboxes.html)、[Banners](https://developer.gnome.org/hig/patterns/feedback/banners.html) 和 [Toasts](https://developer.gnome.org/hig/patterns/feedback/toasts.html)。

@@ -496,6 +496,10 @@ class CapturePreview(Gtk.Stack):
             buf.end_user_action()
 
     def _voice_changed(self, state, *, speak=True):
+        if self.locked:
+            state = ""
+        elif self.voice.draining:
+            state = "ending"
         # Only replace focus if its own button is going away. In particular,
         # never move focus from Cancel to Dictate when loading finishes.
         focused = next((b for b in (self.listen_button, self.finish_button, self.cancel_button)
@@ -519,8 +523,9 @@ class CapturePreview(Gtk.Stack):
         available = self.transcriber is not None or self.prepare_voice is not None
         self.listen_button.set_visible(self.filing is not None and (not busy or state == "ready"))
         self.listen_button.set_label(tr("准备听写") if self.prepare_voice and state != "ready" else tr("听写"))
-        self.listen_button.set_sensitive(available and not self.locked and self.suggest_stop is None)
-        if not available and self.filing is not None and not state:
+        self.listen_button.set_sensitive(available and not self.locked and not self.voice.draining
+                                         and self.suggest_stop is None)
+        if not available and self.filing is not None and not state and not self.locked:
             state = "no_model"
         self.finish_button.set_visible(state == "listening")
         self.cancel_button.set_visible(busy)

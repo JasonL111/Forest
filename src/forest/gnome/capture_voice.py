@@ -2,6 +2,7 @@
 from threading import Event, Thread
 
 from .. import mic
+from ..wipe import wipe
 
 
 class Voice:
@@ -19,7 +20,7 @@ class Voice:
         self.cancelled = self.closed = None
         self.stop_token = None
         self.transcriber = None
-        self.finishing = self.running = False
+        self.finishing = self.running = self.draining = False
 
     @property
     def busy(self):
@@ -65,18 +66,26 @@ class Voice:
         if token:
             token.set()
         elif rec:
-            self.cancelled.set()
-            # Do not report cancellation or return from lock while a normal
-            # read is draining. Recording.stop bounds the join for lost devices.
             if self.running and not self.closed.is_set():
-                rec.stop(wait=True)
-            if self.closed.is_set() or not self.running:
+                rec.stop(wait=False)
+                # A suspended source can block beyond Recording.stop's join.
+                # Only clear completed samples here. The device still owns the
+                # next chunk until ended() can wipe the entire allocation.
+                if not self.closed.is_set():
+                    with rec.audio() as completed:
+                        wipe(completed)
+                    rec.stop(wait=True)
+            self.cancelled.set()
+            self.draining = self.running and not self.closed.is_set()
+            if not self.draining:
                 rec.wipe()
 
     def _ended(self, rec, error):
         self.running = False
         if rec is not self.recording:
-            rec.wipe()
+            if self.draining:
+                self.draining = False
+                self.changed("cancelled")
             return
         if error or rec.seconds < 0.3:
             self.cancel()

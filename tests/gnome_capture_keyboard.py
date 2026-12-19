@@ -220,6 +220,7 @@ def verify_session(lang, width):
             assert not records[-1].open and token.is_set() and not any(records[-1].data)
             until(lambda: not view.voice.running)
             assert view._text() == ("" if action == "lock" else "Example")
+        assert view.timer is None and not view.elapsed.get_text()
         view._ready(token, object())
         assert not view.prepared and not view.voice.busy and not view.voice_status.get_title()
     finally:
