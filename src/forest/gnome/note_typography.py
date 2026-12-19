@@ -3,7 +3,7 @@ import re
 
 from gi.repository import Pango
 
-_HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+\S")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})([ \t]+)\S")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
 
 
@@ -23,6 +23,13 @@ def note_attributes(text: str) -> Pango.AttrList:
             elif token[0] == fence[0] and len(token) >= fence[1] and not rest.strip():
                 fence = None
         elif fence is None and (heading := _HEADING.match(body)):
+            # Zero-width glyphs hide the syntax, not the underlying characters.
+            # A full Gtk.Label selection/copy still contains the original note.
+            empty = Pango.Rectangle()
+            prefix = Pango.attr_shape_new(empty, empty)
+            prefix.start_index = offset
+            prefix.end_index = offset + heading.end(2)  # Prefix is all ASCII.
+            attrs.insert(prefix)
             level = len(heading[1])
             for attr in (Pango.attr_weight_new(Pango.Weight.SEMIBOLD),
                          Pango.attr_scale_new(1.23 if level <= 2 else 1.10)):

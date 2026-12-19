@@ -182,8 +182,13 @@ def verify():
         attributes = win.reader.get_attributes()
         formatting = attributes.get_iterator()
         assert formatting.get(Pango.AttrType.WEIGHT) is not None
+        assert formatting.get(Pango.AttrType.SHAPE) is not None
+        assert formatting.range() == (0, len("# "))
+        assert formatting.next()
+        assert formatting.get(Pango.AttrType.SHAPE) is None
+        assert formatting.get(Pango.AttrType.WEIGHT) is not None
         assert formatting.range()[1] == len("# 近期关注".encode())
-        formatting.next()
+        assert formatting.next()
         assert formatting.get(Pango.AttrType.WEIGHT) is None
         # A long organization name must not force horizontal overflow.
         subtitle = win.identity_subtitle
