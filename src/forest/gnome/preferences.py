@@ -34,15 +34,16 @@ class PreviewPreferences(Adw.PreferencesDialog):
         general.add(today)
 
         interface = Adw.PreferencesGroup(title=tr("界面"))
+        languages = Gtk.StringList.new([tr("跟随系统"), tr("简体中文"), tr("英语")])
+        sample_title = tr("语言示例：{language}")
         self.language = Adw.ComboRow(
             title=tr("界面语言"),
             subtitle=tr("仅更新下方示例，不切换应用语言。"),
-            model=Gtk.StringList.new([tr("跟随系统"), tr("简体中文"), tr("英语")]),
+            model=languages,
             selected=language,
         )
         interface.add(self.language)
-        self.language_sample = Adw.ActionRow(title=tr("语言示例"), activatable=False,
-                                             selectable=False)
+        self.language_sample = Adw.ActionRow(activatable=False, selectable=False, title_lines=0)
         self.language_sample.set_use_markup(False)
         interface.add(self.language_sample)
         general.add(interface)
@@ -50,6 +51,9 @@ class PreviewPreferences(Adw.PreferencesDialog):
         def show_language(index):
             with language_as(resolve(_LANGUAGE_VALUES[index])):
                 sample = " · ".join((tr("联系人"), tr("今天"), tr("设置")))
+            # A full-width title shows the selected value even if ComboRow
+            # must ellipsize its inline value at larger text sizes.
+            self.language_sample.set_title(sample_title.format(language=languages.get_string(index)))
             self.language_sample.set_subtitle(sample)
 
         def on_language_changed(row, _):

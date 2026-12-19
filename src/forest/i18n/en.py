@@ -1465,7 +1465,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "在「今日」显示未来几天的计划联系": "Days ahead to show planned contacts in Today",
     "界面": "Interface",
     "仅更新下方示例，不切换应用语言。": "Updates the sample below, not the app language.",
-    "语言示例": "Language Sample",
+    "语言示例：{language}": "Language Sample: {language}",
     "简体中文": "Simplified Chinese",
     "英语": "English",
     "{month}月{day}日": "{month}/{day}",

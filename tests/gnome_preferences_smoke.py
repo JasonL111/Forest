@@ -10,7 +10,7 @@ from gi.repository import Adw, GLib, Gtk
 
 from forest import i18n
 from forest.gnome.preferences import PreviewPreferences
-from gnome_smoke import capture
+from gnome_smoke import capture, settle_frames, widget_descendants
 from gnome_assistant_preview import assert_430, tab_to
 
 
@@ -35,11 +35,11 @@ def main():
                                     set_language=language_changes.append,
                                     set_due_days=horizon_changes.append)
         chinese_dialog = PreviewPreferences(
-            language=0, due_days=7, set_language=language_changes.append,
+            language=1, due_days=7, set_language=language_changes.append,
             set_due_days=horizon_changes.append, ui_language=i18n.ZH,
         )
         assert chinese_dialog.language.get_subtitle() == "仅更新下方示例，不切换应用语言。"
-        assert chinese_dialog.language_sample.get_title() == "语言示例"
+        assert chinese_dialog.language_sample.get_title() == "语言示例：简体中文"
         settings = window.get_settings()
         font_dpi = settings.get_property("gtk-xft-dpi")
         settings.set_property("gtk-xft-dpi", round((font_dpi if font_dpi > 0 else 96 * 1024) * 1.5))
@@ -49,7 +49,7 @@ def main():
             wait_for_layout(dialog.language, dialog.due, dialog.language_sample)
             assert "not saved" in dialog.get_visible_page().get_description()
             assert dialog.language.get_subtitle() == "Updates the sample below, not the app language."
-            assert dialog.language_sample.get_title() == "Language Sample"
+            assert dialog.language_sample.get_title().endswith(dialog.language.get_model().get_string(0))
             assert_430(window, language=dialog.language, reminder_days=dialog.due,
                        language_sample=dialog.language_sample)
             tab_to(dialog, window, dialog.due, "Settings reminder days")
@@ -59,10 +59,20 @@ def main():
             assert language_changes == horizon_changes == []
             dialog.language.set_selected(1)
             assert dialog.language_sample.get_subtitle() == "联系人 · 今天 · 设置"
+            expected = "Language Sample: Simplified Chinese"
+            assert dialog.language_sample.get_title() == expected
+            settle_frames()
+            labels = [label for label in widget_descendants(dialog.language_sample)
+                      if isinstance(label, Gtk.Label) and label.get_mapped()
+                      and label.get_text() == expected]
+            assert len(labels) == 1 and not labels[0].get_layout().is_ellipsized(), (
+                "Full selected language must remain readable at 430px and 150% text size"
+            )
             capture(dialog.get_root(), "forest-gnome-settings-narrow.png")
             assert dialog.get_title() == "Preview Preferences"
             assert i18n.language() == before
             dialog.language.set_selected(2)
+            assert dialog.language_sample.get_title() == "Language Sample: English"
             assert dialog.language_sample.get_subtitle() == "Contacts · Today · Settings"
             dialog.due.set_value(14)
             assert language_changes == [1, 2] and horizon_changes == [14]
