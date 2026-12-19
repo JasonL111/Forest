@@ -14,6 +14,14 @@ _MODE_HELP = {
     prompts.DRAFT: "Try a request to draft a message.",
     prompts.TOPICS: "Try a request to prepare for a meeting.",
 }
+_PROMPT_TITLES = {
+    prompts.CHAT: "Your Question", prompts.ASK: "Question About a Person",
+    prompts.DRAFT: "Message Brief", prompts.TOPICS: "Meeting Details",
+}
+_RESULT_TITLES = {
+    prompts.CHAT: "Example Reply", prompts.ASK: "Example Answer",
+    prompts.DRAFT: "Example Message", prompts.TOPICS: "Example Talking Points",
+}
 _SAMPLE_REPLIES = {
     prompts.CHAT: "Start with one clear question, then confirm the next step.",
     prompts.ASK: "The sample contact is organizing a workshop.",
@@ -34,16 +42,15 @@ class AssistantPreview(Gtk.Box):
         clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.set_child(clamp)
-        toolbar.set_content(scroll)
+        self.pages = Gtk.Stack(vhomogeneous=False)
+        self.pages.add_named(scroll, "compose")
+        toolbar.set_content(self.pages)
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
                                margin_top=16, margin_bottom=16, margin_start=16, margin_end=16)
         clamp.set_child(self.content)
 
-        intro = Gtk.Label(label="Preview only. No AI or real contacts.",
-                          xalign=0, wrap=True)
-        intro.add_css_class("dim-label")
-        self.content.append(intro)
-        controls = Adw.PreferencesGroup()
+        controls = Adw.PreferencesGroup(title="Assistant Preview",
+                                        description="Fixed examples only. No model or real contacts.")
         self.mode = Adw.ComboRow(title="Mode", selected=prompts.TASKS.index(prompts.CHAT),
                                  model=Gtk.StringList.new([_LABELS[t] for t in prompts.TASKS]))
         self.mode.connect("notify::selected", self._mode_changed)
@@ -53,10 +60,8 @@ class AssistantPreview(Gtk.Box):
         self.content.append(controls)
         controls.add(self.mode_help)
 
-        references = Adw.PreferencesGroup(title="References")
-        self.reference_summary = Gtk.Label(label="No sample references", xalign=0, wrap=True)
-        self.reference_summary.add_css_class("dim-label")
-        self.picker = Gtk.MenuButton(label="Add Sample Reference", halign=Gtk.Align.START,
+        self.references_group = Adw.PreferencesGroup(title="Sample References")
+        self.picker = Gtk.MenuButton(label="Add", valign=Gtk.Align.CENTER,
                                     tooltip_text="Only fictional contacts can be added.")
         self.picker.update_property([Gtk.AccessibleProperty.LABEL], ["Add Sample Reference"])
         popover = Gtk.Popover()
@@ -64,31 +69,31 @@ class AssistantPreview(Gtk.Box):
                                margin_top=8, margin_bottom=8, margin_start=8, margin_end=8)
         popover.set_child(self.options)
         self.picker.set_popover(popover)
-        references.add(self.reference_summary)
-        self.picker.set_margin_top(4)
-        self.picker.set_margin_bottom(4)
-        references.add(self.picker)
+        self.references_group.set_header_suffix(self.picker)
         self.reference_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.reference_list.add_css_class("boxed-list")
-        self.content.append(references)
-        references.add(self.reference_list)
+        self.references_group.add(self.reference_list)
+        self.error = Gtk.Label(xalign=0, wrap=True, visible=False)
+        self.error.add_css_class("error")
+        self.references_group.add(self.error)
 
-        compose = Adw.PreferencesGroup(title="Try a Prompt",
-                                       description="Your draft stays in this preview.")
-        self.content.append(compose)
+        self.compose = Adw.PreferencesGroup(description="Your draft stays in this preview.")
+        self.content.append(self.compose)
+        self.content.append(self.references_group)
         self.question = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, height_request=88,
+                                     accepts_tab=False,
                                      top_margin=10, bottom_margin=10,
                                      left_margin=12, right_margin=12)
         self.question.update_property(
-            [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
-            ["Example prompt", "Press Control and Enter to run the simulation."],
+            [Gtk.AccessibleProperty.DESCRIPTION],
+            ["Press Control and Enter to run the simulation."],
         )
         editor = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
                                     min_content_height=88, max_content_height=200,
                                     propagate_natural_height=True)
         editor.add_css_class("card")
         editor.set_child(self.question)
-        compose.add(editor)
+        self.compose.add(editor)
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._key_pressed)
         self.question.add_controller(keys)
@@ -109,22 +114,27 @@ class AssistantPreview(Gtk.Box):
         actions.set_margin_bottom(8)
         actions.set_margin_start(16)
         actions.set_margin_end(16)
-        footer = Adw.Clamp(maximum_size=680, tightening_threshold=540)
-        footer.set_child(actions)
-        toolbar.add_bottom_bar(footer)
+        self.footer = Adw.Clamp(maximum_size=680, tightening_threshold=540)
+        self.footer.set_child(actions)
+        toolbar.add_bottom_bar(self.footer)
 
         self.status = Gtk.Label(xalign=0, wrap=True)
         self.status.add_css_class("dim-label")
         self.answer = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True)
-        self.error = Gtk.Label(xalign=0, wrap=True)
-        self.error.add_css_class("error")
         self.spinner = Gtk.Spinner(halign=Gtk.Align.START)
         activity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         activity.append(self.spinner)
         activity.append(self.status)
-        compose.add(activity)
-        self.result = Adw.PreferencesGroup(title="Sample Reply", visible=False)
+        self.compose.add(activity)
+        reply_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        reply_clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540)
+        reply_scroll.set_child(reply_clamp)
+        reply = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
+                        margin_top=24, margin_bottom=24, margin_start=16, margin_end=16)
+        reply_clamp.set_child(reply)
+        self.pages.add_named(reply_scroll, "result")
+        self.result = Adw.PreferencesGroup(description="Fixed example. This reply was not generated.")
         reply_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         reply_card.add_css_class("card")
         self.answer.set_margin_top(12)
@@ -133,8 +143,10 @@ class AssistantPreview(Gtk.Box):
         self.answer.set_margin_end(12)
         reply_card.append(self.answer)
         self.result.add(reply_card)
-        self.content.append(self.result)
-        self.content.append(self.error)
+        reply.append(self.result)
+        self.back_button = Gtk.Button(label="Back to Prompt", halign=Gtk.Align.START)
+        self.back_button.connect("clicked", lambda *_: self._back_to_prompt())
+        reply.append(self.back_button)
         self._mode_changed()
 
     def _key_pressed(self, _controller, key, _code, modifiers):
@@ -148,10 +160,20 @@ class AssistantPreview(Gtk.Box):
         return False
 
     def _escape_pressed(self, _controller, key, _code, _modifiers):
-        if key != Gdk.KEY_Escape or not self.source_id:
+        if key != Gdk.KEY_Escape:
             return False
-        self.stop()
-        return True
+        if self.source_id:
+            self.stop()
+            return True
+        if self.pages.get_visible_child_name() == "result":
+            self._back_to_prompt()
+            return True
+        return False
+
+    def _back_to_prompt(self):
+        self._idle_status()
+        if self.question.get_mapped():
+            self.question.grab_focus()
 
     def _render_references(self):
         while child := self.reference_list.get_first_child():
@@ -173,7 +195,7 @@ class AssistantPreview(Gtk.Box):
                 self.options.append(option)
         count = len(self.references)
         title = f"{count} sample references" if count != 1 else "1 sample reference"
-        self.reference_summary.set_text(title if count else "No sample references")
+        self.references_group.set_description(title if count else "None added")
         self.reference_list.set_visible(bool(self.references))
         self.picker.set_sensitive(not self.locked and len(self.references) < len(_SAMPLE_CONTACTS))
 
@@ -191,7 +213,16 @@ class AssistantPreview(Gtk.Box):
 
     def _mode_changed(self, *_args):
         self.references.clear()
-        self.mode_help.set_text(_MODE_HELP[prompts.TASKS[self.mode.get_selected()]])
+        task = prompts.TASKS[self.mode.get_selected()]
+        self.mode_help.set_text(_MODE_HELP[task])
+        # Most modes foreground the prompt. People Q&A puts its required
+        # reference first, before the prompt can leave the narrow viewport.
+        if task == prompts.ASK:
+            self.content.reorder_child_after(self.compose, self.references_group)
+        else:
+            self.content.reorder_child_after(self.references_group, self.compose)
+        self.compose.set_title(_PROMPT_TITLES[task])
+        self.question.update_property([Gtk.AccessibleProperty.LABEL], [_PROMPT_TITLES[task]])
         self._render_references()
         self._idle_status()
 
@@ -207,7 +238,8 @@ class AssistantPreview(Gtk.Box):
         self.status.set_text(message)
         self.answer.set_text("")
         self.error.set_text("")
-        self.result.set_visible(False)
+        self.pages.set_visible_child_name("compose")
+        self.footer.set_visible(True)
         self.error.set_visible(False)
 
     def start(self):
@@ -225,17 +257,18 @@ class AssistantPreview(Gtk.Box):
 
     def _finish(self, task, has_references):
         self.source_id = 0
-        restore_focus = self.stop_button.has_focus()
         self._idle_status("Simulation finished")
-        if restore_focus:
-            self.try_button.grab_focus()
         if task == prompts.ASK and not has_references:
+            self.status.set_text("Sample reference required")
             self.error.set_text("Add a sample reference to continue with People Q&A.")
             self.error.set_visible(True)
+            self.picker.grab_focus()
         else:
+            self.result.set_title(_RESULT_TITLES[task])
             self.answer.set_text(_SAMPLE_REPLIES[task])
-            self.result.set_description("Fixed example. This reply was not generated.")
-            self.result.set_visible(True)
+            self.pages.set_visible_child_name("result")
+            self.footer.set_visible(False)
+            self.answer.grab_focus()
         return GLib.SOURCE_REMOVE
 
     def stop(self):
