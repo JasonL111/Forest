@@ -28,7 +28,12 @@ jobs:
       - name: Install GTK and virtual display
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei fonts-cantarell
+          # Xvfb has no GNOME settings daemon. Fix the font family for reproducible
+          # screenshots while retaining the GTK default size and 150% scale tests.
+          mkdir -p "$RUNNER_TEMP/gtk-config/gtk-4.0"
+          printf '[Settings]\ngtk-font-name=Cantarell 10\n' > "$RUNNER_TEMP/gtk-config/gtk-4.0/settings.ini"
+          echo "XDG_CONFIG_HOME=$RUNNER_TEMP/gtk-config" >> "$GITHUB_ENV"
       - name: Exercise preview window with synthetic contacts
         env:
           PYTHONPATH: src
