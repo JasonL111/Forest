@@ -51,18 +51,20 @@ class AssistantPreview(Gtk.ScrolledWindow):
         controls.add(self.mode_help)
 
         references = Adw.PreferencesGroup(title="References")
-        self.reference_summary = Adw.ActionRow(title="No sample references",
-                                              subtitle="Only fictional contacts can be added.")
-        self.picker = Gtk.MenuButton(icon_name="list-add-symbolic", valign=Gtk.Align.CENTER,
-                                    tooltip_text="Add Sample Reference")
+        self.reference_summary = Gtk.Label(label="No sample references", xalign=0, wrap=True)
+        self.reference_summary.add_css_class("dim-label")
+        self.picker = Gtk.MenuButton(label="Add Sample Reference", halign=Gtk.Align.START,
+                                    tooltip_text="Only fictional contacts can be added.")
         self.picker.update_property([Gtk.AccessibleProperty.LABEL], ["Add Sample Reference"])
         popover = Gtk.Popover()
         self.options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
                                margin_top=8, margin_bottom=8, margin_start=8, margin_end=8)
         popover.set_child(self.options)
         self.picker.set_popover(popover)
-        self.reference_summary.add_suffix(self.picker)
         references.add(self.reference_summary)
+        self.picker.set_margin_top(8)
+        self.picker.set_margin_bottom(8)
+        references.add(self.picker)
         self.reference_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.reference_list.add_css_class("boxed-list")
         self.content.append(references)
@@ -97,7 +99,7 @@ class AssistantPreview(Gtk.ScrolledWindow):
         self.try_button.connect("clicked", lambda *_: self.start())
         self.stop_button = Gtk.Button(label="Stop", halign=Gtk.Align.END, visible=False)
         self.stop_button.connect("clicked", lambda *_: self.stop())
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, halign=Gtk.Align.END)
+        actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.END)
         actions.append(self.try_button)
         actions.append(self.stop_button)
         actions.set_margin_top(8)
@@ -163,7 +165,7 @@ class AssistantPreview(Gtk.ScrolledWindow):
                 self.options.append(option)
         count = len(self.references)
         title = f"{count} sample references" if count != 1 else "1 sample reference"
-        self.reference_summary.set_title(title if count else "No sample references")
+        self.reference_summary.set_text(title if count else "No sample references")
         self.reference_list.set_visible(bool(self.references))
         self.picker.set_sensitive(not self.locked and len(self.references) < len(_SAMPLE_CONTACTS))
 
@@ -192,6 +194,7 @@ class AssistantPreview(Gtk.ScrolledWindow):
         self.spinner.stop()
         self.spinner.set_visible(False)
         self.stop_button.set_visible(False)
+        self.try_button.set_visible(True)
         self.try_button.set_sensitive(not self.locked)
         self.status.set_text(message)
         self.answer.set_text("")
@@ -207,12 +210,17 @@ class AssistantPreview(Gtk.ScrolledWindow):
         self.spinner.set_visible(True)
         self.spinner.start()
         self.stop_button.set_visible(True)
-        self.try_button.set_sensitive(False)
+        self.try_button.set_visible(False)
+        if self.stop_button.get_mapped():
+            self.stop_button.grab_focus()
         self.source_id = GLib.timeout_add(650, self._finish, task, bool(self.references))
 
     def _finish(self, task, has_references):
         self.source_id = 0
+        restore_focus = self.stop_button.has_focus()
         self._idle_status("Simulation finished")
+        if restore_focus:
+            self.try_button.grab_focus()
         if task == prompts.ASK and not has_references:
             self.error.set_text("Add a sample reference to continue with People Q&A.")
             self.error.set_visible(True)
