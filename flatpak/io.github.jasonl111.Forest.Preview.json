@@ -5,7 +5,16 @@
   "sdk": "org.gnome.Sdk",
   "command": "forest-gnome-preview",
   "finish-args": [
-    "--socket=wayland"
+    /* Window: Wayland.  On a desktop without Wayland, X11 instead; ipc is
+       the shared memory X11 needs.  Same as the Qt manifest. */
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--share=ipc",
+    /* GPU: GTK's GL and Vulkan renderer; without it GTK falls back to software
+       drawing.  Later also Vulkan for the model, as in the Qt manifest. */
+    "--device=dri"
+    /* No network, sound or --filesystem yet: those come only with the
+       packages that need them, for the reasons in the Qt manifest. */
   ],
   "modules": [
     "python3-deps.json",

@@ -11,6 +11,12 @@ from tempfile import TemporaryDirectory
 APP = "io.github.jasonl111.Forest.Preview"
 FIXTURE_NAME = "forest-gnome-portal-fixture"
 DBUS = ("gdbus", "call", "--session")
+# Exactly the manifest's finish-args: window (Wayland, X11 fallback) and GPU.
+EXPECTED_CONTEXT = {
+    "sockets": {"wayland", "fallback-x11"},
+    "shared": {"ipc"},
+    "devices": {"dri"},
+}
 
 
 class CheckFailed(RuntimeError):
@@ -27,10 +33,11 @@ def check_permissions(raw):
     config.read_string(raw)
     if "Context" not in config:
         raise CheckFailed("No installed Flatpak permissions were reported.")
-    context = dict(config["Context"])
-    sockets = set(context.pop("sockets", "").strip(";").split(";"))
-    if sockets != {"wayland"} or any(v.strip("; ") for v in context.values()):
-        raise CheckFailed("Preview must have only the Wayland socket grant.")
+    granted = {key: {item for item in value.split(";") if item.strip()}
+               for key, value in config["Context"].items()}
+    granted = {key: items for key, items in granted.items() if items}
+    if granted != EXPECTED_CONTEXT:
+        raise CheckFailed("Preview must have only the manifest's window and GPU grants.")
     if config.defaults() or any(dict(config[s]) for s in config.sections() if s != "Context"):
         raise CheckFailed("Preview has unexpected policy sections.")
 

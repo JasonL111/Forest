@@ -40,8 +40,9 @@ desktop/idle/suspend lock or private-vault support.
 - The separate [Flatpak portal demo](../../flatpak/README-GNOME-PREVIEW.md)
   should test cancel, an empty disposable fixture and a differently named
   dummy folder on a real GNOME host. It discards the selection and never opens
-  a vault. Keep the manifest Wayland-only, with no additional filesystem,
-  network, microphone or D-Bus grants. Private-vault opening, actual desktop
+  a vault. Keep the manifest to its window and GPU grants (Wayland, X11
+  fallback with ipc, dri), with no filesystem, network, microphone or D-Bus
+  grants. Private-vault opening, actual desktop
   lock/suspend events and teardown remain acceptance gates, not enabled paths.
 
 The [GNOME HIG](https://developer.gnome.org/hig/) guides visual and interaction

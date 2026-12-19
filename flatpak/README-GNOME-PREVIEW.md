@@ -2,9 +2,13 @@
 
 This proposal is **not** a release or a Flathub submission. It uses the distinct
 `io.github.jasonl111.Forest.Preview` ID and the GNOME Platform/SDK 50 pair, not
-the stable KDE-based Flatpak ID. The manifest only grants a Wayland socket.
-Do not add host/home filesystem, network, PulseAudio, direct devices, or broad
-D-Bus overrides to make the preview work.
+the stable KDE-based Flatpak ID. The manifest grants only the window and the
+GPU: the Wayland socket, X11 with its shared memory (`fallback-x11`, `ipc`) for
+desktops without Wayland, and `--device=dri` so GTK draws on the GPU instead of
+in software. These match the Qt manifest. Do not add host/home filesystem,
+network, PulseAudio, other devices, or broad D-Bus overrides to make the preview
+work. The manifest is JSON with `/* */` comments, which flatpak-builder accepts;
+keep `/` out of the comment text, because flatpak-builder then fails to parse it.
 
 Before building, confirm that the GNOME runtime and SDK ref are available for
 your test architecture:
