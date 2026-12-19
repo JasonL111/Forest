@@ -1,6 +1,7 @@
 """Launch the isolated GNOME design preview with disposable sample notes."""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,15 +30,8 @@ def main() -> int:
         root = Path(directory)
         (root / "people").mkdir()
         library = Library(root)
-        for key, name, role, note in (
-            ("alex-rivera", "Alex Rivera", "Community organizer",
-             "Met at the neighborhood plant swap. Ask how the seed library is going."),
-            ("mina-park", "Mina Park", "Product designer",
-             "Shared references for a typography project. Follow up next month."),
-            ("renee-dubois", "Renée Dubois", "Photographer",
-             "Planning a short photo walk before the next exhibition."),
-            ("lin-yan", "林燕", "园艺志愿者", "上次聊到社区花园。下次问问春季种植计划。"),
-        ):
+        data = Path(__file__).with_name("preview_contacts.json").read_text(encoding="utf-8")
+        for key, name, role, note in json.loads(data):
             person = library.create_person(key, name, [("role", role)])
             person.set_body(note + "\n")
             library.save(person)
