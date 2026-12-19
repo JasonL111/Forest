@@ -121,8 +121,7 @@ class ForestWindow(Adw.ApplicationWindow):
         identity.append(self.identity_avatar)
         identity_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4,
                                 valign=Gtk.Align.CENTER, hexpand=True)
-        self.identity_name = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
-                                       selectable=True)
+        self.identity_name = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
         self.identity_name.add_css_class("title-1")
         self.identity_subtitle = Gtk.Label(xalign=0, wrap=True, selectable=True)
         self.identity_subtitle.add_css_class("dim-label")
