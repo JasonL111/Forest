@@ -268,6 +268,16 @@ def verify():
                 assert narrow.list_header.get_show_start_title_buttons()
                 assert narrow.detail_header.get_show_end_title_buttons()
                 assert narrow.edit_button.get_mapped(), "narrow detail keeps its local edit control"
+                # Back returns to the selected list row, without losing selection.
+                selected = narrow.list.get_selected_row()
+                narrow.split.set_show_content(False)
+                deadline = monotonic() + 1.0
+                while narrow.get_focus() is not selected and monotonic() < deadline:
+                    while ctx.pending() and monotonic() < deadline:
+                        ctx.iteration(False)
+                    sleep(0.01)
+                assert narrow.list.get_selected_row() is selected
+                assert narrow.get_focus() is selected
                 narrow.views.set_visible_child_name("assistant")
                 narrow.assistant_preview.change_reference("Mina Park", True)
                 narrow.assistant_preview.question.get_buffer().set_text(

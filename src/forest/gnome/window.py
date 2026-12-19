@@ -41,6 +41,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.key: str | None = None
         self.locked = False
         self.read_failed = False
+        self.search_opening = False
         self.saved = ""
         self.editing = False
         self.rows: list[Gtk.ListBoxRow] = []
@@ -317,9 +318,13 @@ class ForestWindow(Adw.ApplicationWindow):
     def _focus_search(self) -> None:
         if not self.locked:
             self.views.set_visible_child_name("contacts")
-            self.split.set_show_content(False)
-            self.search_toggle.set_active(True)
-            self.search.grab_focus()
+            self.search_opening = True
+            try:
+                self.split.set_show_content(False)
+                self.search_toggle.set_active(True)
+                self.search.grab_focus()
+            finally:
+                self.search_opening = False
 
     def _close_search(self) -> None:
         self.search_toggle.set_active(False)
@@ -517,12 +522,27 @@ class ForestWindow(Adw.ApplicationWindow):
         self.edit_button.grab_focus()
 
     def _on_detail_visibility(self, split, _property) -> None:
-        if split.get_show_content() or not self.editing:
+        if split.get_show_content():
             return
         # Native Back keeps a dirty draft in its current contact. Selecting a
         # different contact still requires explicit discard or saving it first.
-        if self.key not in self.pending:
+        if self.editing and self.key not in self.pending:
             self._show_reading()
+        if (split.get_collapsed() and not self.search_opening and not self.locked
+                and self.views.get_visible_child_name() == "contacts"):
+            row = self.list.get_selected_row()
+            if row is not None and row.get_visible():
+                row.add_tick_callback(self._focus_back_row)
+
+    def _focus_back_row(self, row, _clock) -> bool:
+        if (not self.locked and self.split.get_collapsed() and not self.split.get_show_content()
+                and self.views.get_visible_child_name() == "contacts"
+                and row is self.list.get_selected_row() and row.get_mapped()):
+            focused = self.get_focus()
+            if focused is not self.search and not (
+                    focused is not None and focused.is_ancestor(self.search)):
+                row.grab_focus()
+        return False
 
     def _set_save_available(self, available: bool) -> None:
         self.save_action.set_enabled(available)
