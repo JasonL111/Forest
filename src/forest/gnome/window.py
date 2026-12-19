@@ -12,6 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
+from .help import ACCELS, PAGES, about, shortcuts, translate_menu
 from ..i18n import AUTO, language, resolve, set_language, tr
 from .accessibility import announce
 from .today_view import TodayView
@@ -204,12 +205,12 @@ class ForestWindow(Adw.ApplicationWindow):
         self.editor.add_controller(editor_keys)
         self.note_stack.set_visible_child_name("read")
 
-        self.save_action = self._action(app, "save", ["<Primary>s"], self._save)
+        self.save_action = self._action(app, "save", [ACCELS["save"]], self._save)
         self.edit_action = self._action(app, "edit", [], self._begin_edit)
         self.cancel_action = self._action(app, "cancel-edit", [], self._request_cancel_edit)
         self.split.connect("notify::show-content", self._on_detail_visibility)
-        self.lock_action = self._action(app, "lock", ["<Primary>l"], self._ask_lock)
-        self.search_action = self._action(app, "search", ["<Primary>f"], self._focus_search)
+        self.lock_action = self._action(app, "lock", [ACCELS["lock"]], self._ask_lock)
+        self.search_action = self._action(app, "search", [ACCELS["search"]], self._focus_search)
         self._show_reading()
         try:
             for c in session.contacts():
@@ -244,12 +245,24 @@ class ForestWindow(Adw.ApplicationWindow):
                                        "forest-preview-capture-symbolic")
         self._translate_controls()
         self.views.connect("notify::visible-child-name", self._view_changed)
-        self._action(app, "preferences", ["<Primary>comma"], self._preferences)
+        self._action(app, "preferences", [ACCELS["preferences"]], self._preferences)
+        self._action(app, "menu", [ACCELS["menu"]], self._open_menu)
+        self._action(app, "about", [ACCELS["about"]], lambda: about(self))
+        self._action(app, "quit", [ACCELS["quit"]], self.close)
+        if library_flow:
+            # LibraryFlow installs landing-page help before presenting each
+            # window and owns Ctrl+W (leave). Bind main-window help on map.
+            self.connect("map", lambda *_: self._bind_shortcuts(app))
+        else:
+            self._bind_shortcuts(app)
+            self._action(app, "close", [ACCELS["close"]], self.close)
+        for page in PAGES:
+            self._action(app, page, [ACCELS[page]], lambda name=page: self.views.set_visible_child_name(name))
         self.connect("close-request", self._close)
 
     def _translate_controls(self) -> None:
         for menu in self.menus:
-            self._translate_menu(menu)
+            translate_menu(menu, self.session if self.library_flow else None)
         self.views.get_page(self.split).set_title(tr("联系人"))
         for name, title in (("today", tr("今日")), ("assistant", tr("助手")), ("capture", tr("速记"))):
             self.page_headers[name].set_title(title)
@@ -275,18 +288,14 @@ class ForestWindow(Adw.ApplicationWindow):
         self.menus.append(button)
         return button
 
-    def _translate_menu(self, button):
-        model = Gio.Menu()
-        model.append(tr("设置…"), "win.preferences")
-        model.append(tr("锁定资料库"), "win.lock")
-        if self.library_flow:
-            model.append(tr("修改加密库密码…") if self.session.is_private else tr("复制到新的加密库…"),
-                         "win.password")
-            model.append(tr("关闭资料库"), "win.leave")
-            model.append(tr("键盘快捷键"), "win.shortcuts")
-        button.set_menu_model(model)
-        button.set_tooltip_text(tr("主菜单"))
-        button.update_property([Gtk.AccessibleProperty.LABEL], [tr("主菜单")])
+    def _bind_shortcuts(self, app):
+        self._action(app, "shortcuts", [ACCELS["shortcuts"]], lambda: shortcuts(self))
+
+    def _open_menu(self):
+        for button in self.menus:
+            if button.get_mapped():
+                button.popup()
+                break
 
     def _narrow_chrome(self, header: Adw.HeaderBar, breakpoint: Adw.Breakpoint) -> None:
         menu = self._app_menu()
@@ -715,3 +724,6 @@ class ForestWindow(Adw.ApplicationWindow):
         dialog.set_close_response("cancel")
         dialog.connect("response", lambda _, response: callback() if response == "confirm" else None)
         dialog.present(self)
+        # Stacked responses can otherwise focus the destructive button on Enter.
+        if default := dialog.get_default_widget():
+            default.grab_focus()

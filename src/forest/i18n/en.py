@@ -28,6 +28,17 @@ EN: dict[str, str | tuple[str, str]] = {
     "无法访问所选文件夹。": "The selected folder is unavailable.",
     "请先保存或放弃未保存的更改。": "Save or discard your changes first.",
     "忘记密码将无法恢复资料。请单独保存密码。": "There is no password recovery. Keep your password somewhere safe.",
+    # ---- GNOME menu and help
+    "关闭窗口": "Close Window",
+    "切换页面": "Navigation",
+    "取消编辑": "Cancel Editing",
+    "提问": "Ask",
+    "选择引用": "Choose Reference",
+    "停止或返回": "Stop or Go Back",
+    "速记示例": "Capture Example",
+    "首次发布 Flatpak 版本。": "First Flatpak release.",
+    "Forest GNOME 预览版（示例数据）": "Forest GNOME Preview (Sample Data)",
+    "致谢": "Acknowledgements",
     # ---- Capture
     "确认前不会修改任何资料。": "Nothing is saved until you confirm.",
     "模型连接异常，请检查模型状态后重试。": "Check the model connection and try again.",

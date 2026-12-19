@@ -1,0 +1,167 @@
+"""Primary menu and keyboard help for the GNOME preview."""
+from html import escape
+from pathlib import Path
+from xml.etree import ElementTree
+
+from gi.repository import Adw, Gio, Gtk
+
+from .. import __version__
+from ..i18n import language, tr
+
+SITE = "https://github.com/JasonL111/Forest"
+PAGES = ("contacts", "today", "assistant", "capture")
+ACCELS = {
+    "search": "<Primary>f",
+    "save": "<Primary>s",
+    "lock": "<Primary>l",
+    "preferences": "<Primary>comma",
+    "shortcuts": "<Primary>question",
+    "about": "<Primary>F1",
+    "menu": "F10",
+    "close": "<Primary>w",
+    "quit": "<Primary>q",
+    **{name: f"<Alt>{i}" for i, name in enumerate(PAGES, 1)},
+}
+
+
+def password_label(session):
+    return tr("修改加密库密码…") if session.is_private else tr("复制到新的加密库…")
+
+
+def translate_menu(button, session=None):
+    menu = Gio.Menu()
+    library = Gio.Menu()
+    library.append(tr("锁定资料库"), "win.lock")
+    if session is not None:
+        library.append(password_label(session), "win.password")
+        library.append(tr("关闭资料库"), "win.leave")
+    menu.append_section(None, library)
+    general = Gio.Menu()
+    general.append(tr("设置"), "win.preferences")
+    general.append(tr("键盘快捷键"), "win.shortcuts")
+    general.append(tr("关于 Forest"), "win.about")
+    menu.append_section(None, general)
+    button.set_menu_model(menu)
+    button.set_tooltip_text(tr("主菜单"))
+    button.update_property([Gtk.AccessibleProperty.LABEL], [tr("主菜单")])
+
+
+def shortcut_groups(session=None):
+    close = tr("关闭窗口") if session is None else tr("关闭资料库")
+    extra = () if session is None else ((password_label(session), "<Primary><Shift>p"),)
+    return (
+        (tr("常规"), (
+            (tr("主菜单"), ACCELS["menu"]),
+            (tr("设置"), ACCELS["preferences"]),
+            (tr("键盘快捷键"), ACCELS["shortcuts"]),
+            (tr("关于 Forest"), ACCELS["about"]),
+            (close, ACCELS["close"]),
+            *extra,
+            (tr("退出"), ACCELS["quit"]),
+        )),
+        (tr("切换页面"), (
+            (tr("联系人"), ACCELS["contacts"]),
+            (tr("今日"), ACCELS["today"]),
+            (tr("助手"), ACCELS["assistant"]),
+            (tr("速记"), ACCELS["capture"]),
+        )),
+        (tr("联系人"), (
+            (tr("查找联系人"), ACCELS["search"]),
+            (tr("保存"), ACCELS["save"]),
+            (tr("取消编辑"), "Escape"),
+            (tr("锁定资料库"), ACCELS["lock"]),
+        )),
+        (tr("助手示例"), (
+            (tr("提问"), "<Primary>Return"),
+            (tr("选择引用"), "<Primary>at"),
+            (tr("停止或返回"), "Escape"),
+        )),
+        (tr("速记示例"), (
+            (tr("查看建议"), "<Primary>Return"),
+            (tr("返回草稿"), "Escape"),
+        )),
+    )
+
+
+def shortcuts(parent):
+    groups = shortcut_groups(parent.session if parent.library_flow else None)
+    if hasattr(Adw, "ShortcutsDialog"):
+        dialog = Adw.ShortcutsDialog()
+        for title, rows in groups:
+            section = Adw.ShortcutsSection(title=title)
+            for label, accel in rows:
+                section.add(Adw.ShortcutsItem(title=label, accelerator=accel))
+            dialog.add(section)
+        dialog.present(parent)
+        return
+
+    # GTK 4.14 / libadwaita 1.5–1.7 have no Adw.ShortcutsDialog.
+    # The legacy two-column window cannot shrink to a phone viewport.
+    if parent.get_width() < 760 or parent.get_height() < 600:
+        dialog = Adw.PreferencesDialog(title=tr("键盘快捷键"), search_enabled=False)
+        page = Adw.PreferencesPage()
+        dialog.add(page)
+        for title, rows in groups:
+            group = Adw.PreferencesGroup(title=title)
+            for label, accel in rows:
+                row = Adw.ActionRow(title=label, title_lines=0)
+                row.add_suffix(Gtk.ShortcutLabel(accelerator=accel))
+                group.add(row)
+            page.add(group)
+        dialog.present(parent)
+        return
+
+    window = Gtk.ShortcutsWindow(transient_for=parent, modal=True, destroy_with_parent=True,
+                                 title=tr("键盘快捷键"))
+    section = Gtk.ShortcutsSection(section_name="forest", title=tr("键盘快捷键"))
+    for title, rows in groups:
+        group = Gtk.ShortcutsGroup(title=title)
+        for label, accel in rows:
+            group.add_shortcut(Gtk.ShortcutsShortcut(title=label, accelerator=accel))
+        section.add_group(group)
+    window.add_section(section)
+    window.present()
+
+
+def release_notes():
+    # Prefer the preview's installed component. In a checkout only the main
+    # component currently contains releases. Never fetch metadata online.
+    root = Path(__file__).resolve().parents[3] / "flatpak"
+    for path in (Path("/app/share/metainfo/io.github.jasonl111.Forest.Preview.metainfo.xml"),
+                 root / "io.github.jasonl111.Forest.Preview.metainfo.xml",
+                 root / "io.github.jasonl111.Forest.metainfo.xml"):
+        try:
+            release = ElementTree.parse(path).find("releases/release")
+        except (OSError, ElementTree.ParseError):
+            continue
+        if release is None:
+            continue
+        paragraphs = []
+        for p in release.findall("description/p"):
+            lang = p.get("{http://www.w3.org/XML/1998/namespace}lang", "en")
+            text = " ".join("".join(p.itertext()).split())
+            if lang.startswith(language()):
+                paragraphs.append(text)
+            elif language() == "zh" and text == "First Flatpak release.":
+                paragraphs.append(tr("首次发布 Flatpak 版本。"))
+        if paragraphs:
+            return release.get("version", ""), "".join(f"<p>{escape(p)}</p>" for p in paragraphs)
+    return "", ""
+
+
+def about(parent):
+    icon = "io.github.jasonl111.Forest.Preview"
+    if not Gtk.IconTheme.get_for_display(parent.get_display()).has_icon(icon):
+        icon = "forest-preview-contacts-symbolic"
+    dialog = Adw.AboutDialog(
+        application_name="Forest", application_icon=icon,
+        developer_name="JasonL111", developers=["JasonL111"], version=__version__,
+        license_type=Gtk.License.AGPL_3_0, website=SITE, issue_url=SITE + "/issues",
+        comments=tr("Forest GNOME 预览版（示例数据）"),
+    )
+    dialog.add_acknowledgement_section(tr("致谢"), ["GNOME", "GTK", "libadwaita"])
+    version, notes = release_notes()
+    if notes:
+        dialog.set_release_notes_version(version)
+        dialog.set_release_notes(notes)
+    dialog.present(parent)
