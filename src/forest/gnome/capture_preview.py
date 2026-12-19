@@ -75,7 +75,9 @@ class CapturePreview(Gtk.Stack):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
                       margin_start=16, margin_end=16, margin_top=24, margin_bottom=24)
         clamp.set_child(box)
-        heading = Gtk.Label(label=title, xalign=0)
+        # Larger system text must wrap the heading instead of widening the view.
+        heading = Gtk.Label(label=title, xalign=0, wrap=True,
+                            wrap_mode=Gtk.WrapMode.WORD_CHAR)
         heading.add_css_class("title-1")
         box.append(heading)
         description = Gtk.Label(label=message, xalign=0, wrap=True)

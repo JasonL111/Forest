@@ -108,10 +108,13 @@ def report_scaled_overflow(window, state, available):
     trace(window.overlay)
 
 
-def assert_scaled_contact_fits(window, state):
+def assert_scaled_window_fits(window, state):
     assert window.get_surface().get_width() == 430, "Scaled smoke must remain at 430px"
     available = window.get_width()
-    for widget in (window.overlay, window.contact_views, window.switcher_bar):
+    widgets = [window.overlay, window.switcher_bar]
+    if window.contact_views.get_mapped():
+        widgets.append(window.contact_views)
+    for widget in widgets:
         minimum, _, _, _ = widget.measure(Gtk.Orientation.HORIZONTAL, -1)
         if minimum > available or widget.get_width() > available:
             report_scaled_overflow(window, state, available)
@@ -395,17 +398,27 @@ def verify():
                     settings.set_property("gtk-xft-dpi", round(scale * 1.5))
                     capture(narrow, "forest-gnome-profile-cjk-150-narrow.png")
                     assert narrow.profile_view.get_mapped() and narrow.split.get_collapsed()
-                    assert_scaled_contact_fits(narrow, "Profile")
+                    assert_scaled_window_fits(narrow, "Profile")
                     narrow.contact_views.set_visible_child_name("notes")
                     settle_frames()
                     assert narrow.reader.get_mapped()
-                    assert_scaled_contact_fits(narrow, "Read Notes")
+                    assert_scaled_window_fits(narrow, "Read Notes")
                     narrow.lookup_action("edit").activate(None)
                     settle_frames()
                     assert narrow.editor.get_mapped()
-                    assert_scaled_contact_fits(narrow, "Edit Notes")
+                    assert_scaled_window_fits(narrow, "Edit Notes")
                     narrow.lookup_action("cancel-edit").activate(None)
                     assert not narrow.editing
+                    narrow.views.set_visible_child_name("capture")
+                    assert narrow.capture_preview.get_visible_child_name() == "compose"
+                    settle_frames()
+                    assert_scaled_window_fits(narrow, "Capture Draft")
+                    narrow.capture_preview.review()
+                    settle_frames()
+                    assert narrow.capture_preview.get_visible_child_name() == "review"
+                    assert_scaled_window_fits(narrow, "Capture Review")
+                    narrow.capture_preview.back()
+                    narrow.views.set_visible_child_name("contacts")
                 finally:
                     settings.set_property("gtk-xft-dpi", font_dpi)
                 narrow.contact_views.set_visible_child_name("notes")
