@@ -1,0 +1,122 @@
+"""Toolkit-neutral library session for the opt-in GNOME preview.
+
+The UI owns permission grants, password prompts and clearing rendered
+content on lock. This adapter never stores a password, uses the existing
+library backend for all note writes and never recovers a batch implicitly.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..vault import Library, Person, batch
+from ..vault.encrypted import META, PrivateLibrary
+
+
+class PasswordRequired(ValueError):
+    """This explicitly selected library needs a password."""
+
+
+class LibraryUnavailable(OSError):
+    """The chosen folder cannot safely be opened as a Forest library."""
+
+
+@dataclass(frozen=True)
+class Contact:
+    key: str
+    name: str
+    subtitle: str
+
+
+class LibraryAdapter:
+    def __init__(self) -> None:
+        self._library: Library | None = None
+        self._locked = False
+        self._paths: dict[str, Path] = {}
+        self._selected: Person | None = None
+
+    @property
+    def root(self) -> Path | None:
+        return self._library.root if self._library is not None else None
+
+    @property
+    def is_open(self) -> bool:
+        return self._library is not None and not self._locked
+
+    @property
+    def is_locked(self) -> bool:
+        return self._locked
+
+    @property
+    def is_private(self) -> bool:
+        return self._library is not None and self._library.encrypted
+
+    def open(self, path: str | os.PathLike, *, password: str | None = None) -> None:
+        candidate = Library.for_choice(path)
+        if os.path.lexists(candidate.root / META):
+            if password is None:
+                raise PasswordRequired()
+            candidate = PrivateLibrary.unlock(candidate.root, password)
+        try:
+            if not candidate.is_library():
+                raise LibraryUnavailable("Not a Forest library")
+            if batch.pending(candidate):
+                raise LibraryUnavailable("Interrupted capture must be recovered in Forest")
+            self.close()
+        except BaseException:
+            if candidate.encrypted:
+                candidate.lock()
+            raise
+        self._library = candidate
+
+    def _clear(self) -> None:
+        self._paths.clear()
+        self._selected = None
+
+    def close(self) -> None:
+        self.lock()
+        self._library = None
+        self._locked = False
+
+    def lock(self) -> None:
+        self._clear()
+        if self._library is not None and not self._locked:
+            self._locked = True
+            if self._library.encrypted:
+                self._library.lock()
+
+    def unlock(self, password: str | None = None) -> None:
+        if self._library is None or not self._locked:
+            return
+        if self._library.encrypted:
+            if password is None:
+                raise PasswordRequired()
+            self._library.resume(password)
+        self._locked = False
+
+    def _active(self) -> Library:
+        if self._library is None or self._locked:
+            raise LibraryUnavailable("No unlocked library")
+        return self._library
+
+    def contacts(self) -> list[Contact]:
+        people = self._active().scan().people
+        self._paths = {person.stem: person.path for person in people}
+        return [Contact(p.stem, p.name, " · ".join(filter(None, (p.field("role"), p.field("org")))))
+                for p in sorted(people, key=lambda person: person.name.casefold())]
+
+    def load(self, key: str) -> str:
+        library = self._active()
+        person = library.load(self._paths[key])
+        self._selected = person
+        return person.body
+
+    def save(self, key: str, text: str) -> None:
+        library = self._active()
+        person = self._selected
+        if person is None or person.stem != key or self._paths.get(key) != person.path:
+            raise LibraryUnavailable("Reload this note before saving")
+        # Retain the loaded revision: reloading here would hide external edits.
+        person.set_body(text)
+        library.save(person)
