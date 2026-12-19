@@ -31,7 +31,7 @@ jobs:
       - name: Install GTK and virtual display
         run: |
           apt-get update -q
-          apt-get install -y --no-install-recommends ca-certificates python3-pip python3-gi at-spi2-core gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei fonts-cantarell
+          apt-get install -y --no-install-recommends ca-certificates python3-pip python3-venv python3-gi at-spi2-core gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei fonts-cantarell
           # Use a consistent font for the 150% layout checks. The
           # minimal runner otherwise falls back to a different sans face.
           mkdir -p "$RUNNER_TEMP/gnome-config/gtk-4.0"
@@ -47,26 +47,7 @@ jobs:
           assert platform.machine() == "x86_64" and sys.version_info[:2] == (3, 13)
           assert version >= (1, 7)
           PY
-      - name: Exercise preview window with synthetic contacts
-        env:
-          PYTHONPATH: src
-          GSK_RENDERER: cairo
-          GDK_BACKEND: x11
-          FOREST_GNOME_SCREENSHOT_DIR: gnome-screenshots
-          GSETTINGS_BACKEND: memory
-        run: |
-          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_smoke.py
-          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_profile_smoke.py
-          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_capture_keyboard.py
-          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_assistant_preview.py
-          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_preferences_smoke.py
-          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_today_settings_smoke.py
-      - name: Exercise private preview with a disposable encrypted fixture
-        env:
-          PYTHONPATH: src
-          GSK_RENDERER: cairo
-          GDK_BACKEND: x11
-          GSETTINGS_BACKEND: memory
+      - name: Install and verify pinned Python dependencies
         run: |
           venv="$RUNNER_TEMP/gnome-private"
           /usr/bin/python3 -m venv --system-site-packages --without-pip "$venv"
@@ -90,11 +71,33 @@ jobs:
               wheel = metadata.distribution(name)
               assert wheel.version == version and Path(wheel.locate_file("")).resolve() == top, name
           PY
-          xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_private_smoke.py
-          FOREST_GNOME_SCREENSHOT_DIR=gnome-screenshots xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_lifecycle_smoke.py
-          xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_activity_smoke.py
-          xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_followups_smoke.py
-          xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_transfers.py
+          echo "$venv/bin" >> "$GITHUB_PATH"
+      - name: Exercise preview window with synthetic contacts
+        env:
+          PYTHONPATH: src
+          GSK_RENDERER: cairo
+          GDK_BACKEND: x11
+          FOREST_GNOME_SCREENSHOT_DIR: gnome-screenshots
+          GSETTINGS_BACKEND: memory
+        run: |
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_smoke.py
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_profile_smoke.py
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_capture_keyboard.py
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_assistant_preview.py
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_preferences_smoke.py
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_today_settings_smoke.py
+      - name: Exercise private preview with a disposable encrypted fixture
+        env:
+          PYTHONPATH: src
+          GSK_RENDERER: cairo
+          GDK_BACKEND: x11
+          GSETTINGS_BACKEND: memory
+        run: |
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_private_smoke.py
+          FOREST_GNOME_SCREENSHOT_DIR=gnome-screenshots xvfb-run -a dbus-run-session -- python -B tests/gnome_lifecycle_smoke.py
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_activity_smoke.py
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_followups_smoke.py
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_transfers.py
       - name: Store wide and narrow GNOME preview screenshots
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
