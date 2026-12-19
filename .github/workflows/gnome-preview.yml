@@ -40,11 +40,6 @@ jobs:
           FOREST_GNOME_SCREENSHOT_DIR: gnome-screenshots
           GSETTINGS_BACKEND: memory
         run: |
-          # The language switch takes effect on Adw.Dialog::closed. Avoid
-          # racing the bottom-sheet animation on slower software renderers.
-          export XDG_CONFIG_HOME="$RUNNER_TEMP/gnome-smoke-config"
-          mkdir -p "$XDG_CONFIG_HOME/gtk-4.0"
-          printf '[Settings]\ngtk-enable-animations=false\n' > "$XDG_CONFIG_HOME/gtk-4.0/settings.ini"
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_smoke.py
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_capture_keyboard.py
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_assistant_preview.py

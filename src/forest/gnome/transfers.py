@@ -220,7 +220,23 @@ class Transfer:
         self.data = self.path = self.destination = None
         if self.dialog:
             dialog, self.dialog = self.dialog, None
+            # In libadwaita 1.5 a close before the presentation frame can
+            # be lost (e.g. an empty file parses immediately). Clear secrets
+            # synchronously and retry after layout only if still presented.
             dialog.force_close()
+            if Adw.get_minor_version() == 5 and self.window.get_visible_dialog() is dialog:
+                frames = 0
+
+                def after_layout(window, clock):
+                    nonlocal frames
+                    frames += 1
+                    if frames < 3:
+                        return True
+                    if window.get_visible_dialog() is dialog:
+                        dialog.force_close()
+                    return False
+
+                self.window.add_tick_callback(after_layout)
         if self.flow.transfer is self:
             self.flow.transfer = None
 
