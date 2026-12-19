@@ -86,7 +86,12 @@ def shortcut_groups(session=None):
             (tr("选择引用"), "<Primary>at"),
             (tr("停止或返回"), "Escape"),
         )),
-        (tr("速记示例"), (
+        (tr("速记"), (
+            (tr("整理建议"), "<Primary>Return"),
+            (tr("准备、开始或完成听写"), "<Primary>d"),
+            (tr("确认写入所选建议"), "<Primary>Return"),
+            (tr("停止或返回"), "Escape"),
+        )) if session is not None else (tr("速记示例"), (
             (tr("查看建议"), "<Primary>Return"),
             (tr("返回草稿"), "Escape"),
         )),

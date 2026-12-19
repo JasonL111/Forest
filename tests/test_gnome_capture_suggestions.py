@@ -31,6 +31,12 @@ class SuggestionTests(TestCase):
         self.assertIsNone(error)
         self.assertEqual(rows, (("alex", {"op": "location", "value": "River District"}),))
 
+    def test_names_are_not_substrings_of_other_latin_names(self):
+        person = SimpleNamespace(name="Al", aliases=[" Lex "], stem="a", disk_hash="r",
+                                 read_only_reason="")
+        self.assertFalse(list(mentioned_contacts("Alex moved to Valley", [person])))
+        self.assertEqual(list(mentioned_contacts("LEX搬家了", [person])), [("a", "r", ("LEX",))])
+
     def test_cancel_discards_stream_even_if_model_keeps_returning_tokens(self):
         stopped = False
 

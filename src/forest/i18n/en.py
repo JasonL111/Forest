@@ -6,6 +6,15 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
+    # GNOME Capture
+    "草稿已更改，请重新整理。": "The draft changed. Review it again.",
+    "准备听写": "Prepare Dictation",
+    "模型已就绪。按“听写”开启麦克风。": "Ready. Press Dictate to turn on the microphone.",
+    "本机模型或语音组件不可用，麦克风未开启。": "Local speech model unavailable. The microphone is off.",
+    "模型只接收速记和提到的联系人姓名或别名，不发送笔记。": "Only the draft and the names or aliases it mentions go to the model. Contact notes stay private.",
+    "准备、开始或完成听写": "Prepare, Start or Finish Dictation",
+    "● 正在听写 {time}": "● Recording {time}",
+    "确认写入所选建议": "Confirm Selected Changes",
     # GNOME contacts
     "通讯录": "People",
     "提问": "Ask",
@@ -1761,8 +1770,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "标记为完成": "Mark as Done",
     "记一次互动": "Log an Interaction",
     "礼尚往来": "Gifts and Gestures",
-    "承诺与跟进": "Promises and Follow-Ups",
-    '只使用原文提到的联系人姓名，不读取其笔记。': 'Uses the names of contacts mentioned in the draft, not their notes.',
     '请先输入速记。': 'Write a capture draft first.',
     '原文未找到已存在的联系人。': 'No existing contacts were found in the draft.',
 }

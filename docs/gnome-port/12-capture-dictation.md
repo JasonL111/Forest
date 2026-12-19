@@ -37,17 +37,11 @@
 
 - `gui/capture_page.py`、`mic.py`
 
-## 第一阶段 / Stage one
+## 实现与验证 / Implementation and verification
 
-- 已解锁窗口在页面往返及退出审阅时恢复未完成的草稿。锁库、切库或关闭会清除内存；不在设置或磁盘写入草稿。现有 Qt 版也没有跨重启草稿存储，只有清空后撤销。跨重启恢复尚未实现：当前资料库没有独立的受支持草稿存储接口。
-- 审阅要求逐条选择和明确确认，使用原有证据验证与批量写入；只处理现有联系人，不默许新增联系人或删除字段。已选变更与其他未保存的修改不能重叠写入。未选项目不会写入。
-- 听写界面和录音状态使用现有 `mic.Recording`，只有已注入本机转写提供者才能打开话筒。关闭录音流后才能转写；离开、锁库和取消丢弃迟到结果。取消在录音线程中处理，当前设备读取结束后关闭流并擦除缓存；还需要实机验证停麦和设备断开的行为。
-- #96 尚未接入：正常 GNOME 窗口不会开启麦克风或生成整理建议。预览仍明确标注示例。
-- GNOME HIG：[Feedback](https://developer.gnome.org/hig/patterns/feedback/)、[Keyboard](https://developer.gnome.org/hig/guidelines/keyboard.html)、[Accessibility](https://developer.gnome.org/hig/guidelines/accessibility.html)。测试用虚构资料和替身麦克风；实际 GNOME Wayland、Orca 输出、真实麦克风、完整 360px/150% 与主题矩阵仍待验证。
-
-## G11 接线 / G11 integration
-
-- 「整理建议」调用 #96 的 `LocalTurn`。只传速记原文、原文确实提到的现有姓名/别名和临时 ID，不发送人物笔记。模型输出使用 JSON，对现有联系人 ID 及原文证据再次核对；联系人版本变化、锁库、切换视图或停止会拒绝旧结果。逐条选中并确认才触发原生批量写入。
-- #96 的公共调用接口只支持文本推理。现有 `LlamaTranscriber` 需要已加载并校验语音组件的本地沙箱进程；G11 的 `LocalTurn` 既不提供音频会话，也不开放进程供外部使用。GNOME 正式听写入口因此禁用，不打开麦克风。需要 G11 增加一个支持检查已校验语音组件、共享沙箱进程时隙、受取消控制的本机转写接口，再把它接入 G12 的录音生命周期。替身转写不算生产听写已完成。
-- 草稿仍只在本次解锁期间恢复，不跨关闭或重启。不以设置或明文文件存储敏感速记。
-- 模型接口合同用虚构资料和替身生成流验证。真机模型、持续录音、GNOME Wayland、Orca 逐控件、360px/150% 中英及主题矩阵未验收。
+- 草稿仅在同一次解锁期间恢复。返回草稿或重新进入速记页可以继续编辑，锁库、换库或关闭会清除草稿、撤销记录与审阅内容。遵循安全模型，不把草稿写入设置、临时文件或资料库。
+- 「整理建议」通过 G11 的 `LocalTurn` 发送草稿、命中的姓名或别名及临时编号，不发送联系人笔记。按现有联系人、原文证据和版本筛选建议，不新增联系人或删除字段。逐条勾选并明确确认后才批量写入，部分写入保留草稿。Ctrl+Enter 整理或确认，Esc 取消或返回。
+- Ctrl+D 或「准备听写」检查模型及语音组件、沙箱和本地音频能力。与 G11 共用进程时隙。就绪后 60 秒内再次按 Ctrl+D 或点「听写」才开麦，再按一次完成。录音流关闭后才转写。离页、锁库、关闭和取消会停止会话并忽略迟到的结果。没有资料库的示例模式不启用模型或麦克风。
+- `tests/test_gnome_capture*.py` 检查证据、批量写入、取消、组件校验及本地 socket 协议。`tests/gnome_capture_keyboard.py` 覆盖 GTK 键盘、审阅、窄窗和替身录音生命周期。替身不验证实际模型效果或物理设备。
+- 设备限制：现有 `mic.Recording.stop()` 立即发出停止请求，等待正在阻塞的读取结束（最多等待 2 秒）。停止后读到的片段不计入录音。空闲虚拟音源下观察到约 1.5 秒的关闭延迟，尚不能保证所有设备即时释放。
+- GNOME HIG 参考 [Keyboard](https://developer.gnome.org/hig/guidelines/keyboard.html)、[Accessibility](https://developer.gnome.org/hig/guidelines/accessibility.html) 和 [Feedback](https://developer.gnome.org/hig/patterns/feedback/)。

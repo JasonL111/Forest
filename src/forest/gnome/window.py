@@ -246,6 +246,7 @@ class ForestWindow(Adw.ApplicationWindow):
         if library_flow:
             from .local_assistant import LocalAssistant
             from .local_model import LocalTurn
+            from .capture_model import serve
             self.assistant_preview = LocalAssistant(session)
             self.connect("unrealize", lambda *_: self.assistant_preview.lock())
         else:
@@ -258,6 +259,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.capture_preview = CapturePreview(
             filing=Filing(session._active, today) if library_flow else None,
             model_turn=(lambda: LocalTurn(settings.load())) if library_flow else None,
+            prepare_voice=(lambda stop, ready: serve(settings.load(), stop, ready)) if library_flow else None,
             can_file=lambda: not self.locked and not self.pending and not (
                 self.profile_editor.draft and self.profile_editor.draft.dirty),
             filed=self.reload_contacts,
@@ -463,6 +465,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self._refresh_today()
 
     def _view_changed(self, *_args) -> None:
+        if self.views.get_visible_child_name() != "capture":
+            self.capture_preview._cancel_background()
         if self.views.get_visible_child_name() != "assistant":
             self.assistant_preview.stop()
         elif self.library_flow and not self.locked:
@@ -791,6 +795,7 @@ class ForestWindow(Adw.ApplicationWindow):
     def _lock(self, *, show_landing=True) -> None:
         if self.locked or (self.library_flow and self.library_flow.window is not self):
             return
+        self.capture_preview._cancel_background()
         try:
             self.session.lock()
         except Exception:

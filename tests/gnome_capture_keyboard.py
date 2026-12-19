@@ -6,9 +6,10 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, Gdk, GLib, Gtk
 
-from forest.i18n import EN_, set_language
+from forest.i18n import EN_, ZH, set_language
+from forest.capture import Change
 from forest.gnome.capture_preview import CapturePreview
 
 
@@ -76,10 +77,11 @@ def verify():
 
 def verify_live_review():
     saved = []
-    proposal = SimpleNamespace(name="Fictional <name>", change=SimpleNamespace(
-        key="location", op="location", value="River District", source="River District"))
-    other = SimpleNamespace(name="Second fictional contact", change=SimpleNamespace(
-        key="location", op="location", value="Hilltown", source="Hilltown"))
+    person = SimpleNamespace(field=lambda _: "Old Town")
+    proposal = SimpleNamespace(name="Fictional <name>", person=person,
+                               change=Change("location", "River District", "River District", False))
+    other = SimpleNamespace(name="Second fictional contact", person=person,
+                            change=Change("location", "Hilltown", "Hilltown", False))
     filing = SimpleNamespace(clear=lambda: None, prepare=lambda *_: (proposal, other),
                              commit=saved.append)
     window = Adw.Window(default_width=360, default_height=410)
@@ -95,10 +97,11 @@ def verify_live_review():
         wait_for_allocation(capture.draft, capture.review_button)
         assert capture._text() == draft
         capture.listen_button.emit("clicked")
-        assert "microphone is off" in capture.voice_status.get_text() and not capture.voice.busy
+        assert "microphone is off" in capture.voice_status.get_title() and not capture.voice.busy
         capture.offer(draft, ())
         wait_for_allocation(capture.back_button, capture.commit_button)
         assert all(not check.get_active() for check in capture.selected)
+        assert "Old Town" in capture.rows[0].get_subtitle()
         assert not capture.commit_button.get_sensitive()
         capture.commit_button.emit("clicked")
         assert not saved
@@ -110,8 +113,98 @@ def verify_live_review():
         capture.commit_button.emit("clicked")
         assert saved == [(proposal,)]
         assert capture._text() == draft  # keep the draft if there were unfiled rows
+        capture.offer(draft, ())
+        row = capture.rows[0]
         capture.lock()
+        assert not row.get_title() and not row.get_subtitle() and not row.person_heading.get_text()
         assert not capture._text() and not capture.proposals
+    finally:
+        window.destroy()
+
+
+def until(predicate):
+    deadline = monotonic() + 3
+    while not predicate():
+        assert monotonic() < deadline, "Timed out waiting for a GTK callback"
+        GLib.MainContext.default().iteration(False)
+        sleep(0.01)
+
+
+def verify_session(lang, width):
+    from gnome_smoke import capture, widget_descendants
+
+    set_language(lang)
+    records = []
+
+    class Recorder:
+        seconds = 1
+
+        def __init__(self, on_end):
+            self.on_end = on_end
+            self.data = bytearray(b"sample")
+            records.append(self)
+
+        def start(self):
+            self.open = True
+
+        def stop(self, wait=False):
+            self.open = False
+            self.on_end("")
+
+        def audio(self):
+            assert not self.open
+            return memoryview(self.data)
+
+        def wipe(self):
+            self.data[:] = bytes(len(self.data))
+
+    def prepare(stop, ready):
+        ready(SimpleNamespace(transcribe=lambda audio, cancelled: "Example"))
+        stop.wait(10)
+
+    window = Adw.Window(default_width=width, default_height=294 if width == 360 else 680)
+    view = CapturePreview(filing=SimpleNamespace(clear=lambda: None),
+                          prepare_voice=prepare, recording_factory=Recorder)
+    window.set_content(view)
+    window.present()
+
+    def dictate():
+        assert view._key_pressed(None, Gdk.KEY_d, 0, Gdk.ModifierType.CONTROL_MASK)
+
+    try:
+        wait_for_allocation(view.draft, view.listen_button)
+        assert not view.review_button.get_sensitive()
+        dictate()
+        until(lambda: view.voice_state == "ready")
+        assert not records
+        dictate()
+        assert records[-1].open and view.voice_status.get_revealed()
+        assert view.elapsed.get_visible() and not view.draft.get_editable()
+        capture(window, f"g12-{lang}-{width}-dictation.png")
+        assert not any(label.get_layout().is_ellipsized() for label in widget_descendants(view)
+                       if isinstance(label, Gtk.Label) and label.get_mapped())
+        dictate()
+        assert not records[-1].open
+        until(lambda: view._text() == "Example")
+        assert not any(records[-1].data)
+        for action in ("escape", "hide", "lock"):
+            dictate()
+            until(lambda: view.voice_state == "ready")
+            token = view.session_stop
+            dictate()
+            assert records[-1].open
+            if action == "escape":
+                assert view._key_pressed(None, Gdk.KEY_Escape, 0, 0)
+            elif action == "hide":
+                view.set_visible(False)
+                view.set_visible(True)
+            else:
+                view.lock()
+            assert not records[-1].open and token.is_set() and not any(records[-1].data)
+            until(lambda: not view.voice.running)
+            assert view._text() == ("" if action == "lock" else "Example")
+        view._ready(token, object())
+        assert not view.prepared and not view.voice.busy and not view.voice_status.get_title()
     finally:
         window.destroy()
 
@@ -119,4 +212,12 @@ def verify_live_review():
 if __name__ == "__main__":
     verify()
     verify_live_review()
+    settings = Gtk.Settings.get_default()
+    settings.set_property("gtk-decoration-layout", ":close")
+    settings.set_property("gtk-enable-animations", False)
+    verify_session(EN_, 960)
+    settings.set_property("gtk-xft-dpi", 144 * 1024)
+    Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+    for language in (EN_, ZH):
+        verify_session(language, 360)
     print("GTK Capture draft keyboard navigation passed")

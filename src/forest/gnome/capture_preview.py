@@ -20,7 +20,8 @@ _SUGGESTIONS = (
 
 
 class CapturePreview(Gtk.Stack):
-    def __init__(self, *, filing=None, transcriber=None, model_turn=None, can_file=lambda: True, filed=lambda: None,
+    def __init__(self, *, filing=None, transcriber=None, model_turn=None,
+                 prepare_voice=None, can_file=lambda: True, filed=lambda: None,
                  recording_factory=mic.Recording):
         super().__init__(vhomogeneous=False)
         self.locked = False
@@ -31,6 +32,9 @@ class CapturePreview(Gtk.Stack):
         self.proposals = ()
         self.reviewed_draft = None
         self.voice_state = ""
+        self.prepare_voice = prepare_voice
+        self.session_stop = self.prepared = None
+        self.timer = self.ready_timeout = None
         self.voice = Voice(GLib.idle_add, self._voice_changed, self._insert_dictation,
                            factory=recording_factory)
         self.connect("unmap", lambda *_: self._cancel_background())
@@ -76,8 +80,8 @@ class CapturePreview(Gtk.Stack):
         self.cancel_button = Gtk.Button(halign=Gtk.Align.START)
         self.cancel_button.connect("clicked", lambda *_: self._cancel_voice())
         editor_group.add(self.cancel_button)
-        self.voice_status = Gtk.Label(xalign=0, wrap=True)
-        editor_group.add(self.voice_status)
+        self.elapsed = Gtk.Label(xalign=0, wrap=True, css_classes=["error"])
+        self.recording_bar.add_top_bar(self.elapsed)
         self.hint = hint = Gtk.Label(xalign=0, wrap=True)
         hint.add_css_class("dim-label")
         compose.append(hint)
@@ -103,7 +107,6 @@ class CapturePreview(Gtk.Stack):
         self.add_named(status, "locked")
         self.set_visible_child_name("compose")
         self.retranslate()
-        self._voice_changed("")
 
     def _page(self, name):
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -121,7 +124,14 @@ class CapturePreview(Gtk.Stack):
         description.add_css_class("dim-label")
         box.append(description)
         self.page_labels[name] = (heading, description)
-        self.add_named(scroll, name)
+        if name == "compose":
+            self.recording_bar = shell = Adw.ToolbarView()
+            self.voice_status = Adw.Banner()
+            shell.add_top_bar(self.voice_status)
+            shell.set_content(scroll)
+            self.add_named(shell, name)
+        else:
+            self.add_named(scroll, name)
         return box
 
     def retranslate(self):
@@ -154,7 +164,7 @@ class CapturePreview(Gtk.Stack):
             self.page_labels["compose"][1].set_text(tr("草稿仅在本次解锁期间保留。"))
             self.editor_group.set_description("")
             self.review_button.set_label(tr("整理建议"))
-            self.hint.set_text(tr("只使用原文提到的联系人姓名，不读取其笔记。")
+            self.hint.set_text(tr("模型只接收速记和提到的联系人姓名或别名，不发送笔记。")
                                if self.model_turn else tr("整理建议所需的本机模型尚未连接。"))
             self.status.set_description(tr("速记草稿和建议已清空。"))
         if self.proposals:
@@ -170,16 +180,36 @@ class CapturePreview(Gtk.Stack):
                               value=proposal.change.value), proposal.change.source)
             for proposal in self.proposals
         )
-        for row, check, (_, suggestion, source) in zip(
-                self.rows, self.selected, items if self.proposals else _SUGGESTIONS):
+        for i, (row, check, (name, suggestion, source)) in enumerate(zip(
+                self.rows, self.selected, items if self.proposals else _SUGGESTIONS)):
+            details = []
             if not self.proposals:
                 suggestion, source = tr(suggestion), tr(source)
+            else:
+                details = self._details(self.proposals[i])
             row.set_title(suggestion)
-            row.set_subtitle(tr("来源：{source}", source=source))
+            details.append(tr("来源：{source}", source=source))
+            row.set_subtitle("\n".join(details))
             check.update_property([Gtk.AccessibleProperty.LABEL],
-                                  [tr("选择{suggestion}", suggestion=suggestion)])
+                                  [tr("选择{suggestion}", suggestion=f"{name} · {suggestion}")])
         if self.selected:
             self._update_count()
+
+    @staticmethod
+    def _details(proposal):
+        c = proposal.change
+        details = []
+        if c.uncertain:
+            details.append(tr("说法不确定，按原句记录。勾选前请核对。"))
+        repeat = {"once": tr("一次"), "weekly": tr("每周"),
+                  "monthly": tr("每月"), "yearly": tr("每年")}
+        for label, value in ((tr("原有内容"), c.old(proposal.person)),
+                             (tr("日期"), c.day), (tr("类型"), tr(c.kind) if c.kind else ""),
+                             (tr("重复频率"), repeat.get(c.repeat)),
+                             (tr("场合"), c.occasion), (tr("金额"), c.amount), (tr("备注"), c.note)):
+            if value:
+                details.append(tr("{field}：{value}", field=label, value=value))
+        return details
 
     @staticmethod
     def _change_title(op):
@@ -187,7 +217,7 @@ class CapturePreview(Gtk.Stack):
             "impression": tr("人物印象"), "interests": tr("近期关注"),
             "help": tr("我能提供的帮助"), "expertise": tr("专长与资源"),
             "introduction": tr("引荐"), "interaction": tr("记一次互动"),
-            "exchange": tr("礼尚往来"), "mine": tr("承诺与跟进"), "theirs": tr("承诺与跟进"),
+            "exchange": tr("礼尚往来"), "mine": tr("我答应对方的"), "theirs": tr("对方答应我的"),
             "complete": tr("标记为完成"), "important": tr("重要日期"),
         }.get(op, tr("资料"))
 
@@ -197,6 +227,11 @@ class CapturePreview(Gtk.Stack):
             self.draft.grab_focus()
 
     def _clear_suggestions(self):
+        for row, check in zip(self.rows, self.selected):
+            row.set_title("")
+            row.set_subtitle("")
+            check.update_property([Gtk.AccessibleProperty.LABEL], [""])
+            row.person_heading.set_text("")
         self.rows.clear()
         self.proposals = ()
         self.reviewed_draft = None
@@ -209,7 +244,7 @@ class CapturePreview(Gtk.Stack):
         self.selection_summary.set_text("")
 
     def review(self):
-        if self.locked:
+        if self.locked or self.get_visible_child_name() != "compose":
             return
         if self.filing is not None:
             self._start_suggesting()
@@ -218,7 +253,7 @@ class CapturePreview(Gtk.Stack):
         self._show_review(_SUGGESTIONS)
 
     def _start_suggesting(self):
-        if self.voice.busy or self.suggest_stop is not None:
+        if self.voice.busy or self.session_stop or self.suggest_stop is not None:
             return
         if self.model_turn is None:
             self._report(tr("整理建议所需的本机模型尚未连接。"))
@@ -246,7 +281,7 @@ class CapturePreview(Gtk.Stack):
         self.listen_button.set_sensitive(False)
         self.draft.set_editable(False)
         self.hint.set_text(tr("正在检查沙箱、加载模型并生成建议…"))
-        announce(self.hint, self.hint.get_text())
+        announce(self.get_root() or self, self.hint.get_text())
 
         def work():
             items, error = suggest(turn, draft, matches, token.is_set)
@@ -259,7 +294,9 @@ class CapturePreview(Gtk.Stack):
         if token is not self.suggest_stop or self.locked:
             return
         self._stop_suggesting(speak=False)
-        if error:
+        if draft != self._text():
+            self._report(tr("草稿已更改，请重新整理。"))
+        elif error:
             self._report(tr(error))
         else:
             try:
@@ -278,19 +315,22 @@ class CapturePreview(Gtk.Stack):
             self._report(tr("已停止生成。"))
 
     def _cancel_background(self):
-        self._stop_suggesting(speak=False)
-        self._cancel_voice()
+        if self.suggest_stop:
+            self._stop_suggesting(speak=False)
+            self.hint.set_text(tr("已停止生成。"))
+        self._cancel_voice(speak=False)
 
     def offer(self, draft, raw_items, revisions=None):
         """Receive trusted transport output only while the same draft is open."""
-        if not self.filing or self.locked or self.voice.busy or not draft.strip() or draft != self._text():
+        if (not self.filing or self.locked or self.voice.busy or self.session_stop
+                or not draft.strip() or draft != self._text()):
             return
         self._clear_suggestions()
         self.proposals = (self.filing.prepare(draft, raw_items) if revisions is None
                           else self.filing.prepare(draft, raw_items, revisions))
         if not self.proposals:
             self.hint.set_text(tr("没有可供确认的建议。"))
-            announce(self.hint, self.hint.get_text())
+            announce(self.get_root() or self, self.hint.get_text())
             return
         self.reviewed_draft = draft
         self.page_labels["review"][1].set_text(tr("只会写入你选中的项目。"))
@@ -305,6 +345,7 @@ class CapturePreview(Gtk.Stack):
             heading.add_css_class("heading")
             group.set_header_suffix(heading)
             row = Adw.ActionRow(use_markup=False)
+            row.person_heading = heading
             check = Gtk.CheckButton(valign=Gtk.Align.CENTER)
             check.connect("toggled", lambda *_: self._update_count())
             self.rows.append(row)
@@ -316,6 +357,7 @@ class CapturePreview(Gtk.Stack):
         self._translate_suggestions()
         self.set_visible_child_name("review")
         self.selected[0].grab_focus()
+        announce(self.get_root() or self, self.selection_summary.get_text())
 
     def _update_count(self):
         count = sum(check.get_active() for check in self.selected)
@@ -352,30 +394,88 @@ class CapturePreview(Gtk.Stack):
         root = self.get_root()
         if root is not None and hasattr(root, "_toast"):
             root._toast(text)
-        else:
-            announce(self.hint, text)
+        announce(self.get_root() or self, text)
 
     def _text(self):
         buf = self.draft.get_buffer()
         return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True)
 
     def _restore_draft(self):
-        if self.was_hidden and not self.locked and self.filing and self._text():
+        if (self.was_hidden and not self.locked and self.filing and self._text()
+                and self.get_visible_child_name() == "compose"):
             self.hint.set_text(tr("已恢复本次解锁期间未完成的速记。"))
+            announce(self.get_root() or self, self.hint.get_text())
 
     def _start_voice(self):
-        if self.locked or self.suggest_stop is not None or self.get_visible_child_name() != "compose":
+        if (self.locked or self.suggest_stop or self.voice.busy or self.voice.running
+                or self.get_visible_child_name() != "compose"):
             return
-        transcriber = self.transcriber() if self.transcriber is not None else None
-        if transcriber is None:
-            self._voice_changed("no_model")
+        if self.prepared and not self.session_stop.is_set():
+            # Loading can take minutes. Require a fresh gesture before recording.
+            provider, self.prepared = self.prepared, None
+            GLib.source_remove(self.ready_timeout)
+            self.ready_timeout = None
+            self.voice.start(provider)
+        elif self.session_stop:
             return
-        self.voice.start(transcriber)
+        elif self.prepare_voice:
+            token = self.session_stop = Event()
+            self._voice_changed("loading")
 
-    def _cancel_voice(self):
-        if self.voice.busy:
+            def work():
+                try:
+                    self.prepare_voice(token, lambda provider:
+                                       GLib.idle_add(self._ready, token, provider))
+                except Exception:
+                    pass  # Never display a model path or server log.
+                finally:
+                    if not token.is_set():
+                        token.set()
+                        GLib.idle_add(self._unavailable, token)
+
+            Thread(target=work, daemon=True).start()
+        else:
+            provider = self.transcriber() if self.transcriber else None
+            if provider is None:
+                self._voice_changed("no_model")
+            else:
+                self.voice.start(provider)
+
+    def _ready(self, token, provider):
+        if token is self.session_stop and not token.is_set() and not self.locked:
+            self.prepared = provider
+            self.ready_timeout = GLib.timeout_add_seconds(60, self._expire, token)
+            self._voice_changed("ready")
+
+    def _expire(self, token):
+        if token is self.session_stop:
+            self.ready_timeout = None
+            self._cancel_voice()
+        return GLib.SOURCE_REMOVE
+
+    def _unavailable(self, token):
+        if token is self.session_stop:
+            self._cancel_voice(speak=False)
+            self._voice_changed("no_model")
+
+    def _release_session(self):
+        if self.session_stop:
+            self.session_stop.set()
+            self.session_stop = self.prepared = None
+        if self.ready_timeout:
+            GLib.source_remove(self.ready_timeout)
+            self.ready_timeout = None
+
+    def _cancel_voice(self, *, speak=True):
+        if self.voice.busy or self.session_stop:
+            self._release_session()
             self.voice.cancel()
-            self._voice_changed("cancelled")
+            self._voice_changed("cancelled", speak=speak)
+
+    def _tick(self):
+        seconds = int(self.voice.recording.seconds)
+        self.elapsed.set_text(tr("● 正在听写 {time}", time=f"{seconds // 60}:{seconds % 60:02d}"))
+        return GLib.SOURCE_CONTINUE
 
     def _insert_dictation(self, text):
         if not self.locked:
@@ -390,20 +490,37 @@ class CapturePreview(Gtk.Stack):
 
     def _voice_changed(self, state, *, speak=True):
         self.voice_state = state
-        busy = self.voice.busy
+        if state not in ("loading", "ready") and not self.voice.busy:
+            self._release_session()
+        busy = self.voice.busy or self.session_stop is not None
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = None
+        self.elapsed.set_visible(state == "listening")
+        if state == "listening":
+            self._tick()
+            self.timer = GLib.timeout_add(500, self._tick)
+        else:
+            self.elapsed.set_text("")
         self.draft.set_editable(not busy and not self.locked and self.suggest_stop is None)
-        self.review_button.set_sensitive(not busy and not self.locked and self.suggest_stop is None)
-        self.listen_button.set_visible(self.filing is not None and not busy)
-        self.listen_button.set_sensitive(self.transcriber is not None and self.suggest_stop is None)
-        if self.transcriber is None and self.filing is not None and not state:
+        self.review_button.set_sensitive(not busy and not self.locked and self.suggest_stop is None
+                                         and (self.filing is None or self.model_turn is not None))
+        available = self.transcriber is not None or self.prepare_voice is not None
+        self.listen_button.set_visible(self.filing is not None and (not busy or state == "ready"))
+        self.listen_button.set_label(tr("准备听写") if self.prepare_voice and state != "ready" else tr("听写"))
+        self.listen_button.set_sensitive(available and not self.locked and self.suggest_stop is None)
+        if not available and self.filing is not None and not state:
             state = "no_model"
         self.finish_button.set_visible(state == "listening")
         self.cancel_button.set_visible(busy)
         message = {
+            "loading": tr("正在加载模型和语音组件…"),
+            "ready": tr("模型已就绪。按“听写”开启麦克风。"),
             "listening": tr("正在录音。麦克风已开启。"),
             "ending": tr("正在关闭麦克风…"),
             "transcribing": tr("正在转写…"),
-            "no_model": tr("听写所需的本机模型尚未连接。未打开麦克风。"),
+            "no_model": (tr("本机模型或语音组件不可用，麦克风未开启。") if self.prepare_voice
+                         else tr("听写所需的本机模型尚未连接。未打开麦克风。")),
             "mic_error": tr("麦克风不可用。请检查系统的声音设置。"),
             "no_audio": tr("没有录到声音。"),
             "failed": tr("转写失败"),
@@ -411,25 +528,36 @@ class CapturePreview(Gtk.Stack):
             "inserted": tr("听写的内容已放进速记。检查一下再整理。"),
             "cancelled": tr("已取消听写。"),
         }.get(state, "")
-        self.voice_status.set_text(message)
-        self.voice_status.set_visible(bool(message))
+        self.voice_status.set_title(message)
+        self.voice_status.set_revealed(bool(message))
         if speak and message and not self.locked:
-            announce(self.voice_status, message)
+            announce(self.get_root() or self, message)
 
     def _key_pressed(self, _controller, key, _code, _modifiers):
         page = self.get_visible_child_name()
         if key == Gdk.KEY_Escape and self.suggest_stop is not None:
             self._stop_suggesting()
             return True
-        if key == Gdk.KEY_Escape and self.voice.busy:
+        if key == Gdk.KEY_Escape and (self.voice.busy or self.session_stop):
             self._cancel_voice()
             return True
         if key == Gdk.KEY_Escape and page == "review":
             self.back()
             return True
-        if (page == "compose" and key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
-                and _modifiers & Gdk.ModifierType.CONTROL_MASK):
-            self.review()
+        mods = _modifiers & Gtk.accelerator_get_default_mod_mask()
+        if self.locked or mods != Gdk.ModifierType.CONTROL_MASK:
+            return False
+        if page == "compose" and key in (Gdk.KEY_d, Gdk.KEY_D) and self.filing:
+            if self.voice.busy:
+                self.voice.finish()
+            else:
+                self._start_voice()
+            return True
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            if page == "compose":
+                self.review()
+            elif page == "review":
+                self.confirm()
             return True
         return False
 
@@ -442,8 +570,10 @@ class CapturePreview(Gtk.Stack):
     def lock(self):
         self.locked = True
         self._cancel_background()
+        self.voice_state = ""
         self.hint.set_text("")
-        self.voice_status.set_text("")
+        self.voice_status.set_title("")
+        self.voice_status.set_revealed(False)
         old_buffer = self.draft.get_buffer()
         old_buffer.set_enable_undo(False)
         old_buffer.set_text("")

@@ -16,6 +16,7 @@ class Voice:
         self.dispatch, self.changed, self.received = dispatch, changed, received
         self.factory = factory
         self.recording = None
+        self.cancelled = self.closed = None
         self.stop_token = None
         self.transcriber = None
         self.finishing = self.running = False
@@ -27,8 +28,19 @@ class Voice:
     def start(self, transcriber):
         if self.busy or self.running or transcriber is None:
             return
+        cancelled, closed = Event(), Event()
+
+        def ended(error):
+            # Recording has already closed the device. A closing window may
+            # never pump the UI queue again, so wipe here on cancellation.
+            closed.set()
+            if cancelled.is_set():
+                rec.wipe()
+            self.dispatch(self._ended, rec, error)
+
         try:
-            rec = self.factory(on_end=lambda error: self.dispatch(self._ended, rec, error))
+            rec = self.factory(on_end=ended)
+            self.cancelled, self.closed = cancelled, closed
             self.recording, self.transcriber = rec, transcriber
             self.running = True
             rec.start()
@@ -53,8 +65,12 @@ class Voice:
         if token:
             token.set()
         elif rec:
-            rec.stop(wait=False)
-            if not self.running:
+            self.cancelled.set()
+            # Do not report cancellation or return from lock while a normal
+            # read is draining. Recording.stop bounds the join for lost devices.
+            if self.running and not self.closed.is_set():
+                rec.stop(wait=True)
+            if self.closed.is_set() or not self.running:
                 rec.wipe()
 
     def _ended(self, rec, error):

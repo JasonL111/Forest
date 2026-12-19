@@ -38,6 +38,12 @@ class FilingTests(TestCase):
         with self.assertRaises(ValueError):
             self.filing.commit((not_chosen,))
 
+    def test_misattributed_evidence_and_changed_revisions_are_omitted(self):
+        draft = "Alex moved to Hilltown. Mina moved to Valleytown."
+        change = {"op": "location", "value": "Hilltown", "source": "Alex moved to Hilltown"}
+        assert not self.filing.prepare(draft, [("mina", change)])
+        assert not self.filing.prepare(draft, [("alex", change)], {"alex": "stale"})
+
     def test_old_rows_and_modified_contacts_are_rejected(self):
         stale = self.propose()[0]
         chosen = self.propose()[0]
@@ -64,6 +70,7 @@ class Recording:
 
     def stop(self, wait=False):
         self.open = False
+        self.waited = wait
         self.on_end("")
 
     def audio(self):
@@ -110,6 +117,8 @@ class VoiceTests(TestCase):
         self.voice.cancel()
         self.assertFalse(rec.open)
         self.assertFalse(self.voice.busy)
+        self.assertTrue(rec.waited)
+        self.assertEqual(rec.data, bytes(6))
         self.pump()
         self.assertEqual(rec.data, bytes(6))
         self.assertEqual(self.received, [])

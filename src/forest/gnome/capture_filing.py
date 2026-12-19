@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from ..capture import Rejected, parse
 from ..vault import batch
+from .capture_suggestions import mentions
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,12 @@ class Filing:
             # Destructive field removal needs its own confirmation; it is
             # not part of the first filing pass.
             if change.op == "remove":
+                continue
+            # A valid quotation about a different contact is not evidence
+            # for this one. Completion also needs the task title in the quote.
+            if not any(mentions(change.source, person)):
+                continue
+            if change.op == "complete" and change.value not in change.source:
                 continue
             proposals.append(Proposal(person, change))
         self.library, self.rows = library, tuple(proposals)
