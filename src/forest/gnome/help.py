@@ -12,6 +12,7 @@ SITE = "https://github.com/JasonL111/Forest"
 PAGES = ("contacts", "today", "assistant", "capture")
 ACCELS = {
     "search": "<Primary>f",
+    "edit": "<Primary>e",
     "save": "<Primary>s",
     "lock": "<Primary>l",
     "preferences": "<Primary>comma",
@@ -49,14 +50,39 @@ def translate_menu(button, session=None):
     menu.append_section(None, general)
     button.set_menu_model(menu)
     button.set_tooltip_text(tr("主菜单"))
-    button.update_property([Gtk.AccessibleProperty.LABEL], [tr("主菜单")])
+    button.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                           [tr("主菜单"), tr("按 F10 打开主菜单")])
 
 
 def shortcut_groups(session=None):
     close = tr("关闭窗口") if session is None else tr("关闭资料库")
     extra = ()
+    contact_groups = ()
     if session is not None:
         from .transfers import commands
+        from . import activity, lifecycle, followups
+        contact_groups = (
+            (tr("联系人快捷键"), (
+                *((label, key) for _, label, key in lifecycle.commands()),
+                (tr("联系人快捷键"), "<Primary>k"),
+                *lifecycle.trash_commands(),
+            )),
+            (tr("动态快捷键"), (
+                *((label, key) for _, label, key in activity.commands()),
+                (tr("编辑往来"), "Return"), (tr("删除往来"), "Delete"),
+            )),
+            (tr("跟进快捷键"), (
+                *((label, key) for _, label, key in followups.commands()),
+                (tr("标记完成"), "space"), (tr("删除"), "Delete"), (tr("延期"), "<Alt>p"),
+                (tr("今日完成"), "<Alt>c"), (tr("打开联系人"), "Return"),
+            )),
+            (tr("资料快捷键"), (
+                (tr("添加资料"), "<Alt>f"), (tr("添加重要日期"), "<Alt>d"),
+                (tr("更换头像"), "<Alt>a"), (tr("移除头像"), "<Alt>x"),
+                (tr("还原为已存版本"), "<Alt>r"), (tr("撤销删除"), "<Alt>z"),
+                (tr("资料快捷键"), "<Alt>k"),
+            )),
+        )
         extra = ((password_label(session), "<Primary><Shift>p"),
                  *((label, "<Primary>" + key) for _, label, key in commands(session.is_private)))
     return (
@@ -70,6 +96,7 @@ def shortcut_groups(session=None):
             (tr("退出"), ACCELS["quit"]),
         )),
         (tr("切换页面"), (
+            (tr("返回上一页"), "<Alt>Left"),
             (tr("联系人"), ACCELS["contacts"]),
             (tr("今日"), ACCELS["today"]),
             (tr("助手"), ACCELS["assistant"]),
@@ -77,11 +104,14 @@ def shortcut_groups(session=None):
         )),
         (tr("联系人"), (
             (tr("查找联系人"), ACCELS["search"]),
+            (tr("编辑笔记"), ACCELS["edit"]),
+            (tr("清除搜索"), "Escape"),
             (tr("保存"), ACCELS["save"]),
             (tr("取消编辑"), "Escape"),
             (tr("锁定资料库"), ACCELS["lock"]),
         )),
-        (tr("助手示例"), (
+        *contact_groups,
+        (tr("助手") if session else tr("助手示例"), (
             (tr("提问"), "<Primary>Return"),
             (tr("选择引用"), "<Primary>at"),
             (tr("停止或返回"), "Escape"),

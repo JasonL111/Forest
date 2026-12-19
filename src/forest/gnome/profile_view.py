@@ -1,22 +1,16 @@
 """The read-only Profile pane in the GNOME contact detail."""
-from gi.repository import Adw, Gtk, Pango
+from gi.repository import Adw, Gtk
 
 from ..i18n import tr, trn
+from .navigation import describe_row
 
 
 def _field_row(label: str, value: str) -> Adw.PreferencesRow:
-    row = Adw.PreferencesRow(title=label, use_markup=False, activatable=False,
-                             selectable=False)
-    field = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3,
-                    margin_start=14, margin_end=14, margin_top=10, margin_bottom=10)
-    caption = Gtk.Label(label=label, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
-    caption.add_css_class("caption")
-    caption.add_css_class("dim-label")
-    content = Gtk.Label(label=value, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
-                        selectable=True)
-    field.append(caption)
-    field.append(content)
-    row.set_child(field)
+    row = Adw.ActionRow(use_markup=False, activatable=False, selectable=False,
+                        subtitle_selectable=True, css_classes=["property"])
+    row.set_title(label)
+    row.set_subtitle(value)
+    describe_row(row, tr("可选择并复制内容"))
     return row
 
 

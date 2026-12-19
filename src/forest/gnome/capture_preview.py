@@ -8,6 +8,7 @@ from ..gui.labels import field_label
 from ..i18n import tr, trn, tr_noop
 from ..llm.dictation import join
 from .accessibility import announce
+from .navigation import ResultView, describe_row
 from .capture_voice import Voice
 from .capture_suggestions import mentioned_contacts, suggest
 
@@ -19,11 +20,11 @@ _SUGGESTIONS = (
 )
 
 
-class CapturePreview(Gtk.Stack):
+class CapturePreview(ResultView):
     def __init__(self, *, filing=None, transcriber=None, model_turn=None,
                  prepare_voice=None, can_file=lambda: True, filed=lambda: None,
                  recording_factory=mic.Recording):
-        super().__init__(vhomogeneous=False)
+        super().__init__()
         self.locked = False
         self.filing, self.transcriber = filing, transcriber
         self.can_file, self.filed = can_file, filed
@@ -59,7 +60,7 @@ class CapturePreview(Gtk.Stack):
         fill.add_css_class("flat")
         fill.connect("clicked", lambda *_: self.load_sample())
         self.draft.get_buffer().connect("changed", lambda buffer:
-                                        fill.set_sensitive(not buffer.get_char_count()))
+                                        fill.set_visible(filing is None and not buffer.get_char_count()))
         editor_group.add(fill)
         editor_group.add(editor)
         self.review_button = Gtk.Button(halign=Gtk.Align.END, margin_top=8)
@@ -92,9 +93,6 @@ class CapturePreview(Gtk.Stack):
         self.selection_summary = Gtk.Label(xalign=0, wrap=True)
         self.selection_summary.add_css_class("dim-label")
         self.review_content.append(self.selection_summary)
-        self.back_button = back = Gtk.Button(halign=Gtk.Align.START)
-        back.connect("clicked", lambda *_: self.back())
-        self.review_content.append(back)
         self.commit_button = Gtk.Button(halign=Gtk.Align.END)
         self.commit_button.add_css_class("suggested-action")
         self.commit_button.connect("clicked", lambda *_: self.confirm())
@@ -105,35 +103,37 @@ class CapturePreview(Gtk.Stack):
         keys.connect("key-pressed", self._key_pressed)
         keys.connect("key-released", self._key_released)
         self.add_controller(keys)
-        self.status = status = Adw.StatusPage(icon_name="changes-prevent-symbolic")
-        self.add_named(status, "locked")
-        self.set_visible_child_name("compose")
         self.retranslate()
 
     def _page(self, name):
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540)
+        clamp = Adw.Clamp(maximum_size=640, tightening_threshold=540)
         scroll.set_child(clamp)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
-                      margin_start=16, margin_end=16, margin_top=24, margin_bottom=24)
+                      margin_start=18, margin_end=18, margin_top=24, margin_bottom=24)
         clamp.set_child(box)
         # Larger system text must wrap the heading instead of widening the view.
         heading = Gtk.Label(xalign=0, wrap=True,
                             wrap_mode=Pango.WrapMode.WORD_CHAR)
         heading.add_css_class("title-1")
-        box.append(heading)
+        heading.set_accessible_role(Gtk.AccessibleRole.HEADING)
+        heading.update_property([Gtk.AccessibleProperty.LEVEL], [1])
+        intro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(intro)
+        intro.append(heading)
+        heading.set_visible(name == "compose")
         description = Gtk.Label(xalign=0, wrap=True)
         description.add_css_class("dim-label")
-        box.append(description)
+        intro.append(description)
         self.page_labels[name] = (heading, description)
         if name == "compose":
             self.recording_bar = shell = Adw.ToolbarView()
             self.voice_status = Adw.Banner()
             shell.add_top_bar(self.voice_status)
             shell.set_content(scroll)
-            self.add_named(shell, name)
+            self.root_bar.set_content(shell)
         else:
-            self.add_named(scroll, name)
+            self.result_bar.set_content(scroll)
         return box
 
     def retranslate(self):
@@ -149,28 +149,33 @@ class CapturePreview(Gtk.Stack):
         title.set_text(tr("查看建议"))
         description.set_text(tr("仅展示固定的虚构示例，无法保存。"))
         self.editor_group.set_title(tr("草稿"))
-        self.editor_group.set_description(tr("输入速记或载入虚构示例。"))
+        self.editor_group.set_description("")
         self.fill.set_label(tr("载入示例草稿"))
         self.review_button.set_label(tr("查看示例"))
         self.hint.set_text(tr("建议均为固定示例，与草稿内容无关。"))
-        self.back_button.set_label(tr("返回草稿"))
-        self.status.set_title(tr("速记已锁定"))
-        self.status.set_description(tr("预览草稿和建议已清空。"))
+        self.root_page.set_title(tr("速记"))
+        self.result_page.set_title(tr("查看建议"))
+        self.fill.update_property([Gtk.AccessibleProperty.DESCRIPTION], [tr("输入速记或载入虚构示例。")])
         self.commit_button.set_visible(bool(self.proposals))
         self.commit_button.set_label(tr("确认写入"))
         self.listen_button.set_label(tr("听写"))
         self.finish_button.set_label(tr("完成"))
         self.cancel_button.set_label(tr("取消"))
         self.stop_button.set_label(tr("停止"))
+        for button, description in ((self.listen_button, tr("准备、开始或完成听写")),
+                                    (self.finish_button, tr("结束听写并保留文字")),
+                                    (self.cancel_button, tr("取消本次听写")),
+                                    (self.stop_button, tr("按 Esc 停止"))):
+            button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [description])
         if self.filing is not None:
             self.page_labels["compose"][1].set_text(tr("草稿仅在本次解锁期间保留。"))
-            self.editor_group.set_description("")
             self.review_button.set_label(tr("整理建议"))
             self.hint.set_text(tr("模型只接收速记和提到的联系人姓名或别名，不发送笔记。")
                                if self.model_turn else tr("整理建议所需的本机模型尚未连接。"))
-            self.status.set_description(tr("速记草稿和建议已清空。"))
         if self.proposals:
             self.page_labels["review"][1].set_text(tr("只会写入你选中的项目。"))
+        self.review_button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [self.hint.get_text()])
+        self.commit_button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [tr("只会写入你选中的项目。")])
         self._translate_suggestions()
         self._voice_changed(self.voice_state, speak=False)
 
@@ -192,8 +197,13 @@ class CapturePreview(Gtk.Stack):
             row.set_title(suggestion)
             details.append(tr("来源：{source}", source=source))
             row.set_subtitle("\n".join(details))
-            check.update_property([Gtk.AccessibleProperty.LABEL],
-                                  [tr("选择{suggestion}", suggestion=f"{name} · {suggestion}")])
+            describe_row(row, "")
+            # The activatable row supplies relations to its own labels.
+            # The checkbox also needs the person's name and source sentence.
+            check.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)
+            check.reset_relation(Gtk.AccessibleRelation.DESCRIBED_BY)
+            check.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                                  [tr("选择{suggestion}", suggestion=f"{name} · {suggestion}"), row.get_subtitle()])
         if self.selected:
             self._update_count()
 
@@ -232,7 +242,8 @@ class CapturePreview(Gtk.Stack):
         for row, check in zip(self.rows, self.selected):
             row.set_title("")
             row.set_subtitle("")
-            check.update_property([Gtk.AccessibleProperty.LABEL], [""])
+            row.reset_property(Gtk.AccessibleProperty.DESCRIPTION)
+            check.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION], ["", ""])
             row.person_heading.set_text("")
         self.rows.clear()
         self.proposals = ()
@@ -246,7 +257,7 @@ class CapturePreview(Gtk.Stack):
         self.selection_summary.set_text("")
 
     def review(self):
-        if self.locked or self.get_visible_child_name() != "compose":
+        if self.locked or self.pages.get_visible_page_tag() != "compose":
             return
         if self.filing is not None:
             self._start_suggesting()
@@ -350,7 +361,9 @@ class CapturePreview(Gtk.Stack):
             heading = Gtk.Label(label=person, xalign=0, wrap=True,
                                 wrap_mode=Pango.WrapMode.WORD_CHAR)
             heading.add_css_class("heading")
-            group.set_header_suffix(heading)
+            section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            section.append(heading)
+            section.append(group)
             row = Adw.ActionRow(use_markup=False)
             row.person_heading = heading
             check = Gtk.CheckButton(valign=Gtk.Align.CENTER)
@@ -360,9 +373,9 @@ class CapturePreview(Gtk.Stack):
             row.add_prefix(check)
             row.set_activatable_widget(check)
             group.add(row)
-            self.suggestions.append(group)
+            self.suggestions.append(section)
         self._translate_suggestions()
-        self.set_visible_child_name("review")
+        self.pages.push(self.result_page)
         self.selected[0].grab_focus()
         announce(self.get_root() or self, self.selection_summary.get_text())
 
@@ -374,7 +387,7 @@ class CapturePreview(Gtk.Stack):
         self.commit_button.set_sensitive(bool(count and self.proposals))
 
     def confirm(self):
-        if (self.locked or self.get_visible_child_name() != "review" or not self.proposals
+        if (self.locked or self.pages.get_visible_page_tag() != "result" or not self.proposals
                 or self.reviewed_draft != self._text()):
             return
         chosen = tuple(row for row, check in zip(self.proposals, self.selected) if check.get_active())
@@ -409,13 +422,13 @@ class CapturePreview(Gtk.Stack):
 
     def _restore_draft(self):
         if (self.was_hidden and not self.locked and self.filing and self._text()
-                and self.get_visible_child_name() == "compose"):
+                and self.pages.get_visible_page_tag() == "compose"):
             self.hint.set_text(tr("已恢复本次解锁期间未完成的速记。"))
             announce(self.get_root() or self, self.hint.get_text())
 
     def _start_voice(self):
         if (self.locked or self.suggest_stop or self.voice.busy or self.voice.running
-                or self.get_visible_child_name() != "compose"):
+                or self.pages.get_visible_page_tag() != "compose"):
             return
         if self.prepared and not self.session_stop.is_set():
             # Loading can take minutes. Require a fresh gesture before recording.
@@ -561,14 +574,14 @@ class CapturePreview(Gtk.Stack):
             self.dictation_key_down = False
 
     def _key_pressed(self, _controller, key, _code, _modifiers):
-        page = self.get_visible_child_name()
+        page = self.pages.get_visible_page_tag()
         if key == Gdk.KEY_Escape and self.suggest_stop is not None:
             self._stop_suggesting()
             return True
         if key == Gdk.KEY_Escape and (self.voice.busy or self.session_stop):
             self._cancel_voice()
             return True
-        if key == Gdk.KEY_Escape and page == "review":
+        if key == Gdk.KEY_Escape and page == "result":
             self.back()
             return True
         mods = _modifiers & Gtk.accelerator_get_default_mod_mask()
@@ -587,16 +600,18 @@ class CapturePreview(Gtk.Stack):
         if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             if page == "compose":
                 self.review()
-            elif page == "review":
+            elif page == "result":
                 self.confirm()
             return True
         return False
 
     def back(self):
         if not self.locked:
-            self.set_visible_child_name("compose")
-            self._clear_suggestions()
-            self.review_button.grab_focus()
+            self.pages.pop()
+
+    def return_to_draft(self):
+        self._clear_suggestions()
+        self.review_button.grab_focus()
 
     def lock(self):
         self.locked = True
@@ -610,4 +625,4 @@ class CapturePreview(Gtk.Stack):
         old_buffer.set_text("")
         self.draft.set_buffer(Gtk.TextBuffer())
         self._clear_suggestions()
-        self.set_visible_child_name("locked")
+        self.pages.set_visible(False)

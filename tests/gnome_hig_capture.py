@@ -19,6 +19,7 @@ from pathlib import Path
 from subprocess import run
 from time import monotonic, sleep
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import gi
 
@@ -27,8 +28,7 @@ gi.require_version("Adw", "1")
 gi.require_version("GdkX11", "4.0")
 from gi.repository import Adw, GdkX11, Gio, GLib, Gtk  # noqa: E402
 
-from forest import important_dates  # noqa: E402
-from forest.gnome.preferences import PreviewPreferences  # noqa: E402
+from forest import important_dates, settings  # noqa: E402
 from forest.gnome.profile import Profile  # noqa: E402
 from forest.gnome.window import ForestWindow  # noqa: E402
 from forest.llm import prompts  # noqa: E402
@@ -37,7 +37,7 @@ LANG = os.environ.get("FOREST_HIG_LANG", "en")
 SCHEME = os.environ.get("FOREST_HIG_SCHEME", "light")
 OUT = Path(os.environ.get("FOREST_GNOME_SCREENSHOT_DIR", "gnome-hig-shots"))
 DAY = date(2027, 3, 12)
-SIZES = {"wide": (960, 680), "narrow": (360, 640)}
+SIZES = {"wide": (960, 680), "narrow": (360, 640), "min": (360, 294)}
 # Optional larger text, e.g. FOREST_HIG_TEXT_SCALE=1.5 for the 150% check.
 TEXT_SCALE = float(os.environ.get("FOREST_HIG_TEXT_SCALE", "1"))
 TAG = f"-text{round(TEXT_SCALE * 100)}" if TEXT_SCALE != 1 else ""
@@ -82,14 +82,18 @@ DATA = {
 
 
 class Session:
-    def __init__(self, *, empty_today=False):
+    def __init__(self, *, empty_today=False, empty=False, unavailable=False):
         self.locked = False
         self.empty_today = empty_today
+        self.empty = empty
+        self.unavailable = unavailable
         self.notes = {key: "" for key, *_ in DATA["contacts"]}
         self.notes["a"] = DATA["note"]
 
     def contacts(self):
-        return [Contact(*row) for row in DATA["contacts"]]
+        if self.unavailable:
+            raise OSError
+        return [] if self.empty else [Contact(*row) for row in DATA["contacts"]]
 
     def load(self, key):
         return self.notes[key]
@@ -105,6 +109,8 @@ class Session:
         return Profile(basic=DATA["basic"], important=(seed,) if seed else (), other=DATA["other"])
 
     def today(self, day, _due):
+        if self.unavailable:
+            raise OSError
         if self.empty_today:
             return SimpleNamespace(empty=lambda: True, contacts=[], tasks=[], upcoming=[],
                                    quiet=[], recent=[], bad_fields=[])
@@ -133,11 +139,18 @@ def settle(seconds=0.4):
 def shot(window, name, *, screen=False):
     OUT.mkdir(parents=True, exist_ok=True)
     settle()
+    if name.startswith("shortcuts-"):
+        window = next((w for w in Gtk.Window.list_toplevels()
+                       if w.get_transient_for() == window and w.get_mapped()), window)
     target = OUT / f"{name}{TAG}-{LANG}-{SCHEME}.png"
     if screen:
         # Popovers are separate X11 surfaces; grab the screen area of the
         # window instead. Without a window manager the window sits at 0,0.
-        crop = f"{window.get_width()}x{window.get_height()}+0+0"
+        surface = window.get_surface()
+        popup = next(b.get_popover().get_surface() for b in window.menus if b.get_mapped())
+        width = max(surface.get_width(), popup.get_position_x() + popup.get_width())
+        height = max(surface.get_height(), popup.get_position_y() + popup.get_height())
+        crop = f"{width}x{height}+0+0"
         run(["import", "-window", "root", "-crop", crop, str(target)], check=True)
         return
     xid = GdkX11.X11Surface.get_xid(window.get_surface())
@@ -163,7 +176,7 @@ def contacts_edit(w):
 def contacts_discard(w):
     contacts_edit(w)
     settle()
-    w.list.emit("row-activated", w.rows[1])
+    w.lookup_action("cancel-edit").activate(None)
 
 
 def contacts_search(w):
@@ -178,11 +191,6 @@ def contacts_locked(w):
 
 
 def today(w):
-    w.views.set_visible_child_name("today")
-
-
-def today_locked(w):
-    w._lock()
     w.views.set_visible_child_name("today")
 
 
@@ -221,56 +229,53 @@ def capture_review(w):
     w.capture_preview.review()
 
 
-def capture_locked(w):
-    w._lock()
-    w.views.set_visible_child_name("capture")
-
-
 def menu(w):
-    button = w.main_header.get_last_child()
-    for child in _descendants(w):
-        if isinstance(child, Gtk.MenuButton) and child.get_mapped():
-            button = child
-            break
-    button.popup()
+    next(button for button in w.menus if button.get_mapped()).popup()
 
 
 def preferences(w):
     w.lookup_action("preferences").activate(None)
 
 
-def _descendants(widget):
-    child = widget.get_first_child()
-    while child is not None:
-        yield child
-        yield from _descendants(child)
-        child = child.get_next_sibling()
+def preferences_page(w, page):
+    preferences(w)
+    w.preferences.set_visible_page(getattr(w.preferences, page))
 
 
 STATES = [
+    ("menu", menu, {}),
+    ("contacts-empty", lambda w: None, {"empty": True}),
+    ("contacts-error", lambda w: None, {"unavailable": True}),
     ("contacts-start", lambda w: None, {}),
     ("contacts-notes", contacts_notes, {}),
     ("contacts-profile", contacts_profile, {}),
     ("contacts-edit", contacts_edit, {}),
+    ("contacts-close-alert", lambda w: (contacts_edit(w), w.close()), {}),
     ("contacts-discard-alert", contacts_discard, {}),
     ("contacts-search-empty", contacts_search, {}),
     ("contacts-locked", contacts_locked, {}),
     ("today", today, {}),
     ("today-empty", today, {"empty_today": True}),
-    ("today-locked", today_locked, {}),
+    ("today-error", today, {"unavailable": True}),
     ("assistant", assistant, {}),
     ("assistant-running", assistant_running, {}),
     ("assistant-result", assistant_result, {}),
     ("assistant-missing-reference", assistant_missing_reference, {}),
+    ("capture-empty", lambda w: w.views.set_visible_child_name("capture"), {}),
     ("capture", capture_compose, {}),
     ("capture-review", capture_review, {}),
-    ("capture-locked", capture_locked, {}),
-    ("menu", menu, {}),
+    ("about", lambda w: w.lookup_action("about").activate(None), {}),
+    ("shortcuts", lambda w: w.lookup_action("shortcuts").activate(None), {}),
     ("preferences", preferences, {}),
+    ("preferences-reminders", lambda w: preferences_page(w, "reminders"), {}),
+    ("preferences-privacy", lambda w: preferences_page(w, "privacy"), {}),
 ]
 
 
 def main():
+    # A C.UTF-8 LC_ALL overrides LANGUAGE in both gettext and Forest.
+    os.environ.pop("LC_ALL", None)
+    os.environ["LANGUAGE"] = "zh_CN" if LANG == "zh" else "en_US"
     Adw.init()
     Adw.StyleManager.get_default().set_color_scheme(
         Adw.ColorScheme.FORCE_DARK if SCHEME == "dark" else Adw.ColorScheme.FORCE_LIGHT)
@@ -279,12 +284,12 @@ def main():
     assert app.register()
     # GNOME's default title buttons. Xvfb otherwise falls back to GTK's
     # minimize/maximize/close layout, which crowds narrow header bars.
-    settings = Gtk.Settings.get_default()
-    settings.set_property("gtk-decoration-layout", "appmenu:close")
+    gtk_settings = Gtk.Settings.get_default()
+    gtk_settings.set_property("gtk-decoration-layout", "appmenu:close")
     if TEXT_SCALE != 1:
         # Only this Xvfb process; mirrors the existing 150% smoke checks.
-        dpi = settings.get_property("gtk-xft-dpi")
-        settings.set_property("gtk-xft-dpi", round((dpi if dpi > 0 else 96 * 1024) * TEXT_SCALE))
+        dpi = gtk_settings.get_property("gtk-xft-dpi")
+        gtk_settings.set_property("gtk-xft-dpi", round((dpi if dpi > 0 else 96 * 1024) * TEXT_SCALE))
     sizes = {k: v for k, v in SIZES.items()
              if k in os.environ.get("FOREST_HIG_SIZES", ",".join(SIZES)).split(",")}
     only = set(filter(None, os.environ.get("FOREST_HIG_ONLY", "").split(",")))
@@ -292,7 +297,8 @@ def main():
         for name, setup, options in STATES:
             if only and name not in only:
                 continue
-            window = ForestWindow(app, Session(**options), today=lambda: DAY)
+            with patch.object(settings, "load", return_value=settings.Settings(ui_language=LANG)):
+                window = ForestWindow(app, Session(**options), today=lambda: DAY)
             window.set_default_size(width, height)
             window.present()
             settle(0.6)
@@ -300,19 +306,12 @@ def main():
                 setup(window)
                 shot(window, f"{name}-{size}", screen=name == "menu")
             finally:
+                for child in Gtk.Window.list_toplevels():
+                    if child.get_transient_for() == window:
+                        child.destroy()
                 window.pending.clear()
                 window.destroy()
                 settle(0.2)
-    # The smallest GNOME phone size, list and detail only.
-    for name, setup in (("contacts-start", lambda w: None), ("contacts-notes", contacts_notes)):
-        window = ForestWindow(app, Session(), today=lambda: DAY)
-        window.set_size_request(360, 294)
-        window.set_default_size(360, 294)
-        window.present()
-        settle(0.6)
-        setup(window)
-        shot(window, f"{name}-min")
-        window.destroy()
     app.quit()
 
 

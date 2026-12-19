@@ -4,6 +4,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 from ..i18n import tr, tr_noop, trn
 from ..llm import prompts
 from .accessibility import announce
+from .navigation import ResultView, describe_row
 from .assistant_session import AssistantSession
 
 
@@ -41,30 +42,36 @@ def _sample_transport(task):
     return sample
 
 
-class AssistantPreview(Gtk.Box):
+class AssistantPreview(ResultView):
     ready_message = tr_noop("可以开始模拟")
 
     def __init__(self, *, sample=True):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, vexpand=True)
-        toolbar = Adw.ToolbarView(vexpand=True)
-        self.append(toolbar)
+        super().__init__()
+        self.sample = sample
+        toolbar = self.root_bar
         self.contacts = {name: name for name in _SAMPLE_CONTACTS} if sample else {}
         self.references = set()
         self.source_id = 0
         self._session = None
         self._reply_pieces = []
         self.locked = False
-        clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540)
+        clamp = Adw.Clamp(maximum_size=640, tightening_threshold=540)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.set_child(clamp)
-        self.pages = Gtk.Stack(vhomogeneous=False)
-        self.pages.add_named(scroll, "compose")
-        toolbar.set_content(self.pages)
-        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
-                               margin_top=16, margin_bottom=16, margin_start=16, margin_end=16)
+        toolbar.set_content(scroll)
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20,
+                               margin_top=24, margin_bottom=24, margin_start=18, margin_end=18)
         clamp.set_child(self.content)
 
-        self.controls = controls = Adw.PreferencesGroup()
+        intro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.heading = Gtk.Label(xalign=0, wrap=True, css_classes=["title-1"],
+                                 accessible_role=Gtk.AccessibleRole.HEADING)
+        self.heading.update_property([Gtk.AccessibleProperty.LEVEL], [1])
+        self.description = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
+        intro.append(self.heading)
+        intro.append(self.description)
+        self.content.append(intro)
+        controls = Adw.PreferencesGroup()
         self.mode = Adw.ComboRow(model=self._mode_labels(), selected=prompts.TASKS.index(prompts.CHAT))
         self.mode_handler = self.mode.connect("notify::selected", self._mode_changed)
         controls.add(self.mode)
@@ -87,9 +94,6 @@ class AssistantPreview(Gtk.Box):
         self.reference_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.reference_list.add_css_class("boxed-list")
         self.references_group.add(self.reference_list)
-        self.error = Gtk.Label(xalign=0, wrap=True, visible=False)
-        self.error.add_css_class("error")
-        self.references_group.add(self.error)
 
         self.compose = Adw.PreferencesGroup()
         self.content.append(self.compose)
@@ -115,16 +119,16 @@ class AssistantPreview(Gtk.Box):
         self.try_button = Gtk.Button(halign=Gtk.Align.END)
         self.try_button.add_css_class("suggested-action")
         self.try_button.connect("clicked", lambda *_: self.start())
-        self.stop_button = Gtk.Button(halign=Gtk.Align.END, visible=False)
+        self.stop_button = Gtk.Button(halign=Gtk.Align.END, valign=Gtk.Align.CENTER, visible=False)
         self.stop_button.connect("clicked", lambda *_: self.stop())
-        actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.END)
+        actions = Gtk.Box(spacing=8)
         actions.append(self.try_button)
         actions.append(self.stop_button)
         actions.set_margin_top(8)
         actions.set_margin_bottom(8)
         actions.set_margin_start(16)
         actions.set_margin_end(16)
-        self.footer = Adw.Clamp(maximum_size=680, tightening_threshold=540)
+        self.footer = Adw.Clamp(maximum_size=640, tightening_threshold=540)
         self.footer.set_child(actions)
         toolbar.add_bottom_bar(self.footer)
 
@@ -133,17 +137,19 @@ class AssistantPreview(Gtk.Box):
         self.answer = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True)
         self.spinner = Adw.Spinner(halign=Gtk.Align.START, width_request=20, height_request=20)
-        activity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        activity.append(self.spinner)
-        activity.append(self.status)
-        self.compose.add(activity)
+        # Keep progress next to Stop even when the question scrolls offscreen.
+        self.progress = Gtk.Label(xalign=0, wrap=True, hexpand=True, css_classes=["dim-label"])
+        self.spinner.set_valign(Gtk.Align.CENTER)
+        actions.prepend(self.progress)
+        actions.prepend(self.spinner)
+        self.compose.add(self.status)
         reply_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        reply_clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540)
+        reply_clamp = Adw.Clamp(maximum_size=640, tightening_threshold=540)
         reply_scroll.set_child(reply_clamp)
         reply = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
                         margin_top=24, margin_bottom=24, margin_start=16, margin_end=16)
         reply_clamp.set_child(reply)
-        self.pages.add_named(reply_scroll, "result")
+        self.result_bar.set_content(reply_scroll)
         self.result = Adw.PreferencesGroup()
         reply_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         reply_card.add_css_class("card")
@@ -154,9 +160,6 @@ class AssistantPreview(Gtk.Box):
         reply_card.append(self.answer)
         self.result.add(reply_card)
         reply.append(self.result)
-        self.back_button = Gtk.Button(halign=Gtk.Align.START)
-        self.back_button.connect("clicked", lambda *_: self._back_to_prompt())
-        reply.append(self.back_button)
         self._translate_controls()
         self._mode_changed()
 
@@ -165,8 +168,8 @@ class AssistantPreview(Gtk.Box):
         return Gtk.StringList.new([tr(_LABELS[t]) for t in prompts.TASKS])
 
     def _translate_controls(self):
-        self.controls.set_title(tr("助手示例"))
-        self.controls.set_description(tr("仅展示固定示例，不使用模型或真实联系人。"))
+        self.heading.set_text(tr("助手示例"))
+        self.description.set_text(tr("仅展示固定示例，不使用模型或真实联系人。"))
         self.mode.set_title(tr("模式"))
         self.references_group.set_title(tr("示例引用"))
         self.picker.set_label(tr("添加…"))
@@ -178,7 +181,7 @@ class AssistantPreview(Gtk.Box):
         self.try_button.set_label(tr("运行模拟"))
         self.stop_button.set_label(tr("停止"))
         self.result.set_description(tr("这是固定示例，并非模型生成的回复。"))
-        self.back_button.set_label(tr("返回输入"))
+        self.root_page.set_title(tr("助手"))
 
     def retranslate(self):
         self._translate_controls()
@@ -191,13 +194,19 @@ class AssistantPreview(Gtk.Box):
         self._translate_prompt(task)
         self._render_references()
         self.status.set_text(tr(self.status_message))
+        if self.source_id:
+            self.progress.set_text(tr(self.status_message))
+        self._describe_controls()
         self._translate_result(task)
 
+    def _describe_controls(self):
+        self.stop_button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [tr("按 Esc 停止")])
+        describe_row(self.mode, self.mode_help.get_text())
+        self.try_button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [self.mode_help.get_text()])
+
     def _translate_result(self, task):
-        if self.error.get_visible():
-            self.error.set_text(tr("请添加示例引用以继续人物问答。"))
-        if self.pages.get_visible_child_name() == "result":
-            self.result.set_title(tr(_RESULT_TITLES[task]))
+        if self.pages.get_visible_page_tag() == "result":
+            self.result_page.set_title(tr(_RESULT_TITLES[task]))
             self.answer.set_text(tr(_SAMPLE_REPLIES[task]))
 
     def _key_pressed(self, _controller, key, _code, modifiers):
@@ -216,12 +225,12 @@ class AssistantPreview(Gtk.Box):
         if self.source_id:
             self.stop()
             return True
-        if self.pages.get_visible_child_name() == "result":
-            self._back_to_prompt()
+        if self.pages.get_visible_page_tag() == "result":
+            self.pages.pop()
             return True
         return False
 
-    def _back_to_prompt(self):
+    def return_to_draft(self):
         self._idle_status()
         if self.question.get_mapped():
             self.question.grab_focus()
@@ -233,10 +242,15 @@ class AssistantPreview(Gtk.Box):
             self.options.remove(child)
         for key, name in self.contacts.items():
             if key in self.references:
-                row = Adw.ActionRow(title=name, subtitle=self._reference_subtitle(), use_markup=False)
+                row = Adw.ActionRow(use_markup=False)
+                row.set_title(name)
+                row.set_subtitle(self._reference_subtitle())
+                describe_row(row, "")
                 remove = Gtk.Button(icon_name="list-remove-symbolic", valign=Gtk.Align.CENTER,
                                     tooltip_text=tr("移除 {name}", name=name))
-                remove.update_property([Gtk.AccessibleProperty.LABEL], [tr("移除 {name}", name=name)])
+                remove.add_css_class("flat")
+                remove.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                                       [tr("移除 {name}", name=name), tr("从本次提问中移除引用")])
                 remove.connect("clicked", lambda _, n=key: self.change_reference(n, False))
                 row.add_suffix(remove)
                 self.reference_list.append(row)
@@ -244,12 +258,14 @@ class AssistantPreview(Gtk.Box):
                 label = Gtk.Label(label=name, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                   max_width_chars=20)
                 option = Gtk.Button(child=label)
-                option.update_property([Gtk.AccessibleProperty.LABEL], [name])
+                option.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                                       [name, tr("添加到本次提问的引用")])
                 option.connect("clicked", lambda _, n=key: self.change_reference(n, True))
                 self.options.append(option)
         count = len(self.references)
         title = self._reference_count(count)
         self.references_group.set_description(title if count else tr("尚未添加"))
+        self.picker.update_property([Gtk.AccessibleProperty.DESCRIPTION], [self.picker.get_tooltip_text()])
         self.reference_list.set_visible(bool(self.references))
         self.picker.set_sensitive(not self.locked and len(self.references) < len(self.contacts))
 
@@ -298,18 +314,23 @@ class AssistantPreview(Gtk.Box):
             self._session = None
         self._reply_pieces.clear()
         self.spinner.set_visible(False)
+        self.progress.set_text("")
         self.stop_button.set_visible(False)
         self.try_button.set_visible(True)
-        self.try_button.set_sensitive(not self.locked)
+        task = prompts.TASKS[self.mode.get_selected()]
+        required = task == prompts.ASK if self.sample else task != prompts.CHAT
+        missing = required and not self.references
+        self.try_button.set_sensitive(not self.locked and not missing)
+        self._describe_controls()
+        self.status.set_visible(bool(message) or (not self.sample and not missing))
         self.status_message = message or self.ready_message
         self.status.set_text(tr(self.status_message))
         if message and not self.locked:
             self._announce(tr(message))
         self.answer.set_text("")
-        self.error.set_text("")
-        self.pages.set_visible_child_name("compose")
+        if self.pages.get_visible_page() == self.result_page:
+            self.pages.pop()
         self.footer.set_visible(True)
-        self.error.set_visible(False)
 
     def _announce(self, text):
         announce(self, text)
@@ -318,10 +339,9 @@ class AssistantPreview(Gtk.Box):
         if self.locked or self.source_id:
             return
         task = prompts.TASKS[self.mode.get_selected()]
-        self._begin(tr_noop("正在模拟对话…"))
         if task == prompts.ASK and not self.references:
-            self.source_id = GLib.timeout_add(650, self._finish, task, None)
             return
+        self._begin(tr_noop("正在模拟对话…"))
         # This preview never sends the typed draft or opens contact files.
         # The selected names are from a fixed fictional list.
         notes = [prompts.Note(f"sample-{i}.md", f"Fictional example contact: {name}.")
@@ -332,6 +352,8 @@ class AssistantPreview(Gtk.Box):
 
     def _begin(self, message):
         self._idle_status(message)
+        self.status.set_visible(False)
+        self.progress.set_text(tr(message))
         self.spinner.set_visible(True)
         self.stop_button.set_visible(True)
         self.try_button.set_visible(False)
@@ -353,20 +375,13 @@ class AssistantPreview(Gtk.Box):
 
     def _finish(self, task, answer):
         self.source_id = 0
-        self._idle_status(tr_noop("模拟已完成") if answer is not None else tr_noop("需要示例引用"))
-        if answer is None:
-            self.error.set_text(tr("请添加示例引用以继续人物问答。"))
-            self.error.set_visible(True)
-            self.picker.grab_focus()
-        else:
-            self.result.set_title(tr(_RESULT_TITLES[task]))
-            self.answer.set_text(tr(answer))
-            self.pages.set_visible_child_name("result")
-            self.footer.set_visible(False)
-            self.answer.grab_focus()
-            # Gtk.Label can select all on entry. Keep the keyboard focus
-            # and let the user choose what to select or copy.
-            self.answer.select_region(0, 0)
+        self._idle_status(tr_noop("模拟已完成"))
+        self.result_page.set_title(tr(_RESULT_TITLES[task]))
+        self.answer.set_text(tr(answer))
+        self.pages.push(self.result_page)
+        self.footer.set_visible(False)
+        self.answer.grab_focus()
+        self.answer.select_region(0, 0)
         return GLib.SOURCE_REMOVE
 
     def stop(self):

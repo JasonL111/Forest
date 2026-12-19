@@ -38,8 +38,8 @@ class LocalAssistant(AssistantPreview):
         return trn("已选 {n} 篇笔记", count)
 
     def _translate_controls(self):
-        self.controls.set_title(tr("本地模型"))
-        self.controls.set_description(tr("仅使用所选联系人的已保存资料和笔记。建议不会自动发送或写入。"))
+        self.heading.set_text(tr("本地模型"))
+        self.description.set_text(tr("仅使用所选联系人的已保存资料和笔记。建议不会自动发送或写入。"))
         self.mode.set_title(tr("模式"))
         self.references_group.set_title(tr("关于谁"))
         self.picker.set_label(tr("添加…"))
@@ -49,7 +49,7 @@ class LocalAssistant(AssistantPreview):
         self.try_button.set_label(tr("生成建议"))
         self.stop_button.set_label(tr("停止"))
         self.result.set_description(tr("请核实模型生成的建议。不会自动发送或写入。"))
-        self.back_button.set_label(tr("返回输入"))
+        self.root_page.set_title(tr("助手"))
 
     def _translate_prompt(self, task):
         self.mode_help.set_text(tr("试着提个普通问题。默认不引用联系人。")
@@ -58,7 +58,7 @@ class LocalAssistant(AssistantPreview):
         self.question.update_property([Gtk.AccessibleProperty.LABEL], [tr(_PROMPT_TITLES[task])])
 
     def _translate_result(self, task):
-        self.result.set_title(GLib.markup_escape_text(tr(_LABELS[task])))
+        self.result_page.set_title(GLib.markup_escape_text(tr(_LABELS[task])))
 
     def _announce(self, text):
         # Orca coalesces rapid announcements. A fast failure (such as no
@@ -127,7 +127,7 @@ class LocalAssistant(AssistantPreview):
             self._idle_status(tr_noop("建议已生成。"))
             self._translate_result(task)
             self.answer.set_text(reply)
-            self.pages.set_visible_child_name("result")
+            self.pages.push(self.result_page)
             self.footer.set_visible(False)
             self.answer.select_region(0, 0)
             return GLib.SOURCE_REMOVE

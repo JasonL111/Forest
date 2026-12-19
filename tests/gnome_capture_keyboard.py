@@ -99,7 +99,7 @@ def verify_live_review():
         capture.listen_button.emit("clicked")
         assert "microphone is off" in capture.voice_status.get_title() and not capture.voice.busy
         capture.offer(draft, ())
-        wait_for_allocation(capture.back_button, capture.commit_button)
+        wait_for_allocation(capture.result_header, capture.commit_button)
         assert all(not check.get_active() for check in capture.selected)
         assert "Old Town" in capture.rows[0].get_subtitle()
         assert not capture.commit_button.get_sensitive()

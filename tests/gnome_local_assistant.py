@@ -124,7 +124,7 @@ def turns(window, wait):
             text = requests[-1][-1]["content"]
             assert "my question" in text and "excluded note" not in text
             assert ("selected note" in text) == (task != prompts.CHAT)
-            ui.back_button.emit("clicked")
+            assert ui.pages.pop()
     assert len(requests) == 4
     with patch("forest.llm.sandbox.bwrap_path", return_value=None), \
             patch("forest.gnome.assistant_preview.announce") as speech:
