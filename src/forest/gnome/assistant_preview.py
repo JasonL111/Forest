@@ -23,29 +23,30 @@ _SAMPLE_REPLIES = {
 _SAMPLE_CONTACTS = ("Alex Rivera", "Mina Park", "Renée Dubois")
 
 
-class AssistantPreview(Gtk.ScrolledWindow):
+class AssistantPreview(Adw.ToolbarView):
     def __init__(self):
-        super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        super().__init__(vexpand=True)
         self.references = set()
         self.source_id = 0
         self.locked = False
         clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540)
-        self.set_child(clamp)
-        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20,
-                               margin_top=24, margin_bottom=24, margin_start=16, margin_end=16)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.set_child(clamp)
+        self.set_content(scroll)
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
+                               margin_top=16, margin_bottom=16, margin_start=16, margin_end=16)
         clamp.set_child(self.content)
 
-        intro = Adw.PreferencesGroup(
-            title="Assistant",
-            description="Design preview with fixed examples. No AI or contact notes are accessed.",
-        )
+        intro = Gtk.Label(label="Preview only. No AI or real contacts.",
+                          xalign=0, wrap=True)
+        intro.add_css_class("dim-label")
         self.content.append(intro)
-        controls = Adw.PreferencesGroup(title="Conversation")
+        controls = Adw.PreferencesGroup()
         self.mode = Adw.ComboRow(title="Mode", selected=prompts.TASKS.index(prompts.CHAT),
                                  model=Gtk.StringList.new([_LABELS[t] for t in prompts.TASKS]))
         self.mode.connect("notify::selected", self._mode_changed)
         controls.add(self.mode)
-        self.mode_help = Gtk.Label(xalign=0, wrap=True, margin_top=8)
+        self.mode_help = Gtk.Label(xalign=0, wrap=True, margin_top=4)
         self.mode_help.add_css_class("dim-label")
         self.content.append(controls)
         controls.add(self.mode_help)
@@ -62,8 +63,8 @@ class AssistantPreview(Gtk.ScrolledWindow):
         popover.set_child(self.options)
         self.picker.set_popover(popover)
         references.add(self.reference_summary)
-        self.picker.set_margin_top(8)
-        self.picker.set_margin_bottom(8)
+        self.picker.set_margin_top(4)
+        self.picker.set_margin_bottom(4)
         references.add(self.picker)
         self.reference_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.reference_list.add_css_class("boxed-list")
@@ -73,7 +74,7 @@ class AssistantPreview(Gtk.ScrolledWindow):
         compose = Adw.PreferencesGroup(title="Try a Prompt",
                                        description="Your draft stays in this preview.")
         self.content.append(compose)
-        self.question = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, height_request=110,
+        self.question = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, height_request=88,
                                      top_margin=10, bottom_margin=10,
                                      left_margin=12, right_margin=12)
         self.question.update_property(
@@ -81,7 +82,7 @@ class AssistantPreview(Gtk.ScrolledWindow):
             ["Example prompt", "Press Control and Enter to run the simulation."],
         )
         editor = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                    min_content_height=110, max_content_height=220,
+                                    min_content_height=88, max_content_height=200,
                                     propagate_natural_height=True)
         editor.add_css_class("card")
         editor.set_child(self.question)
@@ -103,7 +104,12 @@ class AssistantPreview(Gtk.ScrolledWindow):
         actions.append(self.try_button)
         actions.append(self.stop_button)
         actions.set_margin_top(8)
-        compose.add(actions)
+        actions.set_margin_bottom(8)
+        actions.set_margin_start(16)
+        actions.set_margin_end(16)
+        footer = Adw.Clamp(maximum_size=680, tightening_threshold=540)
+        footer.set_child(actions)
+        self.add_bottom_bar(footer)
 
         self.status = Gtk.Label(xalign=0, wrap=True)
         self.status.add_css_class("dim-label")
