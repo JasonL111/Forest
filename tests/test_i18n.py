@@ -49,6 +49,7 @@ DATA_LITERALS = {
     ("gui/settings_window.py", "中文"),   # the same, in 设置 › 通用
     ("important_dates.py", r"([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日"),  # input format
     ("vault/person.py", r"^(\d+)\s*(?:天|d|days?)?$"),   # contact_every as people write it
+    ("gnome/profile.py", "生日"),   # recognizes an existing birthday record, not UI text
     ("today.py", "生日"),   # a birthday's name in dates_done / dates_skipped
 }
 # English text that keeps some Chinese on purpose.

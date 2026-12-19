@@ -1,0 +1,143 @@
+"""Real GTK smoke for the Assistant preview, using fictional data only."""
+from time import monotonic, sleep
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk
+from unittest.mock import patch
+
+from forest.gnome import assistant_preview
+
+from forest.gnome.window import ForestWindow
+from forest.llm import prompts
+from gnome_smoke import Session, capture
+
+
+def wait_for(condition, message):
+    context = GLib.MainContext.default()
+    deadline = monotonic() + 3
+    while monotonic() < deadline:
+        while context.pending():
+            context.iteration(False)
+        if condition():
+            return
+        sleep(0.01)
+    raise AssertionError(message)
+
+
+def assert_430(window, **widgets):
+    assert 0 < window.get_width() <= 430, f"{type(window).__name__} width {window.get_width()}px exceeds 430px"
+    for name, widget in widgets.items():
+        mapped, bounds = widget.compute_bounds(window)
+        x = bounds.get_x() if mapped else None
+        width = bounds.get_width() if mapped else None
+        assert mapped and widget.get_mapped() and x >= -1 and width > 0 and x + width <= 431, (
+            f"{name}: mapped={mapped}, x={x}, width={width}, window={window.get_width()}px at 150%"
+        )
+
+
+def tab_to(container, window, target, name):
+    visited = []
+    for _ in range(20):
+        focus = window.get_focus()
+        if focus is target or (focus is not None and focus.is_ancestor(target)):
+            return
+        if focus in visited:
+            break
+        visited.append(focus)
+        if not container.child_focus(Gtk.DirectionType.TAB_FORWARD):
+            break
+    raise AssertionError(f"{name} unreachable at {window.get_width()}px/150%; "
+                         f"visited {[type(widget).__name__ for widget in visited]}")
+
+
+def verify():
+    app = Adw.Application(application_id="io.github.jasonl111.Forest.AssistantSmoke",
+                          flags=Gio.ApplicationFlags.NON_UNIQUE)
+    assert app.register()
+    window = ForestWindow(app, Session())
+    window.set_default_size(430, 680)
+    window.views.set_visible_child_name("assistant")
+    assistant = window.assistant_preview
+    window.present()
+    controls = (
+        (prompts.CHAT, "Your Question", "Example Reply"),
+        (prompts.ASK, "Question About a Person", "Example Answer"),
+        (prompts.DRAFT, "Message Brief", "Example Message"),
+        (prompts.TOPICS, "Meeting Details", "Example Talking Points"),
+    )
+    draft = "A fictional question."
+    settings = assistant.answer.get_settings()
+    select_on_focus = settings.get_property("gtk-label-select-on-focus")
+    settings.set_property("gtk-label-select-on-focus", True)
+    try:
+        wait_for(lambda: assistant.try_button.get_width() > 0, "Run did not receive a layout")
+        for mode, prompt_title, result_title in controls:
+            assistant.mode.set_selected(prompts.TASKS.index(mode))
+            assert assistant.compose.get_title() == prompt_title
+            assert not assistant.references
+            if mode == prompts.ASK:
+                assert assistant.references_group.get_next_sibling() == assistant.compose
+                assistant.try_button.emit("clicked")
+                wait_for(lambda: assistant.error.get_visible(), "Missing reference was not explained")
+                assert assistant.pages.get_visible_child_name() == "compose"
+                assistant.picker.popup()
+                assistant.options.get_first_child().emit("clicked")
+                assert len(assistant.references) == 1
+            else:
+                assert assistant.compose.get_next_sibling() == assistant.references_group
+
+            buffer = assistant.question.get_buffer()
+            buffer.set_text(draft)
+            assistant.try_button.emit("clicked")
+            assert assistant.stop_button.get_visible()
+            wait_for(lambda: assistant.pages.get_visible_child_name() == "result",
+                     f"No result page after {mode}")
+            assert assistant.result.get_title() == result_title
+            assert assistant.answer.get_text() and assistant.answer.get_mapped()
+            assert assistant.answer.is_focus()
+            assert not assistant.answer.get_selection_bounds()[0], "A new result must not select all"
+            assert not assistant.footer.get_visible()
+            if mode == prompts.TOPICS:
+                capture(window, "forest-gnome-assistant-result-narrow.png")
+            assistant.answer.select_region(0, 1)
+            assert assistant.answer.get_selection_bounds()[0], "Users can still select reply text"
+            assistant.back_button.emit("clicked")
+            assert assistant.pages.get_visible_child_name() == "compose"
+            assert buffer.get_text(*buffer.get_bounds(), True) == draft
+            assert assistant.footer.get_visible()
+
+        font_dpi = settings.get_property("gtk-xft-dpi")
+        long_result = ("A fictional project plan with detailed notes and follow-up actions. " * 25
+                       + "UnbrokenFictionalProjectIdentifier" * 10)
+        try:
+            settings.set_property("gtk-xft-dpi", round((font_dpi if font_dpi > 0 else 96 * 1024) * 1.5))
+            with patch.dict(assistant_preview._SAMPLE_REPLIES, {prompts.TOPICS: long_result}):
+                assistant.try_button.emit("clicked")
+                wait_for(lambda: assistant.answer.get_text() == long_result and assistant.answer.get_width() > 0,
+                         "Long fictional result did not receive a GTK layout at 430px/150%")
+                capture(window, "forest-gnome-assistant-long-150-narrow.png")
+                assert_430(window, answer=assistant.answer, back_button=assistant.back_button)
+                assert assistant.answer.is_focus(), "Long result must receive initial keyboard focus"
+                tab_to(window, window, assistant.back_button, "Assistant Back to Prompt")
+        finally:
+            settings.set_property("gtk-xft-dpi", font_dpi)
+        assistant.back_button.emit("clicked")
+        assistant.try_button.emit("clicked")
+        assert assistant.source_id
+        assistant.lock()
+        assert not assistant.source_id
+        assert assistant.pages.get_visible_child_name() == "compose"
+        assert not assistant.references and not assistant.answer.get_text()
+        assert assistant.question.get_buffer().get_char_count() == 0
+        assert not assistant.try_button.get_sensitive()
+    finally:
+        settings.set_property("gtk-label-select-on-focus", select_on_focus)
+        window.destroy()
+
+
+if __name__ == "__main__":
+    verify()
+    print("GTK Assistant four-mode preview, result, back, and lock passed")

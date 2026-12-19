@@ -1,0 +1,638 @@
+"""Opt-in, native GNOME view for the first Forest contact slice."""
+from __future__ import annotations
+
+from collections.abc import Iterable
+from datetime import date
+from pathlib import Path
+from typing import Protocol
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
+
+from .today_view import TodayView
+from .assistant_preview import AssistantPreview
+from .capture_preview import CapturePreview
+from .preferences import PreviewPreferences
+from .profile_view import ProfileView
+from .note_typography import note_attributes
+
+
+class Contact(Protocol):
+    key: str
+    name: str
+    subtitle: str
+
+
+class Session(Protocol):
+    def contacts(self) -> Iterable[Contact]: ...
+    def load(self, key: str) -> str: ...
+    def save(self, key: str, text: str) -> None: ...
+    def lock(self) -> None: ...
+
+
+class ForestWindow(Adw.ApplicationWindow):
+    """The window owns widgets and transient editing state, never file paths."""
+
+    def __init__(self, app: Adw.Application, session: Session, *, today=date.today) -> None:
+        super().__init__(application=app, title="Forest", default_width=960, default_height=680)
+        self.session = session
+        self.key: str | None = None
+        self.locked = False
+        self.read_failed = False
+        self.search_opening = False
+        self.saved = ""
+        self.editing = False
+        self.rows: list[Gtk.ListBoxRow] = []
+        self.pending: dict[str, str] = {}
+
+        self.overlay = Adw.ToastOverlay()
+        self.set_content(self.overlay)
+        self.split = Adw.NavigationSplitView(min_sidebar_width=272, max_sidebar_width=300,
+                                             sidebar_width_fraction=0.30)
+        self.clock = today
+        self.due_days = 7
+        self.language = 0
+        self.icon_theme = Gtk.IconTheme.get_for_display(self.get_display())
+        icon_path = str(Path(__file__).with_name("icons"))
+        if icon_path not in self.icon_theme.get_search_path():
+            self.icon_theme.add_search_path(icon_path)
+        self.views = Adw.ViewStack(vexpand=True)
+        self.views.add_titled_with_icon(self.split, "contacts", "Contacts",
+                                       "forest-preview-contacts-symbolic")
+        chrome = Adw.ToolbarView()
+        chrome.set_content(self.views)
+        self.main_header = Adw.HeaderBar()
+        self.main_header.set_title_widget(
+            Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE))
+        self.main_header.pack_end(self._app_menu())
+        chrome.add_top_bar(self.main_header)
+        self.switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
+        chrome.add_bottom_bar(self.switcher_bar)
+        self.overlay.set_child(chrome)
+        breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 760sp"))
+        breakpoint.add_setter(self.main_header, "visible", False)
+        breakpoint.add_setter(self.split, "collapsed", True)
+        breakpoint.add_setter(self.switcher_bar, "reveal", True)
+        self.add_breakpoint(breakpoint)
+
+        list_view = Adw.ToolbarView()
+        self.list_header = list_header = Adw.HeaderBar(
+            title_widget=Adw.WindowTitle(title="Contacts"),
+            show_start_title_buttons=False, show_end_title_buttons=False)
+        self._narrow_chrome(list_header, breakpoint)
+        self.search_toggle = Gtk.ToggleButton(icon_name="system-search-symbolic",
+                                             tooltip_text="Search Contacts")
+        self.search_toggle.update_property([Gtk.AccessibleProperty.LABEL], ["Search Contacts"])
+        list_header.pack_end(self.search_toggle)
+        list_view.add_top_bar(list_header)
+        self.sidebar = Adw.NavigationPage.new(list_view, "Contacts")
+        self.split.set_sidebar(self.sidebar)
+
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        list_view.set_content(side)
+        self.search = Gtk.SearchEntry(placeholder_text="Search contacts", margin_start=8,
+                                      margin_end=8, margin_top=4, margin_bottom=4)
+        self.search.update_property([Gtk.AccessibleProperty.LABEL], ["Search contacts"])
+        self.search.connect("search-changed", lambda *_: self._filter())
+        self.search.connect("stop-search", lambda *_: self._close_search())
+        self.search.connect("activate", self._activate_search_match)
+        self.search_bar = Gtk.SearchBar()
+        self.search_bar.set_child(self.search)
+        self.search_bar.connect_entry(self.search)
+        self.search_toggle.bind_property("active", self.search_bar, "search-mode-enabled",
+                                         GObject.BindingFlags.BIDIRECTIONAL)
+        self.search_bar.connect("notify::search-mode-enabled", self._search_mode_changed)
+        self.search_toggle.connect("toggled", lambda button: self.search.grab_focus()
+                                   if button.get_active() else None)
+        side.append(self.search_bar)
+        self.sidebar_stack = Gtk.Stack(vexpand=True)
+        side.append(self.sidebar_stack)
+        scrolling = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.sidebar_stack.add_named(scrolling, "contacts")
+        self.list_status = Adw.StatusPage()
+        self.list_status.add_css_class("compact")
+        self.clear_search = Gtk.Button(label="Clear Search", halign=Gtk.Align.CENTER)
+        self.clear_search.connect("clicked", lambda *_: self.search.set_text(""))
+        self.list_status.set_child(self.clear_search)
+        self.sidebar_stack.add_named(self.list_status, "status")
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE,
+                                margin_start=8, margin_end=8, margin_top=6, margin_bottom=8)
+        self.list.add_css_class("navigation-sidebar")
+        self.list.connect("row-activated", self._activate)
+        scrolling.set_child(self.list)
+
+        detail = Adw.ToolbarView()
+        self.detail_header = detail_header = Adw.HeaderBar(
+            show_start_title_buttons=False, show_end_title_buttons=False)
+        self.heading = Adw.WindowTitle(title="Forest", visible=False)
+        detail_header.set_title_widget(self.heading)
+        self._narrow_chrome(detail_header, breakpoint)
+        breakpoint.add_setter(self.heading, "visible", True)
+        self.save_button = Gtk.Button(label="Save", action_name="win.save")
+        self.save_button.add_css_class("suggested-action")
+        self.save_button.set_visible(False)
+        detail_header.pack_end(self.save_button)
+        self.edit_button = Gtk.Button(label="Edit", action_name="win.edit", visible=False)
+        detail_header.pack_end(self.edit_button)
+        self.cancel_button = Gtk.Button(label="Cancel", action_name="win.cancel-edit", visible=False)
+        detail_header.pack_start(self.cancel_button)
+        detail.add_top_bar(detail_header)
+        self.detail = Adw.NavigationPage.new(detail, "Contact")
+        self.split.set_content(self.detail)
+
+        self.stack = Gtk.Stack()
+        detail.set_content(self.stack)
+        self.status = Adw.StatusPage(icon_name="system-users-symbolic", title="Select a Contact",
+                                     description="Choose a contact to read or edit their notes.")
+        self.stack.add_named(self.status, "status")
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.stack.add_named(scroll, "note")
+        clamp = Adw.Clamp(maximum_size=640, tightening_threshold=540)
+        scroll.set_child(clamp)
+        note = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20,
+                         margin_start=24, margin_end=24, margin_top=24, margin_bottom=24)
+        breakpoint.add_setter(note, "margin-start", 18)
+        breakpoint.add_setter(note, "margin-end", 18)
+        breakpoint.add_setter(note, "margin-top", 20)
+        clamp.set_child(note)
+        identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        self.identity_avatar = Adw.Avatar(size=56, show_initials=True, valign=Gtk.Align.CENTER)
+        identity.append(self.identity_avatar)
+        identity_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4,
+                                valign=Gtk.Align.CENTER, hexpand=True)
+        self.identity_name = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
+        self.identity_name.add_css_class("title-1")
+        self.identity_subtitle = Gtk.Label(xalign=0, wrap=True,
+                                           wrap_mode=Pango.WrapMode.WORD_CHAR)
+        self.identity_subtitle.add_css_class("dim-label")
+        identity_text.append(self.identity_name)
+        identity_text.append(self.identity_subtitle)
+        identity.append(identity_text)
+        note.append(identity)
+        # Size to the active section: an unmapped Notes page must not
+        # impose its width on Profile at larger system text sizes.
+        self.contact_views = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
+                                       valign=Gtk.Align.START)
+        self.contact_switcher = Gtk.StackSwitcher(stack=self.contact_views, halign=Gtk.Align.START)
+        self.contact_switcher.update_property([Gtk.AccessibleProperty.LABEL], ["Contact Section"])
+        note.append(self.contact_switcher)
+        note.append(self.contact_views)
+        notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.contact_views.add_titled(notes, "notes", "Notes")
+        self.profile_view = ProfileView()
+        self.contact_views.add_titled(self.profile_view, "profile", "Profile")
+        self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
+        self.note_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
+                                    valign=Gtk.Align.START, vexpand=False)
+        notes.append(self.note_stack)
+        self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                                selectable=True, yalign=0, valign=Gtk.Align.START)
+        self.note_stack.add_named(self.reader, "read")
+        self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=12,
+                                   bottom_margin=12, left_margin=12, right_margin=12,
+                                   valign=Gtk.Align.START, height_request=250)
+        self.editor.update_property([Gtk.AccessibleProperty.LABEL], ["Notes"])
+        self.editor.add_css_class("card")
+        self._reset_editor("")
+        self.note_stack.add_named(self.editor, "edit")
+        editor_keys = Gtk.EventControllerKey()
+        editor_keys.connect("key-pressed", self._editor_key_pressed)
+        self.editor.add_controller(editor_keys)
+        self.note_stack.set_visible_child_name("read")
+
+        self.save_action = self._action(app, "save", ["<Primary>s"], self._save)
+        self.edit_action = self._action(app, "edit", [], self._begin_edit)
+        self.cancel_action = self._action(app, "cancel-edit", [], self._request_cancel_edit)
+        self.split.connect("notify::show-content", self._on_detail_visibility)
+        self.lock_action = self._action(app, "lock", ["<Primary>l"], self._ask_lock)
+        self.search_action = self._action(app, "search", ["<Primary>f"], self._focus_search)
+        self._show_reading()
+        try:
+            for c in session.contacts():
+                row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
+                                    use_markup=False, title_lines=1, subtitle_lines=1)
+                row.add_prefix(Adw.Avatar(size=28, text=c.name, show_initials=True,
+                                          valign=Gtk.Align.CENTER))
+                row.contact = c
+                self.rows.append(row)
+                self.list.append(row)
+        except Exception:
+            self.read_failed = True
+            self._toast("Could not read contacts.")
+        self._filter()
+        today_shell = Adw.ToolbarView()
+        today_shell.add_top_bar(self._narrow_only_header("Today", breakpoint))
+        self.today_view = TodayView(self._open_today_contact, self._focus_search)
+        today_shell.set_content(self.today_view)
+        self.views.add_titled_with_icon(today_shell, "today", "Today",
+                                       "forest-preview-today-symbolic")
+        self.assistant_preview = AssistantPreview()
+        assistant_shell = Adw.ToolbarView()
+        assistant_shell.add_top_bar(self._narrow_only_header("Assistant", breakpoint))
+        assistant_shell.set_content(self.assistant_preview)
+        self.views.add_titled_with_icon(assistant_shell, "assistant", "Assistant",
+                                       "forest-preview-assistant-symbolic")
+        self.capture_preview = CapturePreview()
+        capture_shell = Adw.ToolbarView()
+        capture_shell.add_top_bar(self._narrow_only_header("Capture", breakpoint))
+        capture_shell.set_content(self.capture_preview)
+        self.views.add_titled_with_icon(capture_shell, "capture", "Capture",
+                                       "forest-preview-capture-symbolic")
+        self.views.connect("notify::visible-child-name", self._view_changed)
+        self._action(app, "preferences", ["<Primary>comma"], self._preferences)
+        self.connect("close-request", self._close)
+
+    def _app_menu(self) -> Gtk.MenuButton:
+        model = Gio.Menu()
+        model.append("Preferences", "win.preferences")
+        model.append("Lock Library", "win.lock")
+        button = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Application Menu",
+                                menu_model=model)
+        button.update_property([Gtk.AccessibleProperty.LABEL], ["Application Menu"])
+        return button
+
+    def _narrow_chrome(self, header: Adw.HeaderBar, breakpoint: Adw.Breakpoint) -> None:
+        menu = self._app_menu()
+        menu.set_visible(False)
+        header.pack_end(menu)
+        breakpoint.add_setter(menu, "visible", True)
+        breakpoint.add_setter(header, "show-start-title-buttons", True)
+        breakpoint.add_setter(header, "show-end-title-buttons", True)
+
+    def _narrow_only_header(self, title: str, breakpoint: Adw.Breakpoint) -> Adw.HeaderBar:
+        header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=title), visible=False)
+        header.pack_end(self._app_menu())
+        breakpoint.add_setter(header, "visible", True)
+        return header
+
+    def _preferences(self) -> None:
+        dialog = PreviewPreferences(language=self.language, due_days=self.due_days,
+                                    set_language=self._set_language, set_due_days=self._set_due_days)
+        dialog.present(self)
+
+    def _set_language(self, language: int) -> None:
+        self.language = language
+
+    def _set_due_days(self, due_days: int) -> None:
+        self.due_days = due_days
+        self._refresh_today()
+
+    def _view_changed(self, *_args) -> None:
+        if self.views.get_visible_child_name() != "assistant":
+            self.assistant_preview.stop()
+        if self.views.get_visible_child_name() == "today":
+            self._refresh_today()
+
+    def _refresh_today(self) -> None:
+        today = self.clock()
+        snapshot = None
+        if not self.locked:
+            reader = getattr(self.session, "today", None)
+            if reader is not None:
+                try:
+                    snapshot = reader(today, self.due_days)
+                except Exception:
+                    self.today_view.render(today, unavailable=True)
+                    return
+        self.today_view.render(today, snapshot, locked=self.locked)
+
+    def _open_today_contact(self, key: str) -> None:
+        row = next((row for row in self.rows if row.contact.key == key), None)
+        if row is None or self.locked:
+            return
+        self.views.set_visible_child_name("contacts")
+        self.search.set_text("")
+        self._filter()
+        self.list.emit("row-activated", row)
+
+    def _action(self, app, name, shortcuts, callback):
+        action = Gio.SimpleAction.new(name, None)
+        action.connect("activate", lambda *_: callback())
+        self.add_action(action)
+        app.set_accels_for_action(f"win.{name}", shortcuts)
+        return action
+
+    def _toast(self, title: str) -> None:
+        self.overlay.add_toast(Adw.Toast.new(title))
+
+    def _focus_search(self) -> None:
+        if not self.locked:
+            self.views.set_visible_child_name("contacts")
+            self.search_opening = True
+            try:
+                self.split.set_show_content(False)
+                self.search_toggle.set_active(True)
+                self.search.grab_focus()
+            finally:
+                self.search_opening = False
+
+    def _close_search(self) -> None:
+        self.search_toggle.set_active(False)
+        self.search_toggle.grab_focus()
+
+    def _search_mode_changed(self, bar, _property) -> None:
+        if not bar.get_search_mode():
+            self.search.set_text("")
+            self._filter()
+
+    def _activate_search_match(self, _entry) -> None:
+        # Gtk.SearchEntry debounces search-changed, but Enter is immediate.
+        self._filter()
+        row = next((row for row in self.rows if row.get_visible()), None)
+        if row is not None:
+            self.list.emit("row-activated", row)
+
+    def _filter(self) -> None:
+        query = self.search.get_text().strip().casefold()
+        count = 0
+        for row in self.rows:
+            c = row.contact
+            visible = not self.locked and query in f"{c.name} {c.subtitle}".casefold()
+            row.set_visible(visible)
+            count += visible
+        if self.locked:
+            self.list_status.set_icon_name("changes-prevent-symbolic")
+            self.list_status.set_title("Library Locked")
+            self.list_status.set_description("")
+        elif self.read_failed and not self.rows:
+            self.list_status.set_icon_name("dialog-warning-symbolic")
+            self.list_status.set_title("Could Not Read Contacts")
+            self.list_status.set_description("Close and reopen the library to try again.")
+        else:
+            self.list_status.set_icon_name("system-search-symbolic" if query else
+                                           "system-users-symbolic")
+            self.list_status.set_title("No Matching Contacts" if query else "No Contacts")
+            self.list_status.set_description("Try a different search." if query else
+                                              "There are no contacts in this library.")
+        self.clear_search.set_visible(not self.locked and bool(self.rows) and bool(query))
+        self.sidebar_stack.set_visible_child_name("contacts" if count else "status")
+        if self.key is None and not self.locked:
+            self.status.set_title("Select a Contact" if count else
+                                  ("No Matching Contacts" if query else "No Contacts"))
+            self.status.set_description("Choose a contact to read or edit their notes." if count else
+                                        ("Try a different search." if query else
+                                         "There are no contacts in this library."))
+
+    def _reset_editor(self, text: str) -> None:
+        # Replacing the buffer detaches its undo/redo history and selection from
+        # the view. Clearing text in place could let Ctrl+Z reveal older notes.
+        old_buffer = self.editor.get_buffer()
+        handler = getattr(self, "_editor_changed_id", None)
+        if handler is not None:
+            old_buffer.disconnect(handler)
+        old_buffer.set_enable_undo(False)
+        old_buffer.set_text("")
+        buffer = Gtk.TextBuffer()
+        buffer.set_text(text)
+        buffer.set_enable_undo(True)
+        self.editor.set_buffer(buffer)
+        self._editor_changed_id = buffer.connect("changed", self._changed)
+
+    def _text(self) -> str:
+        buffer = self.editor.get_buffer()
+        return buffer.get_text(*buffer.get_bounds(), True)
+
+    def _changed(self, *_args) -> None:
+        if self.key is None or not self.editing:
+            return
+        text = self._text()
+        if text == self.saved:
+            self.pending.pop(self.key, None)
+        else:
+            self.pending[self.key] = text
+        self._set_save_available(self.key in self.pending)
+
+    def _activate(self, _list, row) -> None:
+        if self.locked:
+            return
+        c = row.contact
+        if c.key == self.key:
+            self.split.set_show_content(True)
+            return
+        if self.key in self.pending:
+            self._confirm("Discard unsaved changes?", "Save the current notes before switching to another contact.",
+                          "Discard Changes", lambda: self._discard_and_activate(row))
+            previous = next((r for r in self.rows if r.contact.key == self.key), None)
+            self.list.select_row(previous)
+            return
+        try:
+            text = self.session.load(c.key)
+        except Exception:
+            self._toast("Could not open this contact.")
+            previous = next((r for r in self.rows if r.contact.key == self.key), None)
+            self.list.select_row(previous)
+            return
+        self.list.select_row(row)
+        self.profile_view.clear()
+        self.contact_views.set_visible_child_name("notes")
+        self.key = c.key
+        self.saved = text
+        self._show_reading()
+        self.heading.set_title("Contact")
+        self.detail.set_title("Contact")
+        self.identity_name.set_text(c.name)
+        self.identity_avatar.set_text(c.name)
+        self.identity_subtitle.set_text(c.subtitle)
+        self.identity_subtitle.set_visible(bool(c.subtitle))
+        self.stack.set_visible_child_name("note")
+        self.split.set_show_content(True)
+        # A narrow page may not be allocated yet when the row is activated.
+        # Move focus after GTK starts drawing the new detail, when the
+        # breakpoint has applied and the header is available for keyboard input.
+        self.add_tick_callback(self._focus_open_contact, c.key)
+
+    def _focus_open_contact(self, _widget, _clock, key: str) -> bool:
+        if (self.key == key and self.split.get_collapsed() and self.split.get_show_content()
+                and self.views.get_visible_child_name() == "contacts"
+                and not self.locked and not self.editing
+                and self.contact_views.get_visible_child_name() == "notes"):
+            self.edit_button.grab_focus()
+            self.reader.select_region(0, 0)
+        return False
+
+    def _discard_and_activate(self, row) -> None:
+        self.pending.pop(self.key, None)
+        self._show_reading()
+        self._activate(self.list, row)
+
+    def _contact_view_changed(self, *_args) -> None:
+        show_profile = self.contact_views.get_visible_child_name() == "profile"
+        if show_profile and self.editing:
+            self.contact_views.set_visible_child_name("notes")
+            return
+        self.edit_action.set_enabled(self.key is not None and not self.locked and not show_profile)
+        self.edit_button.set_visible(self.edit_action.get_enabled())
+        if not show_profile or self.key is None or self.locked:
+            self.profile_view.clear()
+            return
+        loader = getattr(self.session, "profile", None)
+        try:
+            result = loader(self.key, self.clock()) if loader is not None else None
+        except Exception:
+            result = None
+        self.profile_view.render(result)
+
+    def _render_reader(self, text: str) -> None:
+        self.reader.select_region(0, 0)
+        self.reader.set_text(text)
+        self.reader.set_attributes(note_attributes(text))
+
+    def _show_reading(self) -> None:
+        self.editing = False
+        self._reset_editor("")
+        self._render_reader((self.saved or "No notes yet.") if self.key is not None else "")
+        if self.saved:
+            self.reader.remove_css_class("dim-label")
+        else:
+            self.reader.add_css_class("dim-label")
+        self.note_stack.set_visible_child_name("read")
+        self.contact_switcher.set_sensitive(not self.locked)
+        self.edit_action.set_enabled(self.key is not None and not self.locked and
+                                     self.contact_views.get_visible_child_name() == "notes")
+        self.edit_button.set_visible(self.edit_action.get_enabled())
+        self.cancel_action.set_enabled(False)
+        self.cancel_button.set_visible(False)
+        self._set_save_available(False)
+
+    def _begin_edit(self) -> None:
+        if self.key is None or self.locked or self.editing:
+            return
+        self.editing = True
+        self.contact_switcher.set_sensitive(False)
+        self._reset_editor(self.saved)
+        self._render_reader("")
+        self.note_stack.set_visible_child_name("edit")
+        self.edit_action.set_enabled(False)
+        self.edit_button.set_visible(False)
+        self.cancel_action.set_enabled(True)
+        self.cancel_button.set_visible(True)
+        self.editor.grab_focus()
+
+    def _editor_key_pressed(self, _controller, keyval, _keycode, _state) -> bool:
+        if keyval != Gdk.KEY_Escape or not self.editing:
+            return False
+        self._request_cancel_edit()
+        return True
+
+    def _request_cancel_edit(self) -> None:
+        if not self.editing:
+            return
+        if self.key in self.pending:
+            self._confirm("Discard unsaved changes?", "Your saved notes will not change.",
+                          "Discard Changes", self._finish_edit)
+        else:
+            self._finish_edit()
+
+    def _finish_edit(self) -> None:
+        self.pending.pop(self.key, None)
+        self._show_reading()
+        self.edit_button.grab_focus()
+
+    def _on_detail_visibility(self, split, _property) -> None:
+        if split.get_show_content():
+            return
+        # Native Back keeps a dirty draft in its current contact. Selecting a
+        # different contact still requires explicit discard or saving it first.
+        if self.editing and self.key not in self.pending:
+            self._show_reading()
+        if (split.get_collapsed() and not self.search_opening and not self.locked
+                and self.views.get_visible_child_name() == "contacts"):
+            row = self.list.get_selected_row()
+            if row is not None and row.get_visible():
+                row.add_tick_callback(self._focus_back_row)
+
+    def _focus_back_row(self, row, _clock) -> bool:
+        if (not self.locked and self.split.get_collapsed() and not self.split.get_show_content()
+                and self.views.get_visible_child_name() == "contacts"
+                and row is self.list.get_selected_row() and row.get_mapped()):
+            focused = self.get_focus()
+            if focused is not self.search and not (
+                    focused is not None and focused.is_ancestor(self.search)):
+                row.grab_focus()
+        return False
+
+    def _set_save_available(self, available: bool) -> None:
+        self.save_action.set_enabled(available)
+        self.save_button.set_visible(available)
+
+    def _save(self) -> None:
+        if self.locked or self.key is None or self.key not in self.pending:
+            return
+        text = self.pending[self.key]
+        try:
+            self.session.save(self.key, text)
+        except Exception:
+            self._toast("Could not save notes. Your changes are still here.")
+            return
+        self.saved = text
+        self._finish_edit()
+        self._toast("Notes saved")
+
+    def _ask_lock(self) -> None:
+        if self.pending:
+            self._confirm("Lock the library?", "Unsaved changes will be discarded.",
+                          "Lock Library", self._lock)
+        else:
+            self._lock()
+
+    def _lock(self) -> None:
+        if self.locked:
+            return
+        try:
+            self.session.lock()
+        except Exception:
+            self._toast("Could not lock the library.")
+            return
+        self.locked = True
+        self.assistant_preview.lock()
+        self.capture_preview.lock()
+        self.read_failed = False
+        self.key = None
+        self.saved = ""
+        self.pending.clear()
+        self.profile_view.clear()
+        self.contact_views.set_visible_child_name("notes")
+        self._show_reading()
+        for row in self.rows:
+            self.list.remove(row)
+        self.rows.clear()
+        self.search.set_text("")
+        self.search_toggle.set_active(False)
+        self.search.set_sensitive(False)
+        self.search_toggle.set_sensitive(False)
+        self.search_action.set_enabled(False)
+        self.lock_action.set_enabled(False)
+        self._filter()
+        self._set_save_available(False)
+        self.identity_name.set_text("")
+        self.identity_avatar.set_text("")
+        self.identity_subtitle.set_text("")
+        self.identity_subtitle.set_visible(False)
+        self.heading.set_title("Forest")
+        self.detail.set_title("Forest")
+        self.status.set_icon_name("changes-prevent-symbolic")
+        self._refresh_today()
+        self.status.set_title("Library Locked")
+        self.status.set_description("Close this window to leave the library.")
+        self.stack.set_visible_child_name("status")
+        self.split.set_show_content(True)
+
+    def _close(self, *_args) -> bool:
+        if not self.pending:
+            return False
+        self._confirm("Close without saving?", "Unsaved changes will be discarded.",
+                      "Discard Changes", self.destroy)
+        return True
+
+    def _confirm(self, heading, body, confirm, callback) -> None:
+        dialog = Adw.AlertDialog(heading=heading, body=body)
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("confirm", confirm)
+        dialog.set_response_appearance("confirm", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        dialog.connect("response", lambda _, response: callback() if response == "confirm" else None)
+        dialog.present(self)

@@ -1444,4 +1444,29 @@ EN: dict[str, str | tuple[str, str]] = {
     # ---- end hig:assistant-capture
     # ---- hig:import (new strings for this area go here)
     # ---- end hig:import
+
+    # ---- Native GNOME preview wording
+    "资料库已锁定": "Library Locked",
+    "无法读取今日": "Could Not Read Today",
+    "今日暂无安排": "Nothing on the Agenda",
+    "提醒已隐藏。": "Your reminders are hidden.",
+    "请关闭并重新打开资料库后再试。": "Close and reopen the library to try again.",
+    "暂时没有要查看的提醒或待跟进事项。": "You have no reminders or follow-ups to review right now.",
+    "联系提醒与待跟进事项": "Contact reminders and follow-ups",
+    "联系提醒": "Contact reminder",
+    "计划联系": "Planned contact",
+    "该问候了": "Time to check in",
+    "待检查": "Needs Review",
+    "日期或提醒无效": "Invalid date or reminder",
+    "预览版设置": "Preview Preferences",
+    "常规": "General",
+    "变更仅对本次预览有效，不会保存。": "Changes only affect this preview and are not saved.",
+    "提醒提前天数": "Reminder Look-Ahead",
+    "在「今日」显示未来几天的计划联系": "Days ahead to show planned contacts in Today",
+    "界面": "Interface",
+    "仅更新下方示例，不切换应用语言。": "Updates the sample below, not the app language.",
+    "语言示例：{language}": "Language Sample: {language}",
+    "简体中文": "Simplified Chinese",
+    "英语": "English",
+    "{month}月{day}日": "{month}/{day}",
 }
