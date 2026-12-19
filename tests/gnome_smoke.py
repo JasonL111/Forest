@@ -133,10 +133,77 @@ def widget_descendants(widget):
         child = child.get_next_sibling()
 
 
+def verify_language_switch(app):
+    session = Session()
+    window = ForestWindow(app, session)
+    settings = window.get_settings()
+    dpi = settings.get_property("gtk-xft-dpi")
+    decorations = settings.get_property("gtk-decoration-layout")
+    try:
+        # Use GNOME's close-only titlebar in the isolated display.
+        settings.set_property("gtk-decoration-layout", ":close")
+        settings.set_property("gtk-xft-dpi", round((dpi if dpi > 0 else 96 * 1024) * 1.5))
+        window.set_default_size(360, 680)
+        window.present()
+        settle_frames()
+        assistant = window.assistant_preview
+        capture_view = window.capture_preview
+        assistant.question.get_buffer().set_text("A question")
+        assistant.change_reference("Mina Park", True)
+        capture_view.draft.get_buffer().set_text("A draft")
+        capture_view.review()
+        capture_view.selected[0].set_active(True)
+        window.list.emit("row-activated", window.rows[0])
+        window._begin_edit()
+        editor = window.editor.get_buffer()
+        editor.set_text("Unsaved")
+        for index, lang, save, prompt, review in (
+            (1, "zh", "保存", "你的问题", "查看示例"),
+            (2, "en", "Save", "Your Question", "Review Sample"),
+        ):
+            window.lookup_action("preferences").activate(None)
+            dialog = window.get_visible_dialog()
+            dialog.language.set_selected(index)
+            dialog.close()
+            settle_frames()
+            assert window.save_button.get_label() == save
+            assert assistant.compose.get_title() == prompt
+            assert capture_view.review_button.get_label() == review
+            assert window.today_view.ui_language == lang
+            assert window.editor.get_buffer() is editor and read(editor) == "Unsaved"
+            assert assistant.references == {"Mina Park"}
+            assert read(assistant.question.get_buffer()) == "A question"
+            assert read(capture_view.draft.get_buffer()) == "A draft"
+            assert capture_view.selected[0].get_active()
+            assert not session.writes
+            if os.environ.get("FOREST_GNOME_SCREENSHOT_DIR"):
+                for name in ("contacts", "assistant", "capture"):
+                    window.views.set_visible_child_name(name)
+                    capture(window, f"forest-{lang}-{name}-360-150.png")
+                    assert window.get_surface().get_width() == 360
+                    minimum = window.overlay.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+                    assert minimum <= window.get_width(), (name, lang, minimum)
+                    clipped = [label.get_text() for label in widget_descendants(window)
+                               if isinstance(label, Gtk.Label) and label.get_mapped()
+                               and label.get_layout().is_ellipsized()]
+                    assert not clipped, (name, lang, clipped)
+        window._lock()
+        window._set_language(1)
+        window._apply_language()
+        assert window.status.get_title() == "资料库已锁定"
+        assert not read(editor) and not window.pending and not capture_view.selected
+        assert not read(assistant.question.get_buffer()) and not read(capture_view.draft.get_buffer())
+    finally:
+        settings.set_property("gtk-xft-dpi", dpi)
+        settings.set_property("gtk-decoration-layout", decorations)
+        window.destroy()
+
+
 def verify():
     app = Adw.Application(application_id="io.github.jasonl111.Forest.Smoke",
                           flags=Gio.ApplicationFlags.NON_UNIQUE)
     assert app.register()
+    verify_language_switch(app)
     session = Session()
     win = ForestWindow(app, session)
     try:
