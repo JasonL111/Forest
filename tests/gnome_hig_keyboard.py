@@ -15,6 +15,12 @@ def press(key):
     settle_frames()
 
 
+def assert_fully_visible(widget, page):
+    ok, bounds = widget.compute_bounds(page)
+    assert ok and bounds.get_y() >= 0
+    assert bounds.get_y() + bounds.get_height() <= page.get_height()
+
+
 def check(app):
     session = Session()
     w = ForestWindow(app, session)
@@ -32,6 +38,7 @@ def check(app):
         assert not w.search.get_text() and w.get_focus() is w.rows[0]
         press("ctrl+f")
         press("z")
+        assert_fully_visible(w.clear_search, w.list_status)
         assert w.clear_search.get_mapped() and w.list_status.get_title() != w.status.get_title()
         press("Escape")
         press("Return")
@@ -71,6 +78,14 @@ def check(app):
         press("F10")
         assert sum(b.get_popover().get_mapped() for b in w.menus) == 1
         press("Escape")
+        press("alt+2")
+        assert_fully_visible(w.today_view.find_button, w.today_view.status)
+        w.set_default_size(360, 640)
+        settle_frames()
+        assert w.today_view.status.get_description()
+        w.set_default_size(360, 294)
+        settle_frames()
+        assert_fully_visible(w.today_view.find_button, w.today_view.status)
         press("alt+4")
         capture = w.capture_preview
         capture.load_sample()

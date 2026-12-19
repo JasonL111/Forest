@@ -74,9 +74,10 @@ class TodayView(Gtk.Stack):
                                       "forest-preview-today-symbolic")
             self.status.set_title(tr("资料库已锁定") if locked else tr("无法读取今日") if unavailable
                                   else tr("今日暂无安排"))
-            self.status.set_description(tr("提醒已隐藏。") if locked else
-                                        tr("请关闭并重新打开资料库后再试。") if unavailable else
-                                        tr("暂时没有要查看的提醒或待跟进事项。"))
+            self.panel.set_description(tr("提醒已隐藏。") if locked else
+                                       tr("请关闭并重新打开资料库后再试。") if unavailable else
+                                       tr("暂时没有要查看的提醒或待跟进事项。"),
+                                       optional=not locked and not unavailable)
             self.find_button.set_visible(not locked and not unavailable)
             self.set_visible_child_name("status")
             return

@@ -588,13 +588,14 @@ class ForestWindow(Adw.ApplicationWindow):
         if self.read_failed and not self.rows:
             self.list_panel.set_icon_name("dialog-warning-symbolic")
             self.list_status.set_title(tr("无法读取联系人"))
-            self.list_status.set_description(tr("请关闭并重新打开资料库后再试。"))
+            self.list_panel.set_description(tr("请关闭并重新打开资料库后再试。"))
         else:
             self.list_panel.set_icon_name("system-search-symbolic" if query else
                                            "system-users-symbolic")
             self.list_status.set_title(tr("没有匹配的联系人") if query else tr("暂无联系人"))
-            self.list_status.set_description(tr("请换个关键词试试。") if query else
-                                              tr("此资料库还没有联系人。"))
+            self.list_panel.set_description(tr("请换个关键词试试。") if query else
+                                             tr("此资料库还没有联系人。"),
+                                             optional=bool(query) or hasattr(self, "create_first"))
         can_create = not self.rows and not self.read_failed and hasattr(self, "create_first")
         self.list_status.set_child(self.create_first if can_create else self.clear_search)
         self.clear_search.set_visible(bool(self.rows) and bool(query))

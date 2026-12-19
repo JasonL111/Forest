@@ -32,6 +32,7 @@ class StatusPanel:
     def __init__(self, page):
         self.page = page
         self.icon = page.get_icon_name()
+        self.hint = None
         self.view = Adw.BreakpointBin(child=page, width_request=1, height_request=1)
         short = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-height: 250sp"))
         self.view.add_breakpoint(short)
@@ -41,5 +42,15 @@ class StatusPanel:
         self.icon = icon
         self._update()
 
+    def set_description(self, text, *, optional=False):
+        # Keep recovery instructions. Only omit redundant hints above an
+        # action when they would push the button below the viewport.
+        self.hint = text if optional else None
+        self.page.set_description(text)
+        self._update()
+
     def _update(self, *_):
-        self.page.set_icon_name(None if self.view.get_current_breakpoint() else self.icon)
+        compact = self.view.get_current_breakpoint() is not None
+        self.page.set_icon_name(None if compact else self.icon)
+        if self.hint:
+            self.page.set_description("" if compact else self.hint)
