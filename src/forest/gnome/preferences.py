@@ -4,7 +4,7 @@ from gi.repository import Adw, Gtk
 from ..i18n import AUTO, EN_, ZH, language_as, resolve, tr
 
 
-_LANGUAGE_VALUES = (AUTO, ZH, EN_)
+LANGUAGE_VALUES = (AUTO, ZH, EN_)
 
 
 class PreviewPreferences(Adw.PreferencesDialog):
@@ -20,7 +20,7 @@ class PreviewPreferences(Adw.PreferencesDialog):
         )
         self.add(general)
 
-        today = Adw.PreferencesGroup(title=tr("今天"))
+        today = Adw.PreferencesGroup(title=tr("今日"))
         adjustment = Gtk.Adjustment(value=due_days, lower=1, upper=365, step_increment=1,
                                     page_increment=7)
         self.due = Adw.SpinRow.new(adjustment, 1.0, 0)
@@ -38,7 +38,7 @@ class PreviewPreferences(Adw.PreferencesDialog):
         sample_title = tr("语言示例：{language}")
         self.language = Adw.ComboRow(
             title=tr("界面语言"),
-            subtitle=tr("仅更新下方示例，不切换应用语言。"),
+            subtitle=tr("更改后立即切换界面语言。"),
             model=languages,
             selected=language,
         )
@@ -49,8 +49,8 @@ class PreviewPreferences(Adw.PreferencesDialog):
         general.add(interface)
 
         def show_language(index):
-            with language_as(resolve(_LANGUAGE_VALUES[index])):
-                sample = " · ".join((tr("联系人"), tr("今天"), tr("设置")))
+            with language_as(resolve(LANGUAGE_VALUES[index])):
+                sample = " · ".join((tr("联系人"), tr("今日"), tr("设置")))
             # A full-width title shows the selected value even if ComboRow
             # must ellipsize its inline value at larger text sizes.
             self.language_sample.set_title(sample_title.format(language=languages.get_string(index)))
@@ -58,9 +58,9 @@ class PreviewPreferences(Adw.PreferencesDialog):
 
         def on_language_changed(row, _):
             index = row.get_selected()
-            if index < len(_LANGUAGE_VALUES):
+            if index < len(LANGUAGE_VALUES):
                 show_language(index)
                 set_language(index)
 
-        show_language(language if 0 <= language < len(_LANGUAGE_VALUES) else 0)
+        show_language(language if 0 <= language < len(LANGUAGE_VALUES) else 0)
         self.language.connect("notify::selected", on_language_changed)

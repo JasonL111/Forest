@@ -91,7 +91,7 @@ def main():
                                      set_due_days=horizons.append)
     assert not preferences.get_search_enabled()
     assert preferences.get_visible_page_name() == "general"
-    assert "not the app language" in preferences.language.get_subtitle()
+    assert "Changes the interface language right away." == preferences.language.get_subtitle()
     preferences.language.set_selected(2)
     preferences.due.set_value(14)
     assert languages == [2] and horizons == [14]

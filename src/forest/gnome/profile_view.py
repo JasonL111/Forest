@@ -1,6 +1,8 @@
 """The read-only Profile pane in the GNOME contact detail."""
 from gi.repository import Adw, Gtk, Pango
 
+from ..i18n import tr, trn
+
 
 def _field_row(label: str, value: str) -> Adw.PreferencesRow:
     row = Adw.PreferencesRow(title=label, use_markup=False, activatable=False,
@@ -30,22 +32,41 @@ class ProfileView(Gtk.Box):
     def render(self, profile):
         self.clear()
         if profile is None:
-            self.append(Gtk.Label(label="Could not read this profile.", xalign=0, wrap=True))
+            self.append(Gtk.Label(label=tr("无法读取此资料。"), xalign=0, wrap=True))
             return
-        repeat = {"once": "One time", "weekly": "Weekly", "monthly": "Monthly", "yearly": "Yearly"}
+        repeat = {"once": tr("仅一次"), "weekly": tr("每周"), "monthly": tr("每月"), "yearly": tr("每年")}
         entries = []
         for entry in profile.important:
-            lead = (f"{entry.lead} day{'s' if entry.lead != 1 else ''} before"
-                    if entry.lead else "On the date")
-            entries.append((entry.title, f"{entry.date:%d %b %Y} · {repeat[entry.repeat]} · {lead}"))
+            lead = trn("提前 {n} 天提醒", entry.lead) if entry.lead else tr("当天")
+            day = tr("{year}年{month}月{day}日", year=entry.date.year,
+                     month=f"{entry.date.month:02}", day=f"{entry.date.day:02}")
+            entries.append((entry.title, f"{day} · {repeat[entry.repeat]} · {lead}"))
         if profile.unsupported_dates:
-            entries.append(("Some dates could not be displayed", "Stored data was not changed."))
-        for title, items in (("Basic Information", profile.basic), ("Important Dates", entries),
-                             ("Other", profile.other)):
+            entries.append((tr("部分日期无法显示"), tr("已存数据没有更改。")))
+        fields = {
+            "Aliases": tr("别名"),
+            "Tags": tr("标签"),
+            "Hometown": tr("家乡"),
+            "Birthday": tr("生日"),
+            "Age": tr("年龄"),
+            "Residence": tr("居住地"),
+            "Languages": tr("语言"),
+            "Email": tr("电子邮箱"),
+            "Phone": tr("电话"),
+            "Contact interval": tr("联系间隔"),
+            "Field": tr("领域"),
+            "Date met": tr("相识日期"),
+            "How you met": tr("相识方式"),
+            "Introduced by": tr("介绍人"),
+        }
+        for title, items in ((tr("基本信息"), profile.basic), (tr("重要日期"), entries),
+                             (tr("其他"), profile.other)):
             if items:
                 group = Adw.PreferencesGroup(title=title)
                 for label, value in items:
+                    if items is not entries:
+                        label = fields.get(label, label)
                     group.add(_field_row(label, value))
                 self.append(group)
         if self.get_first_child() is None:
-            self.append(Gtk.Label(label="No profile details yet.", xalign=0, wrap=True))
+            self.append(Gtk.Label(label=tr("暂无资料。"), xalign=0, wrap=True))
