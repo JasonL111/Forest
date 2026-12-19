@@ -116,7 +116,9 @@ def report_scaled_overflow(window, state, available):
 def assert_scaled_window_fits(window, state):
     assert window.get_surface().get_width() == 430, "Scaled smoke must remain at 430px"
     available = window.get_width()
-    widgets = [window.overlay, window.switcher_bar]
+    widgets = [window.overlay]
+    if not window.editing:
+        widgets.append(window.switcher_bar)
     if window.contact_views.get_mapped():
         widgets.append(window.contact_views)
     for widget in widgets:
@@ -127,7 +129,8 @@ def assert_scaled_window_fits(window, state):
             f"{state}: {widget.__gtype__.name} min={minimum}, "
             f"allocated={widget.get_width()}, client={available}"
         )
-    assert window.switcher_bar.get_mapped() and window.switcher_bar.get_reveal()
+    assert window.switcher_bar.get_mapped() == (not window.editing)
+    assert window.switcher_bar.get_reveal()
 
 
 def widget_descendants(widget):
@@ -182,21 +185,38 @@ def verify_language_switch(app):
             assert read(capture_view.draft.get_buffer()) == "A draft"
             assert capture_view.selected[0].get_active()
             assert not session.writes
+            for name in ("assistant", "capture", "today", "search"):
+                assert not window.lookup_action(name).get_enabled()
             if os.environ.get("FOREST_GNOME_SCREENSHOT_DIR"):
-                for name in ("contacts", "assistant", "capture"):
-                    window.views.set_visible_child_name(name)
-                    capture(window, f"forest-{lang}-{name}-360-150.png")
-                    assert window.get_surface().get_width() == 360
-                    minimum = window.overlay.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
-                    assert minimum <= window.get_width(), (name, lang, minimum)
-                    clipped = [label.get_text() for label in widget_descendants(window)
-                               if isinstance(label, Gtk.Label) and label.get_mapped()
-                               and label.get_layout().is_ellipsized()]
-                    assert not clipped, (name, lang, clipped)
+                # A separate reader can navigate without discarding the unsaved
+                # editor or weakening the 360px checks on the other two pages.
+                reader = ForestWindow(app, Session())
+                reader.set_default_size(360, 680)
+                reader.present()
+                settle_frames()
+                try:
+                    reader._set_language(index)
+                    reader.assistant_preview.change_reference("Mina Park", True)
+                    reader.capture_preview.draft.get_buffer().set_text("A draft")
+                    reader.capture_preview.review()
+                    for name in ("contacts", "assistant", "capture"):
+                        target = window if name == "contacts" else reader
+                        target.views.set_visible_child_name(name)
+                        capture(target, f"forest-{lang}-{name}-360-150.png")
+                        assert target.views.get_visible_child_name() == name
+                        assert target.get_surface().get_width() == 360
+                        minimum = target.overlay.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+                        assert minimum <= target.get_width(), (name, lang, minimum)
+                        clipped = [label.get_text() for label in widget_descendants(target)
+                                   if isinstance(label, Gtk.Label) and label.get_mapped()
+                                   and label.get_layout().is_ellipsized()]
+                        assert not clipped, (name, lang, clipped)
+                finally:
+                    reader.destroy()
         window._lock()
         window._set_language(1)
         window._apply_language()
-        assert window.status.get_title() == "资料库已锁定"
+        assert window.lock_page.get_title() == "资料库已锁定"
         assert not read(editor) and not window.pending and not capture_view.selected
         assert not read(assistant.question.get_buffer()) and not read(capture_view.draft.get_buffer())
     finally:
@@ -304,10 +324,10 @@ def verify():
             if not ctx.pending():
                 break
             ctx.iteration(False)
-        assert win.main_header.get_visible() and not win.switcher_bar.get_reveal()
-        assert isinstance(win.main_header.get_title_widget(), Adw.ViewSwitcher)
-        assert not win.list_header.get_show_start_title_buttons()
-        assert not win.detail_header.get_show_end_title_buttons()
+        assert win.detail_header.get_visible() and not win.switcher_bar.get_reveal()
+        assert isinstance(win.detail_header.get_title_widget(), Adw.ViewSwitcher)
+        assert win.list_header.get_show_start_title_buttons()
+        assert win.detail_header.get_show_end_title_buttons()
         assert win.lookup_action("preferences") is not None
         assert win.lookup_action("lock") is not None
         verify_help(win, app)
@@ -333,7 +353,7 @@ def verify():
             assert paintable.is_symbolic(), f"not a symbolic icon: {icon}"
             pixels = GdkPixbuf.Pixbuf.new_from_file(source.get_path())
             assert (pixels.get_width(), pixels.get_height()) == (16, 16)
-        assert isinstance(win.contact_switcher, Gtk.StackSwitcher)
+        assert isinstance(win.contact_switcher, Adw.ToggleGroup)
         for name, title in (("notes", "Notes"), ("profile", "Profile")):
             page = win.contact_views.get_page(win.contact_views.get_child_by_name(name))
             assert page.get_title() == title and not page.get_icon_name()
@@ -351,6 +371,9 @@ def verify():
         assistant.mode.set_selected(prompts.TASKS.index(prompts.ASK))
         assistant.question.get_buffer().set_text("Disposable input")
         assistant.start()
+        assert not assistant.source_id and not assistant.try_button.get_sensitive()
+        assistant.change_reference("Mina Park", True)
+        assistant.start()
         assistant.stop()
         assert not assistant.source_id and assistant.status.get_text() == "Simulation stopped"
         win.views.set_visible_child_name("capture")
@@ -358,7 +381,7 @@ def verify():
         capture_preview.load_sample()
         sample = read(capture_preview.draft.get_buffer())
         capture_preview.review()
-        assert capture_preview.get_visible_child_name() == "review"
+        assert capture_preview.pages.get_visible_page_tag() == "result"
         capture_preview.selected[0].set_active(True)
         assert capture_preview.selection_summary.get_text().startswith("1 selected")
         capture_preview.back()
@@ -415,10 +438,15 @@ def verify():
                   if isinstance(row, Adw.PreferencesRow)}
         assert set(fields) == {"Residence", "Affiliation"}
         assert not fields["Residence"].get_activatable()
-        value = fields["Residence"].get_child().get_last_child()
+        def subtitle_label(row):
+            assert row.has_css_class("property") and row.get_subtitle_selectable()
+            return next(label for label in widget_descendants(row)
+                        if isinstance(label, Gtk.Label) and label.get_text() == row.get_subtitle())
+
+        value = subtitle_label(fields["Residence"])
         assert value.get_text() == "Synthetic residence <a>"
         assert value.get_selectable() and not value.get_use_markup()
-        long_value = fields["Affiliation"].get_child().get_last_child()
+        long_value = subtitle_label(fields["Affiliation"])
         long_value.set_attributes(larger)
         assert long_value.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 300
         assert not win.lookup_action("edit").get_enabled()
@@ -439,7 +467,8 @@ def verify():
             settle_frames()
             confirmation = win.get_visible_dialog()
             assert isinstance(confirmation, Adw.AlertDialog)
-            assert confirmation.get_default_response() == "cancel"
+            assert confirmation.get_default_response() == ("cancel" if command == "lock" else "save")
+            assert confirmation.get_close_response() == "cancel"
             assert win.get_focus() is confirmation.get_default_widget()
             confirmation.close()
             settle_frames()
@@ -476,7 +505,8 @@ def verify():
         locked_attributes = win.reader.get_attributes()
         assert locked_attributes.get_iterator().get(Pango.AttrType.WEIGHT) is None
         assert assistant.locked and not assistant.references
-        assert capture_preview.get_visible_child_name() == "locked"
+        assert capture_preview.locked and not capture_preview.get_mapped()
+        assert win.lock_page.get_mapped() and not win.views.get_mapped()
         assert read(capture_preview.draft.get_buffer()) == "" and not capture_preview.selected
         assert read(assistant.question.get_buffer()) == "" and not assistant.source_id
         win.views.set_visible_child_name("today")
@@ -551,7 +581,7 @@ def verify():
                 narrow.list.emit("row-activated", narrow.rows[1])
                 capture(narrow, "forest-gnome-narrow.png")
                 assert narrow.split.get_collapsed(), "narrow capture was not adaptive"
-                assert not narrow.main_header.get_visible() and narrow.switcher_bar.get_reveal()
+                assert not narrow.detail_switcher.get_mapped() and narrow.switcher_bar.get_reveal()
                 assert narrow.list_header.get_show_start_title_buttons()
                 assert narrow.detail_header.get_show_end_title_buttons()
                 assert narrow.edit_button.get_mapped(), "narrow detail keeps its local edit control"
@@ -579,12 +609,12 @@ def verify():
                     narrow.lookup_action("cancel-edit").activate(None)
                     assert not narrow.editing
                     narrow.views.set_visible_child_name("capture")
-                    assert narrow.capture_preview.get_visible_child_name() == "compose"
+                    assert narrow.capture_preview.pages.get_visible_page_tag() == "compose"
                     settle_frames()
                     assert_scaled_window_fits(narrow, "Capture Draft")
                     narrow.capture_preview.review()
                     settle_frames()
-                    assert narrow.capture_preview.get_visible_child_name() == "review"
+                    assert narrow.capture_preview.pages.get_visible_page_tag() == "result"
                     assert_scaled_window_fits(narrow, "Capture Review")
                     narrow.capture_preview.back()
                     narrow.views.set_visible_child_name("contacts")
@@ -613,7 +643,7 @@ def verify():
                 narrow.capture_preview.load_sample()
                 narrow.capture_preview.review()
                 capture(narrow, "forest-gnome-capture-narrow.png")
-                assert narrow.capture_preview.get_visible_child_name() == "review"
+                assert narrow.capture_preview.pages.get_visible_page_tag() == "result"
                 assert narrow.capture_preview.selected[0].get_mapped()
                 narrow.views.set_visible_child_name("today")
                 assert narrow.today_view.get_visible_child_name() == "summary"

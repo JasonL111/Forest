@@ -13,7 +13,7 @@ from forest.gnome import assistant_preview
 
 from forest.gnome.window import ForestWindow
 from forest.llm import prompts
-from gnome_smoke import Session, capture
+from gnome_smoke import Session, capture, widget_descendants
 
 
 def wait_for(condition, message):
@@ -82,8 +82,9 @@ def verify():
             if mode == prompts.ASK:
                 assert assistant.references_group.get_next_sibling() == assistant.compose
                 assistant.try_button.emit("clicked")
-                wait_for(lambda: assistant.error.get_visible(), "Missing reference was not explained")
-                assert assistant.pages.get_visible_child_name() == "compose"
+                assert not assistant.try_button.get_sensitive() and not assistant.source_id
+                assert assistant.mode_help.get_text() and assistant.mode_help.get_visible()
+                assert assistant.pages.get_visible_page_tag() == "compose"
                 assistant.picker.popup()
                 assistant.options.get_first_child().emit("clicked")
                 assert len(assistant.references) == 1
@@ -95,10 +96,10 @@ def verify():
             assistant.try_button.emit("clicked")
             assert assistant.stop_button.get_visible()
             assert isinstance(assistant.spinner, Adw.Spinner) and assistant.spinner.get_visible()
-            wait_for(lambda: assistant.pages.get_visible_child_name() == "result",
+            wait_for(lambda: assistant.pages.get_visible_page_tag() == "result",
                      f"No result page after {mode}")
             assert not assistant.spinner.get_visible()
-            assert assistant.result.get_title() == result_title
+            assert assistant.result_page.get_title() == result_title
             assert assistant.answer.get_text() and assistant.answer.get_mapped()
             assert assistant.answer.is_focus()
             assert not assistant.answer.get_selection_bounds()[0], "A new result must not select all"
@@ -107,8 +108,8 @@ def verify():
                 capture(window, "forest-gnome-assistant-result-narrow.png")
             assistant.answer.select_region(0, 1)
             assert assistant.answer.get_selection_bounds()[0], "Users can still select reply text"
-            assistant.back_button.emit("clicked")
-            assert assistant.pages.get_visible_child_name() == "compose"
+            assert assistant.pages.pop()
+            assert assistant.pages.get_visible_page_tag() == "compose"
             assert buffer.get_text(*buffer.get_bounds(), True) == draft
             assert assistant.footer.get_visible()
 
@@ -122,12 +123,14 @@ def verify():
                 wait_for(lambda: assistant.answer.get_text() == long_result and assistant.answer.get_width() > 0,
                          "Long fictional result did not receive a GTK layout at 430px/150%")
                 capture(window, "forest-gnome-assistant-long-150-narrow.png")
-                assert_430(window, answer=assistant.answer, back_button=assistant.back_button)
+                back = next(w for w in widget_descendants(assistant.result_header)
+                            if isinstance(w, Gtk.Button) and w.get_mapped() and w.get_focusable())
+                assert_430(window, answer=assistant.answer, back_button=back)
                 assert assistant.answer.is_focus(), "Long result must receive initial keyboard focus"
-                tab_to(window, window, assistant.back_button, "Assistant Back to Prompt")
+                tab_to(window, window, back, "Assistant Back to Prompt")
         finally:
             settings.set_property("gtk-xft-dpi", font_dpi)
-        assistant.back_button.emit("clicked")
+        assert assistant.pages.pop()
         assistant.change_reference("Mina Park", True)
         for action in ("stop", "lock"):
             entered, release, finished = Event(), Event(), Event()
@@ -167,7 +170,7 @@ def verify():
                 wait_for(finished.is_set, "Synthetic worker did not observe cancellation")
                 assert observed[-1] is True
                 assert not assistant.source_id and not assistant.answer.get_text()
-                assert assistant.pages.get_visible_child_name() == "compose"
+                assert assistant.pages.get_visible_page_tag() == "compose"
                 assert assistant.references == ({"Mina Park"} if action == "stop" else set())
     finally:
         settings.set_property("gtk-label-select-on-focus", select_on_focus)

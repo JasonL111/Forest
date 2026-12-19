@@ -31,7 +31,7 @@ jobs:
       - name: Install GTK and virtual display
         run: |
           apt-get update -q
-          apt-get install -y --no-install-recommends ca-certificates python3-pip python3-venv python3-gi at-spi2-core gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei fonts-cantarell
+          apt-get install -y --no-install-recommends ca-certificates python3-pip python3-venv python3-gi at-spi2-core gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth xdotool dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei fonts-cantarell
           # Use a consistent font for the 150% layout checks. The
           # minimal runner otherwise falls back to a different sans face.
           mkdir -p "$RUNNER_TEMP/gnome-config/gtk-4.0"
@@ -81,6 +81,7 @@ jobs:
           GSETTINGS_BACKEND: memory
         run: |
           xvfb-run -a dbus-run-session -- python -B tests/gnome_smoke.py
+          xvfb-run -a dbus-run-session -- python -B tests/gnome_hig_keyboard.py
           xvfb-run -a dbus-run-session -- python -B tests/gnome_profile_smoke.py
           xvfb-run -a dbus-run-session -- python -B tests/gnome_capture_keyboard.py
           xvfb-run -a dbus-run-session -- python -B tests/gnome_assistant_preview.py

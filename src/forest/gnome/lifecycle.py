@@ -212,7 +212,7 @@ class NewContact(Adw.Dialog):
             else:
                 self.clear()
                 self.close()
-                w.search_toggle.set_active(False)
+                w.search.set_text("")
                 owner.refresh()
                 w._open_today_contact(key)
                 if w.key == key:

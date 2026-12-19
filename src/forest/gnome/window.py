@@ -18,6 +18,7 @@ from ..i18n import EN_, language, resolve, set_language, tr
 from .lifecycle import ContactActions
 from .accessibility import announce
 from .today_view import TodayView
+from .navigation import StatusPanel
 from .assistant_preview import AssistantPreview
 from .capture_filing import Filing
 from .capture_preview import CapturePreview
@@ -45,6 +46,7 @@ class ForestWindow(Adw.ApplicationWindow):
 
     def __init__(self, app: Adw.Application, session: Session, *, today=date.today, library_flow=None) -> None:
         super().__init__(application=app, title="Forest", default_width=960, default_height=680)
+        self.set_size_request(360, 294)
         self.session = session
         self.library_flow = library_flow
         self.contacts_ui = None
@@ -78,28 +80,18 @@ class ForestWindow(Adw.ApplicationWindow):
                                        "forest-preview-contacts-symbolic")
         chrome = Adw.ToolbarView()
         chrome.set_content(self.views)
-        self.main_header = Adw.HeaderBar()
-        self.main_header.set_title_widget(
-            Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE))
-        self.main_header.pack_end(self._app_menu())
-        chrome.add_top_bar(self.main_header)
         self.switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
         chrome.add_bottom_bar(self.switcher_bar)
         self.overlay.set_child(chrome)
-        breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 760sp"))
-        breakpoint.add_setter(self.main_header, "visible", False)
+        breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 850sp"))
         breakpoint.add_setter(self.split, "collapsed", True)
         breakpoint.add_setter(self.switcher_bar, "reveal", True)
         self.add_breakpoint(breakpoint)
 
         list_view = Adw.ToolbarView()
-        self.list_header = list_header = Adw.HeaderBar(
-            title_widget=Adw.WindowTitle(),
-            show_start_title_buttons=False, show_end_title_buttons=False)
-        self._narrow_chrome(list_header, breakpoint)
-        self.search_toggle = Gtk.ToggleButton(icon_name="system-search-symbolic")
-        list_header.pack_end(self.search_toggle)
-        list_view.add_top_bar(list_header)
+        self.list_header = Adw.HeaderBar(title_widget=Adw.WindowTitle())
+        self.list_header.pack_end(self._app_menu())
+        list_view.add_top_bar(self.list_header)
         self.sidebar = Adw.NavigationPage.new(list_view, tr("联系人"))
         self.split.set_sidebar(self.sidebar)
 
@@ -107,18 +99,11 @@ class ForestWindow(Adw.ApplicationWindow):
         list_view.set_content(side)
         self.search = Gtk.SearchEntry(margin_start=8,
                                       margin_end=8, margin_top=4, margin_bottom=4)
+        self.search.connect("search-started", self._start_typing)
         self.search.connect("search-changed", lambda *_: self._filter())
         self.search.connect("stop-search", lambda *_: self._close_search())
         self.search.connect("activate", self._activate_search_match)
-        self.search_bar = Gtk.SearchBar()
-        self.search_bar.set_child(self.search)
-        self.search_bar.connect_entry(self.search)
-        self.search_toggle.bind_property("active", self.search_bar, "search-mode-enabled",
-                                         GObject.BindingFlags.BIDIRECTIONAL)
-        self.search_bar.connect("notify::search-mode-enabled", self._search_mode_changed)
-        self.search_toggle.connect("toggled", lambda button: self.search.grab_focus()
-                                   if button.get_active() else None)
-        side.append(self.search_bar)
+        side.append(self.search)
         self.sidebar_stack = Gtk.Stack(vexpand=True)
         side.append(self.sidebar_stack)
         scrolling = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -126,27 +111,34 @@ class ForestWindow(Adw.ApplicationWindow):
         self.list_status = Adw.StatusPage()
         self.list_status.add_css_class("compact")
         self.clear_search = Gtk.Button(halign=Gtk.Align.CENTER)
-        self.clear_search.connect("clicked", lambda *_: self.search.set_text(""))
+        self.clear_search.add_css_class("pill")
+        self.clear_search.connect("clicked", lambda *_: self._close_search())
         self.list_status.set_child(self.clear_search)
-        self.sidebar_stack.add_named(self.list_status, "status")
+        self.list_panel = StatusPanel(self.list_status)
+        self.sidebar_stack.add_named(self.list_panel.view, "status")
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE,
                                 margin_start=8, margin_end=8, margin_top=6, margin_bottom=8)
         self.list.add_css_class("navigation-sidebar")
         self.list.connect("row-activated", self._activate)
         scrolling.set_child(self.list)
+        self.search.set_key_capture_widget(self.list)
+        if hasattr(session, "create_contact"):
+            self.new_contact = Gtk.Button(icon_name="list-add-symbolic", action_name="win.new-contact")
+            self.list_header.pack_start(self.new_contact)
+            self.create_first = Gtk.Button(action_name="win.new-contact", halign=Gtk.Align.CENTER,
+                                           css_classes=["pill", "suggested-action"])
 
         detail = Adw.ToolbarView()
-        self.detail_header = detail_header = Adw.HeaderBar(
-            show_start_title_buttons=False, show_end_title_buttons=False)
-        self.heading = Adw.WindowTitle(title="Forest", visible=False)
-        detail_header.set_title_widget(self.heading)
-        self._narrow_chrome(detail_header, breakpoint)
-        breakpoint.add_setter(self.heading, "visible", True)
+        self.detail_header = detail_header = Adw.HeaderBar()
+        self.heading = Adw.WindowTitle()
+        self.detail_switcher = Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE)
+        detail_header.set_title_widget(self.detail_switcher)
         self.save_button = Gtk.Button(action_name="win.save")
         self.save_button.add_css_class("suggested-action")
         self.save_button.set_visible(False)
         detail_header.pack_end(self.save_button)
-        self.edit_button = Gtk.Button(action_name="win.edit", visible=False)
+        self.edit_button = Gtk.Button(action_name="win.edit", visible=False,
+                                      icon_name="document-edit-symbolic")
         detail_header.pack_end(self.edit_button)
         self.cancel_button = Gtk.Button(action_name="win.cancel-edit", visible=False)
         detail_header.pack_start(self.cancel_button)
@@ -158,7 +150,7 @@ class ForestWindow(Adw.ApplicationWindow):
         detail.set_content(self.stack)
         self.status = Adw.StatusPage(icon_name="system-users-symbolic", title=tr("选择一位联系人"),
                                      description=tr("选择联系人以阅读或编辑笔记。"))
-        self.stack.add_named(self.status, "status")
+        self.stack.add_named(StatusPanel(self.status).view, "status")
         scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.stack.add_named(scroll, "note")
         clamp = Adw.Clamp(maximum_size=640, tightening_threshold=540)
@@ -187,7 +179,9 @@ class ForestWindow(Adw.ApplicationWindow):
         # impose its width on Profile at larger system text sizes.
         self.contact_views = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
                                        valign=Gtk.Align.START)
-        self.contact_switcher = Gtk.StackSwitcher(stack=self.contact_views, halign=Gtk.Align.START)
+        self.contact_switcher = Adw.ToggleGroup(halign=Gtk.Align.START)
+        for section in ("notes", "profile"):
+            self.contact_switcher.add(Adw.Toggle(name=section))
         note.append(self.contact_switcher)
         note.append(self.contact_views)
         notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -195,6 +189,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_view = ProfileView()
         self.contact_views.add_titled(self.profile_view, "profile", tr("资料"))
         self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
+        self.contact_switcher.bind_property("active-name", self.contact_views, "visible-child-name",
+                                            GObject.BindingFlags.BIDIRECTIONAL)
         self.profile_editor = ProfileEditor(self)
         self.note_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
                                     valign=Gtk.Align.START, vexpand=False)
@@ -211,19 +207,20 @@ class ForestWindow(Adw.ApplicationWindow):
         self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True, yalign=0, valign=Gtk.Align.START)
         self.note_stack.add_named(self.reader, "read")
-        self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=12,
+        self.editor = Gtk.TextView(accepts_tab=False, wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=12,
                                    bottom_margin=12, left_margin=12, right_margin=12,
                                    valign=Gtk.Align.START, height_request=250)
         self.editor.add_css_class("card")
         self._reset_editor("")
         self.note_stack.add_named(self.editor, "edit")
         editor_keys = Gtk.EventControllerKey()
+        editor_keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         editor_keys.connect("key-pressed", self._editor_key_pressed)
-        self.editor.add_controller(editor_keys)
+        self.add_controller(editor_keys)
         self.note_stack.set_visible_child_name("read")
 
         self.save_action = self._action(app, "save", [ACCELS["save"]], self._save)
-        self.edit_action = self._action(app, "edit", [], self._begin_edit)
+        self.edit_action = self._action(app, "edit", [ACCELS["edit"]], self._begin_edit)
         self.cancel_action = self._action(app, "cancel-edit", [], self._request_cancel_edit)
         self.split.connect("notify::show-content", self._on_detail_visibility)
         self.lock_action = self._action(app, "lock", [ACCELS["lock"]], self._ask_lock)
@@ -236,7 +233,7 @@ class ForestWindow(Adw.ApplicationWindow):
                                  (self.views, "visible-child-name")):
                 widget.connect("notify::" + prop, lambda *_: self.contacts_ui.update())
         today_shell = Adw.ToolbarView()
-        today_shell.add_top_bar(self._narrow_only_header("today", breakpoint))
+        today_shell.add_top_bar(self._page_header("today", breakpoint))
         self.today_view = TodayView(self._open_today_contact, self._focus_search, ui_language=language())
         if self.followups:
             self.today_view.decorate = self.followups.decorate
@@ -251,9 +248,8 @@ class ForestWindow(Adw.ApplicationWindow):
             self.connect("unrealize", lambda *_: self.assistant_preview.lock())
         else:
             self.assistant_preview = AssistantPreview()
-        assistant_shell = Adw.ToolbarView()
-        assistant_shell.add_top_bar(self._narrow_only_header("assistant", breakpoint))
-        assistant_shell.set_content(self.assistant_preview)
+        assistant_shell = self.assistant_preview
+        assistant_shell.root_bar.add_top_bar(self._page_header("assistant", breakpoint))
         self.views.add_titled_with_icon(assistant_shell, "assistant", tr("助手"),
                                        "forest-preview-assistant-symbolic")
         self.capture_preview = CapturePreview(
@@ -265,9 +261,8 @@ class ForestWindow(Adw.ApplicationWindow):
             filed=self.reload_contacts,
         )
         self.connect("unrealize", lambda *_: self.capture_preview.lock())
-        capture_shell = Adw.ToolbarView()
-        capture_shell.add_top_bar(self._narrow_only_header("capture", breakpoint))
-        capture_shell.set_content(self.capture_preview)
+        capture_shell = self.capture_preview
+        capture_shell.root_bar.add_top_bar(self._page_header("capture", breakpoint))
         self.views.add_titled_with_icon(capture_shell, "capture", tr("速记"),
                                        "forest-preview-capture-symbolic")
         self._translate_controls()
@@ -287,6 +282,7 @@ class ForestWindow(Adw.ApplicationWindow):
         for page in PAGES:
             self._action(app, page, [ACCELS[page]], lambda name=page: self.views.set_visible_child_name(name))
         self.connect("close-request", self._close)
+        self._sync_navigation()
 
     def _clear_rows(self):
         for row in self.rows:
@@ -302,10 +298,11 @@ class ForestWindow(Adw.ApplicationWindow):
         self.read_failed = False
         try:
             for c in self.session.contacts():
-                row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
-                                    use_markup=False, title_lines=1, subtitle_lines=1)
-                row.avatar = Adw.Avatar(size=28, text=c.name, show_initials=True,
-                                          valign=Gtk.Align.CENTER)
+                row = Adw.ActionRow(use_markup=False, activatable=True)
+                row.set_title(c.name)
+                row.set_subtitle(c.subtitle)
+                row.avatar = Adw.Avatar(size=36, text=c.name, show_initials=True,
+                                        valign=Gtk.Align.CENTER)
                 row.add_prefix(row.avatar)
                 row.contact = c
                 self.rows.append(row)
@@ -314,7 +311,10 @@ class ForestWindow(Adw.ApplicationWindow):
                     self.list.select_row(row)
         except Exception:
             self.read_failed = True
-            self._toast(tr("无法读取联系人。"))
+            if self.rows:
+                self._toast(tr("无法读取联系人。"))
+            else:
+                announce(self, tr("无法读取联系人。"))
         self._filter()
 
     def _clear_contact(self):
@@ -329,13 +329,14 @@ class ForestWindow(Adw.ApplicationWindow):
         self.identity_avatar.set_text("")
         self.identity_subtitle.set_text("")
         self.identity_subtitle.set_visible(False)
-        self.heading.set_title("Forest")
+        self.heading.set_title("")
         self.stack.set_visible_child_name("status")
 
     def _navigation_titles(self, *_args):
         # Four equal-width tabs share 360 px at large text sizes. Keep the
         # full page headings and use short English captions in the bottom bar.
         compact = self.split.get_collapsed() and language() == EN_
+        self._sync_navigation()
         self.views.get_page(self.split).set_title(tr("通讯录") if compact else tr("联系人"))
         for name, title in (("today", tr("今日")), ("assistant", tr("助手")), ("capture", tr("速记"))):
             self.page_headers[name].set_title(title)
@@ -369,26 +370,39 @@ class ForestWindow(Adw.ApplicationWindow):
                 menu.get_menu_model().prepend_section(None, section)
         self._navigation_titles()
         self.sidebar.set_title(tr("联系人"))
-        self.list_header.get_title_widget().set_title(tr("联系人"))
-        self.search_toggle.set_tooltip_text(tr("搜索联系人"))
         self.search.set_placeholder_text(tr("搜索联系人"))
-        for widget in (self.search_toggle, self.search):
-            widget.update_property([Gtk.AccessibleProperty.LABEL], [tr("搜索联系人")])
+        self.search.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                                    [tr("搜索联系人"), tr("输入姓名或职务，按回车打开首个结果")])
+        self.edit_button.set_tooltip_text(tr("编辑笔记"))
+        self.edit_button.update_property([Gtk.AccessibleProperty.LABEL], [tr("编辑笔记")])
+        self.cancel_button.set_tooltip_text(tr("取消编辑"))
+        self.save_button.set_tooltip_text(tr("保存"))
+        for button, description in ((self.edit_button, tr("按 Ctrl+S 保存，按 Esc 取消编辑")),
+                                    (self.save_button, tr("保存更改至资料库")),
+                                    (self.cancel_button, tr("已保存的笔记不会改变。")),
+                                    (self.clear_search, tr("显示所有联系人"))):
+            button.update_property([Gtk.AccessibleProperty.DESCRIPTION], [description])
+        if self.contacts_ui:
+            self.new_contact.set_tooltip_text(tr("新建联系人…"))
+            self.new_contact.update_property([Gtk.AccessibleProperty.LABEL], [tr("新建联系人…")])
+            self.create_first.set_label(tr("新建联系人…"))
         for button, label in ((self.clear_search, tr("清除搜索")), (self.save_button, tr("保存")),
-                              (self.edit_button, tr("编辑")), (self.cancel_button, tr("取消"))):
+                              (self.cancel_button, tr("取消"))):
             button.set_label(label)
-            button.update_property([Gtk.AccessibleProperty.LABEL], [label])
         self.contact_switcher.update_property([Gtk.AccessibleProperty.LABEL], [tr("联系人分区")])
-        self.editor.update_property([Gtk.AccessibleProperty.LABEL], [tr("笔记")])
-        notes = self.contact_views.get_child_by_name("notes")
-        self.contact_views.get_page(notes).set_title(tr("笔记"))
-        self.contact_views.get_page(self.profile_view).set_title(tr("资料"))
+        self.reader.update_property([Gtk.AccessibleProperty.LABEL], [tr("笔记")])
+        self.editor.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                                    [tr("笔记"), tr("按 Ctrl+S 保存，按 Esc 取消编辑")])
+        for name, title in (("notes", tr("笔记")), ("profile", tr("资料"))):
+            page = self.contact_views.get_page(self.contact_views.get_child_by_name(name))
+            page.set_title(title)
+            self.contact_switcher.get_toggle_by_name(name).set_label(title)
         if self.activity:
             self.activity.render()
             self.followups.render()
 
     def _app_menu(self) -> Gtk.MenuButton:
-        button = Gtk.MenuButton(icon_name="open-menu-symbolic")
+        button = Gtk.MenuButton(icon_name="open-menu-symbolic", primary=True)
         self.menus.append(button)
         return button
 
@@ -401,20 +415,46 @@ class ForestWindow(Adw.ApplicationWindow):
                 button.popup()
                 break
 
-    def _narrow_chrome(self, header: Adw.HeaderBar, breakpoint: Adw.Breakpoint) -> None:
-        menu = self._app_menu()
-        menu.set_visible(False)
-        header.pack_end(menu)
-        breakpoint.add_setter(menu, "visible", True)
-        breakpoint.add_setter(header, "show-start-title-buttons", True)
-        breakpoint.add_setter(header, "show-end-title-buttons", True)
-
-    def _narrow_only_header(self, name: str, breakpoint: Adw.Breakpoint) -> Adw.HeaderBar:
-        self.page_headers[name] = Adw.WindowTitle()
-        header = Adw.HeaderBar(title_widget=self.page_headers[name], visible=False)
+    def _page_header(self, name, breakpoint):
+        title = self.page_headers[name] = Adw.WindowTitle()
+        switcher = Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE)
+        header = Adw.HeaderBar(title_widget=switcher)
         header.pack_end(self._app_menu())
-        breakpoint.add_setter(header, "visible", True)
+        breakpoint.add_setter(header, "title-widget", title)
         return header
+
+    def _sync_navigation(self):
+        # Protect both the note editor and pending profile changes, including
+        # keyboard navigation and the split view's swipe-to-go-back gesture.
+        busy = self.editing or bool(self.pending)
+        enabled = not busy and not self.locked
+        narrow = self.split.get_collapsed()
+        focus = self.get_focus()
+        if busy and focus and focus.is_ancestor(self.sidebar):
+            self.set_focus(None)
+        self.sidebar.set_sensitive(enabled)
+        self.detail.set_can_pop(not busy)
+        self.detail_header.set_show_back_button(not busy)
+        self.detail_header.set_show_start_title_buttons(not busy)
+        self.detail_header.set_show_end_title_buttons(not busy)
+        self.detail_header.set_title_widget(self.heading if narrow or busy else self.detail_switcher)
+        edit_title = tr("编辑") if narrow else tr("编辑笔记")
+        self.heading.set_title(edit_title if self.editing else "")
+        self.list_header.get_title_widget().set_title(tr("联系人") if narrow else "Forest")
+        self.switcher_bar.set_sensitive(enabled)
+        self.switcher_bar.set_visible(enabled)
+        self.detail_switcher.set_sensitive(enabled)
+        self.search_action.set_enabled(enabled)
+        if busy and self.key is not None and not self.split.get_show_content():
+            self.split.set_show_content(True)
+        for name in (*PAGES, "new-contact", "trash", "menu"):
+            action = self.lookup_action(name)
+            if action:
+                action.set_enabled(enabled or (self.locked and name == "menu"))
+        if self.contacts_ui:
+            self.contacts_ui.update()
+            if busy:
+                self.lookup_action("trash-contact").set_enabled(False)
 
     def _preferences(self) -> None:
         if self.locked or self.preferences:
@@ -442,12 +482,12 @@ class ForestWindow(Adw.ApplicationWindow):
         self._translate_controls()
         self._filter()
         if self.locked:
-            self.status.set_title(tr("资料库已锁定"))
-            self.status.set_description(tr("关闭此窗口以退出资料库。"))
+            self.lock_page.set_title(tr("资料库已锁定"))
+            self.lock_page.set_description(tr("关闭此窗口以退出资料库。"))
         else:
             self.detail.set_title(tr("联系人详情"))
             if self.key is not None:
-                self._update_heading()
+                self._sync_navigation()
                 if not self.editing and not self.saved:
                     self._render_reader(tr("暂无笔记。"))
                 if self.contact_views.get_visible_child_name() == "profile":
@@ -463,6 +503,9 @@ class ForestWindow(Adw.ApplicationWindow):
         self._refresh_today()
 
     def _view_changed(self, *_args) -> None:
+        if self.editing or self.pending or self.locked:
+            self.views.set_visible_child_name("contacts")
+            return
         if self.views.get_visible_child_name() != "capture":
             self.capture_preview._cancel_background()
         if self.views.get_visible_child_name() != "assistant":
@@ -504,25 +547,26 @@ class ForestWindow(Adw.ApplicationWindow):
     def _toast(self, title: str) -> None:
         self.overlay.add_toast(Adw.Toast.new(title))
 
+    def _start_typing(self, entry):
+        entry.grab_focus()
+        entry.set_position(-1)
+
     def _focus_search(self) -> None:
-        if not self.locked:
+        if self.search_action.get_enabled():
             self.views.set_visible_child_name("contacts")
             self.search_opening = True
             try:
                 self.split.set_show_content(False)
-                self.search_toggle.set_active(True)
                 self.search.grab_focus()
             finally:
                 self.search_opening = False
 
     def _close_search(self) -> None:
-        self.search_toggle.set_active(False)
-        self.search_toggle.grab_focus()
-
-    def _search_mode_changed(self, bar, _property) -> None:
-        if not bar.get_search_mode():
-            self.search.set_text("")
-            self._filter()
+        self.search.set_text("")
+        self._filter()
+        row = self.list.get_selected_row() or self.list.get_row_at_index(0)
+        if row:
+            row.grab_focus()
 
     def _activate_search_match(self, _entry) -> None:
         # Gtk.SearchEntry debounces search-changed, but Enter is immediate.
@@ -540,27 +584,24 @@ class ForestWindow(Adw.ApplicationWindow):
             row.set_visible(visible)
             count += visible
         if self.locked:
-            self.list_status.set_icon_name("changes-prevent-symbolic")
-            self.list_status.set_title(tr("资料库已锁定"))
-            self.list_status.set_description("")
-        elif self.read_failed and not self.rows:
-            self.list_status.set_icon_name("dialog-warning-symbolic")
+            return
+        if self.read_failed and not self.rows:
+            self.list_panel.set_icon_name("dialog-warning-symbolic")
             self.list_status.set_title(tr("无法读取联系人"))
             self.list_status.set_description(tr("请关闭并重新打开资料库后再试。"))
         else:
-            self.list_status.set_icon_name("system-search-symbolic" if query else
+            self.list_panel.set_icon_name("system-search-symbolic" if query else
                                            "system-users-symbolic")
             self.list_status.set_title(tr("没有匹配的联系人") if query else tr("暂无联系人"))
             self.list_status.set_description(tr("请换个关键词试试。") if query else
                                               tr("此资料库还没有联系人。"))
-        self.clear_search.set_visible(not self.locked and bool(self.rows) and bool(query))
+        can_create = not self.rows and not self.read_failed and hasattr(self, "create_first")
+        self.list_status.set_child(self.create_first if can_create else self.clear_search)
+        self.clear_search.set_visible(bool(self.rows) and bool(query))
         self.sidebar_stack.set_visible_child_name("contacts" if count else "status")
-        if self.key is None and not self.locked:
-            self.status.set_title(tr("选择一位联系人") if count else
-                                  (tr("没有匹配的联系人") if query else tr("暂无联系人")))
-            self.status.set_description(tr("选择联系人以阅读或编辑笔记。") if count else
-                                        (tr("请换个关键词试试。") if query else
-                                         tr("此资料库还没有联系人。")))
+        if self.key is None:
+            self.status.set_title(tr("选择一位联系人"))
+            self.status.set_description(tr("选择联系人以阅读或编辑笔记。"))
 
     def _reset_editor(self, text: str) -> None:
         # Replacing the buffer detaches its undo/redo history and selection from
@@ -589,18 +630,19 @@ class ForestWindow(Adw.ApplicationWindow):
             self.pending.pop(self.key, None)
         else:
             self.pending[self.key] = text
-        self._set_save_available(self.key in self.pending)
+        self.save_action.set_enabled(self.key in self.pending)
 
     def _activate(self, _list, row) -> None:
-        if self.locked or row.contact is None:
+        if self.locked or row.contact is None or (self.editing and not self.pending):
             return
         c = row.contact
         if c.key == self.key:
             self.split.set_show_content(True)
             return
         if self.key in self.pending:
-            self._confirm(tr("要放弃未保存的更改吗？"), tr("如需保留更改，请先保存笔记再切换联系人。"),
-                          tr("放弃更改"), lambda: self._discard_and_activate(row))
+            self._confirm(tr("要保存更改吗？"), tr("未保存的更改将丢失。"),
+                          tr("放弃"), lambda: self._discard_and_activate(row),
+                          after_save=lambda: self._activate(self.list, row))
             previous = next((r for r in self.rows if r.contact.key == self.key), None)
             self.list.select_row(previous)
             return
@@ -679,7 +721,6 @@ class ForestWindow(Adw.ApplicationWindow):
             self.activity.render()
         if self.contacts_ui:
             self.contacts_ui.update()
-        self._update_heading()
         self._reset_editor("")
         self._render_reader((self.saved or tr("暂无笔记。")) if self.key is not None else "")
         if self.saved:
@@ -688,6 +729,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self.reader.add_css_class("dim-label")
         self.note_stack.set_visible_child_name("read")
         self.contact_switcher.set_sensitive(not self.locked)
+        self.contact_switcher.set_visible(True)
         self.edit_action.set_enabled(self.key is not None and not self.locked and
                                      self.contact_views.get_visible_child_name() == "notes")
         self.edit_button.set_visible(self.edit_action.get_enabled())
@@ -696,15 +738,18 @@ class ForestWindow(Adw.ApplicationWindow):
         self._set_save_available(False)
 
     def _begin_edit(self) -> None:
-        if self.key is None or self.locked or self.editing:
+        if (self.key is None or self.locked or self.editing
+                or self.views.get_visible_child_name() != "contacts"
+                or (self.split.get_collapsed() and not self.split.get_show_content())):
             return
         self.editing = True
         if self.activity:
             self.activity.render()
         if self.contacts_ui:
             self.contacts_ui.update()
-        self._update_heading()
         self.contact_switcher.set_sensitive(False)
+        self.contact_switcher.set_visible(False)
+        self._set_save_available(False)
         self._reset_editor(self.saved)
         self._render_reader("")
         self.note_stack.set_visible_child_name("edit")
@@ -715,7 +760,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.editor.grab_focus()
 
     def _editor_key_pressed(self, _controller, keyval, _keycode, _state) -> bool:
-        if keyval != Gdk.KEY_Escape or not self.editing:
+        if keyval != Gdk.KEY_Escape or not self.editing or self.get_visible_dialog():
             return False
         self._request_cancel_edit()
         return True
@@ -725,7 +770,7 @@ class ForestWindow(Adw.ApplicationWindow):
             return
         if self.key in self.pending:
             self._confirm(tr("要放弃未保存的更改吗？"), tr("已保存的笔记不会改变。"),
-                          tr("放弃更改"), self._finish_edit)
+                          tr("放弃"), self._finish_edit)
         else:
             self._finish_edit()
 
@@ -737,10 +782,9 @@ class ForestWindow(Adw.ApplicationWindow):
     def _on_detail_visibility(self, split, _property) -> None:
         if split.get_show_content():
             return
-        # Native Back keeps a dirty draft in its current contact. Selecting a
-        # different contact still requires explicit discard or saving it first.
-        if self.editing and self.key not in self.pending:
-            self._show_reading()
+        if (self.editing or self.pending) and not self.locked:
+            split.set_show_content(True)
+            return
         if (split.get_collapsed() and not self.search_opening and not self.locked
                 and self.views.get_visible_child_name() == "contacts"):
             row = self.list.get_selected_row()
@@ -751,21 +795,13 @@ class ForestWindow(Adw.ApplicationWindow):
         if (not self.locked and self.split.get_collapsed() and not self.split.get_show_content()
                 and self.views.get_visible_child_name() == "contacts"
                 and row is self.list.get_selected_row() and row.get_mapped()):
-            focused = self.get_focus()
-            if focused is not self.search and not (
-                    focused is not None and focused.is_ancestor(self.search)):
-                row.grab_focus()
+            row.grab_focus()
         return False
-
-    def _update_heading(self) -> None:
-        # The navigation page retains its accessible title. Avoid repeating it
-        # between Cancel and Save in the narrow header while editing.
-        if self.key is not None:
-            self.heading.set_title("" if self.editing else tr("联系人详情"))
 
     def _set_save_available(self, available: bool) -> None:
         self.save_action.set_enabled(available)
-        self.save_button.set_visible(available)
+        self.save_button.set_visible(available or self.editing)
+        self._sync_navigation()
 
     def _save(self) -> None:
         if self.locked or self.key is None or self.key not in self.pending:
@@ -777,16 +813,19 @@ class ForestWindow(Adw.ApplicationWindow):
         try:
             self.session.save(self.key, text)
         except Exception:
-            self._toast(tr("无法保存笔记。更改仍在此处。"))
+            message = tr("无法保存笔记。更改仍在此处。")
+            self._toast(message)
+            announce(self, message)
             return
         self.saved = text
         self._finish_edit()
         self._toast(tr("笔记已保存"))
+        announce(self, tr("笔记已保存"))
 
     def _ask_lock(self) -> None:
         if self.pending:
             self._confirm(tr("要锁定资料库吗？"), tr("未保存的更改将会丢失。"),
-                          tr("锁定资料库"), self._lock)
+                          tr("锁定"), self._lock)
         else:
             self._lock()
 
@@ -814,21 +853,25 @@ class ForestWindow(Adw.ApplicationWindow):
             self.contacts_ui.lock()
         self._clear_contact()
         self._clear_rows()
+        self.search.set_enable_undo(False)
         self.search.set_text("")
-        self.search_toggle.set_active(False)
         self.search.set_sensitive(False)
-        self.search_toggle.set_sensitive(False)
-        self.search_action.set_enabled(False)
         self.lock_action.set_enabled(False)
-        self._filter()
-        self._set_save_available(False)
         self.detail.set_title("Forest")
-        self.status.set_icon_name("changes-prevent-symbolic")
         self._refresh_today()
-        self.status.set_title(tr("资料库已锁定"))
-        self.status.set_description(tr("关闭此窗口以退出资料库。"))
-        self.stack.set_visible_child_name("status")
-        self.split.set_show_content(True)
+        # Retire the whole browsing surface, including transient overlays.
+        # Private libraries then return to their existing Unlock landing page.
+        locked = Adw.ToolbarView()
+        header = Adw.HeaderBar()
+        menu = self._app_menu()
+        translate_menu(menu)
+        header.pack_end(menu)
+        locked.add_top_bar(header)
+        self.lock_page = Adw.StatusPage(icon_name="changes-prevent-symbolic",
+                                        title=tr("资料库已锁定"),
+                                        description=tr("关闭此窗口以退出资料库。"))
+        locked.set_content(StatusPanel(self.lock_page).view)
+        self.set_content(locked)
         if self.library_flow and show_landing:
             # The old accessible disappears on lock. Wait until the new
             # window has reached AT-SPI and skip if already unlocked.
@@ -847,18 +890,45 @@ class ForestWindow(Adw.ApplicationWindow):
     def _close(self, *_args) -> bool:
         if not self.pending:
             return False
-        self._confirm(tr("不保存就关闭吗？"), tr("未保存的更改将会丢失。"),
-                      tr("放弃更改"), self.destroy)
+        self._confirm(tr("要保存更改吗？"), tr("未保存的更改将丢失。"),
+                      tr("放弃"), self.destroy, after_save=self.destroy)
         return True
 
-    def _confirm(self, heading, body, confirm, callback) -> None:
+    def _confirm(self, heading, body, confirm, callback, *, after_save=None) -> None:
         dialog = Adw.AlertDialog(heading=heading, body=body)
         dialog.add_response("cancel", tr("取消"))
-        dialog.add_response("confirm", confirm)
-        dialog.set_response_appearance("confirm", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.set_default_response("cancel")
+        if after_save and self.get_height() < 400 and self.get_width() < 540:
+            # Short AdwAlertDialogs force a single response row. Give
+            # Discard a separate line so all three labels fit at 150%.
+            discard = Gtk.Button(label=confirm, css_classes=["destructive-action", "flat"])
+
+            def discard_changes(_):
+                dialog.close()
+                if not self.locked:
+                    callback()
+
+            discard.connect("clicked", discard_changes)
+            dialog.set_extra_child(discard)
+        else:
+            dialog.add_response("confirm", confirm)
+            dialog.set_response_appearance("confirm", Adw.ResponseAppearance.DESTRUCTIVE)
+        if after_save:
+            dialog.add_response("save", tr("保存"))
+            dialog.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("save" if after_save else "cancel")
         dialog.set_close_response("cancel")
-        dialog.connect("response", lambda _, response: callback() if response == "confirm" else None)
+
+        def respond(_, response):
+            if self.locked:
+                return
+            if response == "confirm":
+                callback()
+            elif response == "save" and after_save:
+                self._save()
+                if not self.pending:
+                    after_save()
+
+        dialog.connect("response", respond)
         dialog.present(self)
         # Stacked responses can otherwise focus the destructive button on Enter.
         if default := dialog.get_default_widget():

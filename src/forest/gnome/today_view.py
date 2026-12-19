@@ -3,6 +3,7 @@ from datetime import date
 
 from gi.repository import Adw, Gtk
 
+from .navigation import StatusPanel
 from ..i18n import EN_, language_as, resolve, tr
 
 
@@ -54,11 +55,11 @@ class TodayView(Gtk.Stack):
         self.status.add_css_class("compact")
         with language_as(self.ui_language):
             self.find_button = Gtk.Button(label=tr("查找联系人"), halign=Gtk.Align.CENTER)
+        self.find_button.add_css_class("pill")
         self.find_button.connect("clicked", lambda *_: find_contacts())
         self.status.set_child(self.find_button)
-        status_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        status_scroll.set_child(self.status)
-        self.add_named(status_scroll, "status")
+        self.panel = StatusPanel(self.status)
+        self.add_named(self.panel.view, "status")
 
     def render(self, day, summary=None, *, locked=False, unavailable=False):
         with language_as(self.ui_language):
@@ -68,7 +69,7 @@ class TodayView(Gtk.Stack):
         while child := self.groups.get_first_child():
             self.groups.remove(child)
         if locked or unavailable or summary is None or (summary.empty() and not summary.bad_fields):
-            self.status.set_icon_name("changes-prevent-symbolic" if locked else
+            self.panel.set_icon_name("changes-prevent-symbolic" if locked else
                                       "dialog-warning-symbolic" if unavailable else
                                       "forest-preview-today-symbolic")
             self.status.set_title(tr("资料库已锁定") if locked else tr("无法读取今日") if unavailable
@@ -117,8 +118,10 @@ class TodayView(Gtk.Stack):
                                        else (person.name, detail or empty_detail))
                 date_text = _date_label_for_language(day, when, self.ui_language)
                 label = " · ".join(filter(None, (context, date_text)))
-                row = Adw.ActionRow(title=title_text, subtitle=label, use_markup=False,
-                                    activatable=True)
+                row = Adw.ActionRow(use_markup=False, activatable=True)
+                row.set_title(title_text)
+                row.set_subtitle(label)
+                row.update_property([Gtk.AccessibleProperty.DESCRIPTION], [tr("打开联系人")])
                 chevron = Gtk.Image(icon_name="go-next-symbolic", valign=Gtk.Align.CENTER)
                 chevron.add_css_class("dim-label")
                 if self.decorate and item is not None:

@@ -1,0 +1,45 @@
+"""Shared two-level navigation for Assistant and Capture."""
+from gi.repository import Adw, Gtk
+
+
+class ResultView(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, vexpand=True)
+        self.pages = Adw.NavigationView(vexpand=True, hhomogeneous=False, vhomogeneous=False)
+        self.append(self.pages)
+        self.root_bar = Adw.ToolbarView()
+        self.root_page = Adw.NavigationPage.new_with_tag(self.root_bar, "", "compose")
+        self.pages.add(self.root_page)
+        self.result_bar = Adw.ToolbarView()
+        self.result_header = Adw.HeaderBar()
+        self.result_bar.add_top_bar(self.result_header)
+        self.result_page = Adw.NavigationPage.new_with_tag(self.result_bar, "", "result")
+        self.pages.add(self.result_page)
+        # The header button, keyboard shortcuts and swipe all use this path.
+        self.pages.connect("popped", self._popped)
+
+    def _popped(self, _view, _page):
+        if not self.locked:
+            self.return_to_draft()
+
+    def return_to_draft(self):
+        raise NotImplementedError
+
+
+class StatusPanel:
+    """Give the message priority over its illustration in short viewports."""
+
+    def __init__(self, page):
+        self.page = page
+        self.icon = page.get_icon_name()
+        self.view = Adw.BreakpointBin(child=page, width_request=1, height_request=1)
+        short = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-height: 250sp"))
+        self.view.add_breakpoint(short)
+        self.view.connect("notify::current-breakpoint", self._update)
+
+    def set_icon_name(self, icon):
+        self.icon = icon
+        self._update()
+
+    def _update(self, *_):
+        self.page.set_icon_name(None if self.view.get_current_breakpoint() else self.icon)
