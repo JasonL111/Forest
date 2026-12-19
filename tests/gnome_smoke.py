@@ -93,6 +93,13 @@ def verify():
         preferences.due.set_value(14)
         assert (win.language, win.due_days) == (2, 14)
         assert not session.writes
+        for name in ("contacts", "today", "notes"):
+            assert win.icon_theme.has_icon(f"forest-preview-{name}-symbolic")
+        for stack in (win.views, win.contact_views):
+            pages = stack.get_pages()
+            for index in range(pages.get_n_items()):
+                icon = pages.get_item(index).get_icon_name()
+                assert win.icon_theme.has_icon(icon), f"missing switcher icon: {icon}"
         assert len(win.rows) == 2, "contact construction failed"
         alex, mina = win.rows
         assert alex.get_title() == "Alex <Rivera>", "name must stay literal"

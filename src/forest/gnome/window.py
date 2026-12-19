@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import date
+from pathlib import Path
 from typing import Protocol
 
 import gi
@@ -49,8 +50,13 @@ class ForestWindow(Adw.ApplicationWindow):
         self.clock = today
         self.due_days = 7
         self.language = 0
+        self.icon_theme = Gtk.IconTheme.get_for_display(self.get_display())
+        icon_path = str(Path(__file__).with_name("icons"))
+        if icon_path not in self.icon_theme.get_search_path():
+            self.icon_theme.add_search_path(icon_path)
         self.views = Adw.ViewStack(vexpand=True)
-        self.views.add_titled_with_icon(self.split, "contacts", "Contacts", "system-users-symbolic")
+        self.views.add_titled_with_icon(self.split, "contacts", "Contacts",
+                                       self._icon("avatar-default-symbolic", "contacts"))
         wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         wrapper.append(self.views)
         self.switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
@@ -159,10 +165,11 @@ class ForestWindow(Adw.ApplicationWindow):
         note.append(self.contact_switcher)
         note.append(self.contact_views)
         notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.contact_views.add_titled_with_icon(notes, "notes", "Notes", "document-edit-symbolic")
+        self.contact_views.add_titled_with_icon(notes, "notes", "Notes",
+                                               self._icon("document-edit-symbolic", "notes"))
         self.profile_view = ProfileView()
         self.contact_views.add_titled_with_icon(self.profile_view, "profile", "Profile",
-                                                "avatar-default-symbolic")
+                                                self._icon("avatar-default-symbolic", "contacts"))
         self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
         label = Gtk.Label(label="Notes", xalign=0)
         label.add_css_class("title-2")
@@ -217,7 +224,8 @@ class ForestWindow(Adw.ApplicationWindow):
         today_shell.add_top_bar(today_header)
         self.today_view = TodayView(self._open_today_contact, self._focus_search)
         today_shell.set_content(self.today_view)
-        self.views.add_titled_with_icon(today_shell, "today", "Today", "x-office-calendar-symbolic")
+        self.views.add_titled_with_icon(today_shell, "today", "Today",
+                                       self._icon("x-office-calendar-symbolic", "today"))
         self.views.connect("notify::visible-child-name", self._view_changed)
         self._action(app, "preferences", ["<Primary>comma"], self._preferences)
         self.connect("close-request", self._close)
@@ -398,13 +406,29 @@ class ForestWindow(Adw.ApplicationWindow):
         self.identity_subtitle.set_visible(bool(c.subtitle))
         self.stack.set_visible_child_name("note")
         self.split.set_show_content(True)
-        if self.split.get_collapsed():
+        # A narrow page may not be allocated yet when the row is activated.
+        # Move focus after GTK starts drawing the new detail, when the
+        # breakpoint has applied and the header is available for keyboard input.
+        self.add_tick_callback(self._focus_open_contact, c.key)
+
+    def _focus_open_contact(self, _widget, _clock, key: str) -> bool:
+        if (self.key == key and self.split.get_collapsed() and self.split.get_show_content()
+                and self.views.get_visible_child_name() == "contacts"
+                and not self.locked and not self.editing
+                and self.contact_views.get_visible_child_name() == "notes"):
             self.edit_button.grab_focus()
+            self.reader.select_region(0, 0)
+        return False
 
     def _discard_and_activate(self, row) -> None:
         self.pending.pop(self.key, None)
         self._show_reading()
         self._activate(self.list, row)
+
+    def _icon(self, standard: str, fallback: str) -> str:
+        if self.icon_theme.has_icon(standard):
+            return standard
+        return f"forest-preview-{fallback}-symbolic"
 
     def _contact_view_changed(self, *_args) -> None:
         show_profile = self.contact_views.get_visible_child_name() == "profile"
