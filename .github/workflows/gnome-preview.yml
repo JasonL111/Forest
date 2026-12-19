@@ -29,6 +29,11 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei
+      - name: Use deterministic GTK dialog transitions under Xvfb
+        run: |
+          mkdir -p "$RUNNER_TEMP/gtk-config/gtk-4.0"
+          printf '[Settings]\ngtk-enable-animations=false\n' > "$RUNNER_TEMP/gtk-config/gtk-4.0/settings.ini"
+          echo "XDG_CONFIG_HOME=$RUNNER_TEMP/gtk-config" >> "$GITHUB_ENV"
       - name: Exercise preview window with synthetic contacts
         env:
           PYTHONPATH: src

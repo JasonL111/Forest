@@ -77,6 +77,8 @@ class ContactActions:
         announce(self.window, message)
 
     def present(self, dialog):
+        if self.dialog:
+            self.dialog.clear()
         self.dialog = dialog
         dialog.connect("closed", self.closed)
         dialog.present(self.window)
@@ -112,8 +114,9 @@ class ContactActions:
         self.refresh()
         self.dismiss_undo()
         self.entry = entry
-        message = tr("联系人已移到回收站。")
-        self.undo = Adw.Toast(title=message, button_label=tr("撤销"), timeout=8)
+        message = tr("已移到回收站。")
+        self.undo = Adw.Toast(title=message, button_label=tr("撤销"), timeout=8,
+                              priority=Adw.ToastPriority.HIGH)
         self.undo.connect("button-clicked", self.undo_move)
         self.undo.connect("dismissed", self.dismissed)
         w.overlay.add_toast(self.undo)
@@ -257,6 +260,7 @@ class Trash(Adw.Dialog):
             self.confirmation.force_close()
             self.confirmation = None
         self.entries.clear()
+        self.rows.unselect_all()
         while row := self.rows.get_first_child():
             row.set_title("")
             row.set_subtitle("")
@@ -303,7 +307,7 @@ class Trash(Adw.Dialog):
     def confirm(self, entries, heading, body):
         dialog = Adw.AlertDialog(heading=heading, body=body, body_use_markup=False)
         dialog.add_response("cancel", tr("取消"))
-        dialog.add_response("delete", tr("永久删除"))
+        dialog.add_response("delete", tr("删除"))
         dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
