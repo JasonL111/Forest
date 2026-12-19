@@ -3,23 +3,45 @@ from datetime import date
 
 from gi.repository import Adw, Gtk
 
+from ..i18n import EN_, language_as, resolve, tr
 
-def _date_label(day: date, when: date | None) -> str:
+
+_MONTHS = ("January", "February", "March", "April", "May", "June",
+           "July", "August", "September", "October", "November", "December")
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def _date_label(day: date, when: date | None, *, ui_language: str = EN_) -> str:
+    lang = resolve(ui_language)
+    with language_as(lang):
+        return _date_label_for_language(day, when, lang)
+
+
+def _date_label_for_language(day: date, when: date | None, lang: str) -> str:
     if when is None:
         return ""
     distance = (when - day).days
     if distance == 0:
-        return "Today"
+        return tr("今天")
     if distance == 1:
-        return "Tomorrow"
-    label = f"{when:%b} {when.day}"
+        return tr("明天")
+    if lang != EN_:
+        return when.isoformat() if when.year != day.year else f"{when.month}/{when.day}"
+    label = f"{_MONTHS[when.month - 1][:3]} {when.day}"
     return f"{label}, {when.year}" if when.year != day.year else label
 
 
+def _heading(day: date, lang: str) -> str:
+    if lang == EN_:
+        return f"{_WEEKDAYS[day.weekday()]}, {_MONTHS[day.month - 1]} {day.day}"
+    return tr("{month}月{day}日", month=day.month, day=day.day)
+
+
 class TodayView(Gtk.Stack):
-    def __init__(self, open_contact, find_contacts):
+    def __init__(self, open_contact, find_contacts, *, ui_language=EN_):
         super().__init__(vexpand=True)
         self.open_contact = open_contact
+        self.ui_language = resolve(ui_language)
         self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24, valign=Gtk.Align.START,
                               margin_start=18, margin_end=18, margin_top=24, margin_bottom=24)
         clamp = Adw.Clamp(maximum_size=640, tightening_threshold=480)
@@ -29,7 +51,8 @@ class TodayView(Gtk.Stack):
         self.add_named(scroll, "summary")
         self.status = Adw.StatusPage()
         self.status.add_css_class("compact")
-        self.find_button = Gtk.Button(label="Find Contacts", halign=Gtk.Align.CENTER)
+        with language_as(self.ui_language):
+            self.find_button = Gtk.Button(label=tr("查找联系人"), halign=Gtk.Align.CENTER)
         self.find_button.connect("clicked", lambda *_: find_contacts())
         self.status.set_child(self.find_button)
         status_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -37,38 +60,42 @@ class TodayView(Gtk.Stack):
         self.add_named(status_scroll, "status")
 
     def render(self, day, summary=None, *, locked=False, unavailable=False):
+        with language_as(self.ui_language):
+            self._render(day, summary, locked=locked, unavailable=unavailable)
+
+    def _render(self, day, summary, *, locked, unavailable):
         while child := self.groups.get_first_child():
             self.groups.remove(child)
         if locked or unavailable or summary is None or (summary.empty() and not summary.bad_fields):
             self.status.set_icon_name("changes-prevent-symbolic" if locked else
                                       "dialog-warning-symbolic" if unavailable else
                                       "forest-preview-today-symbolic")
-            self.status.set_title("Library Locked" if locked else "Could Not Read Today" if unavailable
-                                  else "Nothing on the Agenda")
-            self.status.set_description("Your reminders are hidden." if locked else
-                                        "Close and reopen the library to try again." if unavailable else
-                                        "You have no reminders or follow-ups to review right now.")
+            self.status.set_title(tr("资料库已锁定") if locked else tr("无法读取今日") if unavailable
+                                  else tr("今日暂无安排"))
+            self.status.set_description(tr("提醒已隐藏。") if locked else
+                                        tr("请关闭并重新打开资料库后再试。") if unavailable else
+                                        tr("暂时没有要查看的提醒或待跟进事项。"))
             self.find_button.set_visible(not locked and not unavailable)
             self.set_visible_child_name("status")
             return
         intro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        heading = Gtk.Label(label=f"{day:%A, %B} {day.day}", xalign=0, wrap=True)
+        heading = Gtk.Label(label=_heading(day, self.ui_language), xalign=0, wrap=True)
         heading.add_css_class("title-1")
         intro.append(heading)
-        subtitle = Gtk.Label(label="Contact reminders and follow-ups", xalign=0, wrap=True)
+        subtitle = Gtk.Label(label=tr("联系提醒与待跟进事项"), xalign=0, wrap=True)
         subtitle.add_css_class("dim-label")
         intro.append(subtitle)
         self.groups.append(intro)
         sections = (
-            ("Reach Out Today", [(i.person, i.reason or "Contact reminder", i.date)
+            (tr("今天要联系"), [(i.person, i.reason or tr("联系提醒"), i.date)
                                   for i in summary.contacts]),
-            ("Follow-Ups", [(person, task.title, task.due) for person, task in summary.tasks]),
-            ("Coming Up", [(i.person, i.title or ("Birthday" if i.kind == "birthday"
-                                                  else "Planned contact"), i.date)
+            (tr("待跟进事项"), [(person, task.title, task.due) for person, task in summary.tasks]),
+            (tr("即将到来"), [(i.person, i.title or (tr("生日") if i.kind == "birthday"
+                                                  else tr("计划联系")), i.date)
                             for i in summary.upcoming]),
-            ("Out of Touch", [(i.person, "Time to check in", i.last) for i in summary.quiet]),
-            ("Recent Interactions", [(i.person, "Last contacted", i.last) for i in summary.recent]),
-            ("Needs Review", [(person, "Invalid date or reminder", None)
+            (tr("好久不见"), [(i.person, tr("该问候了"), i.last) for i in summary.quiet]),
+            (tr("最近互动"), [(i.person, tr("上次联系"), i.last) for i in summary.recent]),
+            (tr("待检查"), [(person, tr("日期或提醒无效"), None)
                               for person, _ in summary.bad_fields]),
         )
         for title, items in sections:
@@ -77,7 +104,7 @@ class TodayView(Gtk.Stack):
             group = Adw.PreferencesGroup(title=title)
             self.groups.append(group)
             for person, detail, when in items:
-                label = " · ".join(filter(None, (detail, _date_label(day, when))))
+                label = " · ".join(filter(None, (detail, _date_label_for_language(day, when, self.ui_language))))
                 row = Adw.ActionRow(title=person.name, subtitle=label, use_markup=False,
                                     activatable=True)
                 chevron = Gtk.Image(icon_name="go-next-symbolic", valign=Gtk.Align.CENTER)

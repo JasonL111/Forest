@@ -9,6 +9,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gtk
 
+from forest import i18n
 from forest.gnome.preferences import PreviewPreferences
 from forest.gnome.today_view import TodayView, _date_label
 
@@ -22,7 +23,8 @@ def main():
     assert _date_label(now, now) == "Today"
     assert _date_label(now, date(2027, 1, 1)) == "Tomorrow"
     later = date(2027, 1, 2)
-    assert _date_label(now, later) == f"{later:%b} 2, 2027"
+    assert _date_label(now, later) == "Jan 2, 2027"
+    assert _date_label(now, now, ui_language="zh") == "\u4eca\u5929"
 
     today.render(now)
     assert today.get_visible_child_name() == "status"
@@ -35,7 +37,7 @@ def main():
                               quiet=[], recent=[], bad_fields=[])
     today.render(now, summary)
     assert today.get_visible_child_name() == "summary"
-    assert today.groups.get_last_child().get_title() == "Reach Out Today"
+    assert today.groups.get_last_child().get_title() == "Get in Touch Today"
 
     def action_row(widget):
         if isinstance(widget, Adw.ActionRow):
@@ -64,10 +66,18 @@ def main():
                                      set_due_days=horizons.append)
     assert not preferences.get_search_enabled()
     assert preferences.get_visible_page_name() == "general"
-    assert "stays in English" in preferences.language.get_subtitle()
+    assert "won’t change" in preferences.language.get_subtitle()
     preferences.language.set_selected(2)
     preferences.due.set_value(14)
     assert languages == [2] and horizons == [14]
+    before = i18n.language()
+    chinese = TodayView(opened.append, lambda: None, ui_language="zh")
+    chinese.render(now, locked=True)
+    assert chinese.status.get_title() == "\u8d44\u6599\u5e93\u5df2\u9501\u5b9a"
+    in_chinese = PreviewPreferences(language=2, due_days=7, set_language=languages.append,
+                                    set_due_days=horizons.append, ui_language="zh")
+    assert in_chinese.get_title() == "\u9884\u89c8\u7248\u8bbe\u7f6e"
+    assert i18n.language() == before
     print("Today and preview preferences smoke passed")
 
 
