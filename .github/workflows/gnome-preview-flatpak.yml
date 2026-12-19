@@ -1,0 +1,82 @@
+name: GNOME Preview Flatpak
+on:
+  push:
+    branches: [work/gnome-preview-flatpak-ci]
+    paths:
+      - ".github/workflows/gnome-preview-flatpak.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gnome-preview-flatpak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/work/gnome-preview-flatpak-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      APP: io.github.jasonl111.Forest.Preview
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Flatpak build tools
+        run: |
+          test "$(uname -m)" = x86_64
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder dbus-x11 elfutils
+      - name: Fetch runtime and pinned sources
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --arch=x86_64 --user --install-deps-from=flathub --download-only \
+            "$RUNNER_TEMP/build" "flatpak/$APP.json"
+      - name: Build and bundle preview
+        run: |
+          flatpak-builder --arch=x86_64 --user --disable-download --force-clean --repo="$RUNNER_TEMP/repo" \
+            "$RUNNER_TEMP/build" "flatpak/$APP.json"
+          mkdir dist
+          bundle=forest-gnome-preview-x86_64.flatpak
+          flatpak build-bundle --arch=x86_64 --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            "$RUNNER_TEMP/repo" "dist/$bundle" "$APP" master
+          (cd dist && sha256sum "$bundle" > "$bundle.sha256")
+      - name: Verify installed permissions and headless imports
+        run: |
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$RUNNER_TEMP/runtime}"
+          mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          dbus-run-session -- bash -eu <<'CHECK'
+          flatpak install --user --noninteractive --bundle dist/forest-gnome-preview-x86_64.flatpak
+          flatpak info --user --show-permissions "$APP" > "$RUNNER_TEMP/permissions.ini"
+          python3 -I - "$RUNNER_TEMP/permissions.ini" <<'PY'
+          import configparser
+          import sys
+
+          cfg = configparser.ConfigParser(interpolation=None)
+          cfg.read(sys.argv[1])
+          context = dict(cfg["Context"])
+          sockets = {item for item in context.pop("sockets", "").split(";") if item}
+          if sockets != {"wayland"} or any(context.values()):
+              raise SystemExit("Unexpected preview Context: " + repr((sockets, context)))
+          extra = {section for section in cfg.sections()
+                   if section != "Context" and dict(cfg[section])}
+          if extra:
+              raise SystemExit("Unexpected preview permission sections: " + repr(sorted(extra)))
+          PY
+          timeout 45s flatpak run --user --command=python3 --env=PYTHONPATH=/app/lib "$APP" -P -c '
+          import yaml
+          from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
+          from forest.gnome import window, folder_picker, portal_demo, library_adapter
+          from gi.repository import Gtk, Adw
+          assert hasattr(Gtk, "FileDialog") and hasattr(Adw, "NavigationSplitView")
+          print("GNOME preview imports ready; no real desktop or portal was tested")
+          '
+          CHECK
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forest-gnome-preview-x86_64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 2
