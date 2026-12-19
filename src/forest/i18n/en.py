@@ -6,9 +6,25 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
+    # GNOME preferences
+    "隐私": "Privacy",
+    "立即切换界面语言，不改变笔记内容。": "Changes the interface language immediately. Notes stay as written.",
+    "天数": "Days",
+    "仅影响今日列表。": "Only affects Today.",
+    "本地文件信任": "Local File Trust",
+    "核对手动添加的模型文件。": "Check model files you added yourself.",
+    "没有可核对的本地模型文件。": "No local model files to check.",
+    "已记录校验值，点按可重新核对。": "Checksum saved. Select to check again.",
+    "查看将删除的项目。笔记库会保留。": "Review what will be deleted. Your libraries will be kept.",
+    "无法保存设置，已恢复原值。": "Could not save settings. The previous value has been restored.",
+    "官方 SHA-256（可留空）": "Official SHA-256 (optional)",
+    "文件大小为 {size}。记录 SHA-256 后，每次加载都会核对。模型能读取选中的笔记，请只信任来源可靠的文件。":
+        "File size: {size}. Forest checks the saved SHA-256 each time it loads the file. "
+        "Models can read selected notes. Only trust files from a reliable source.",
+    "已记录校验值。": "Checksum saved.",
+    "关闭": "Close",
     # GNOME library
     "放弃更改": "Discard Changes",
-    "笔记未保存。更改仍保留在编辑器中。": "Could not save notes. Your changes are still here.",
     "普通资料库": "Plain Library",
     "加密资料库": "Private Library",
     "Forest 示例": "Forest Preview",
@@ -24,7 +40,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "复制到新的加密库…": "Copy to a New Private Library…",
     "新建资料库": "New Library",
     "关闭资料库？": "Close Library?",
-    "锁定资料库？": "Lock Library?",
     "未保存的更改将丢失。": "Unsaved changes will be discarded.",
     "操作失败。请检查文件夹和读写权限。": "Operation failed. Check the folder and its read and write permissions.",
     "无法访问所选文件夹。": "The selected folder is unavailable.",
@@ -1482,9 +1497,7 @@ EN: dict[str, str | tuple[str, str]] = {
     "该问候了": "Time to check in",
     "待检查": "Needs Review",
     "日期或提醒无效": "Invalid date or reminder",
-    "预览版设置": "Preview Preferences",
     "常规": "General",
-    "变更仅对本次预览有效，不会保存。": "Changes only affect this preview and are not saved.",
     "提醒提前天数": "Reminder Look-Ahead",
     "在「今日」显示未来几天的计划联系": "Days ahead to show planned contacts in Today",
     "界面": "Interface",
@@ -1584,7 +1597,6 @@ EN: dict[str, str | tuple[str, str]] = {
     "来源：{source}": "Source: {source}",
     "选择{suggestion}": "Select {suggestion}",
     "已选 {count} 项 · 仅供预览": "{count} selected · Preview only",
-    "关闭设置后切换语言。": "Close Settings to apply the language.",
     "居住地": "Residence",
     "电子邮箱": "Email",
     "联系间隔": "Contact interval",
