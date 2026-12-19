@@ -22,7 +22,10 @@ class Filing:
         self.library = None
         self.rows = ()
 
-    def prepare(self, draft, suggestions):
+    def snapshots(self):
+        return self.active().scan().people
+
+    def prepare(self, draft, suggestions, revisions=None):
         """Propose changes to existing contacts only, keyed by stable stem."""
         self.clear()
         library = self.active()
@@ -30,7 +33,8 @@ class Filing:
         proposals = []
         for stem, raw in suggestions:
             person = people.get(stem)
-            if person is None or person.read_only_reason:
+            if (person is None or person.read_only_reason or
+                    (revisions is not None and revisions.get(stem) != person.disk_hash)):
                 continue
             try:
                 change = parse(raw, draft, self.clock(), person)
