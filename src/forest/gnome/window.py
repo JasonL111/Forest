@@ -10,7 +10,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .. import settings
 from .help import ACCELS, PAGES, about, shortcuts, translate_menu
@@ -808,10 +808,20 @@ class ForestWindow(Adw.ApplicationWindow):
         self.status.set_description(tr("关闭此窗口以退出资料库。"))
         self.stack.set_visible_child_name("status")
         self.split.set_show_content(True)
-        announce(self, tr("资料库已锁定"))
-
         if self.library_flow and show_landing:
+            # The old accessible disappears on lock. Wait until the new
+            # window has reached AT-SPI and skip if already unlocked.
             self.library_flow.landing()
+            landing = self.library_flow.window
+
+            def report_lock():
+                if landing.get_mapped() and self.library_flow.window is landing and self.session.is_locked:
+                    announce(landing, tr("资料库已锁定"))
+                return GLib.SOURCE_REMOVE
+
+            GLib.timeout_add(250, report_lock)
+        else:
+            announce(self, tr("资料库已锁定"))
 
     def _close(self, *_args) -> bool:
         if not self.pending:

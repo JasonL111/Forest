@@ -13,6 +13,7 @@ class LocalAssistant(AssistantPreview):
     ready_message = tr_noop("在设置的模型页选择模型，按 Ctrl+Enter 生成。")
 
     def __init__(self, library):
+        self.announcement_id = 0
         self.library = library
         self.turn = None
         super().__init__(sample=False)
@@ -59,7 +60,21 @@ class LocalAssistant(AssistantPreview):
     def _translate_result(self, task):
         self.result.set_title(GLib.markup_escape_text(tr(_LABELS[task])))
 
+    def _announce(self, text):
+        # Orca coalesces rapid announcements. A fast failure (such as no
+        # installed model) must supersede the loading message, not be lost.
+        def speak():
+            self.announcement_id = 0
+            if not self.locked and self.get_mapped():
+                super(LocalAssistant, self)._announce(text)
+            return GLib.SOURCE_REMOVE
+
+        self.announcement_id = GLib.timeout_add(180, speak)
+
     def _idle_status(self, message=None):
+        if self.announcement_id:
+            GLib.source_remove(self.announcement_id)
+            self.announcement_id = 0
         super()._idle_status(message)
         self.turn = None
         if hasattr(self, "partial"):

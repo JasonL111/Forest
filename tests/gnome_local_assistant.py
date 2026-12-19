@@ -126,10 +126,13 @@ def turns(window, wait):
             assert ("selected note" in text) == (task != prompts.CHAT)
             ui.back_button.emit("clicked")
     assert len(requests) == 4
-    with patch("forest.llm.sandbox.bwrap_path", return_value=None):
+    with patch("forest.llm.sandbox.bwrap_path", return_value=None), \
+            patch("forest.gnome.assistant_preview.announce") as speech:
         ui.start()
         wait(lambda: not ui.source_id, "Sandbox error was not reported")
         assert "sandbox" in ui.status.get_text() and not ui.answer.get_text()
+        wait(lambda: not ui.announcement_id, "Missing failure announcement")
+        speech.assert_called_with(ui, ui.status.get_text())
 
     for action in ("stop", "mode", "lock"):
         release, finished = Event(), Event()
@@ -155,7 +158,7 @@ def turns(window, wait):
             wait(finished.is_set, "Late output did not arrive")
             settle_frames()
             assert not ui.partial.get_text() and not ui.answer.get_text() and not ui.source_id
-    assert ui.locked and not ui.contacts and not ui.references
+    assert ui.locked and not ui.announcement_id and not ui.contacts and not ui.references
     assert ui.options.get_first_child() is None and ui.question.get_buffer().get_char_count() == 0
 
 
