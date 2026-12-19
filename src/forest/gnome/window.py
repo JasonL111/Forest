@@ -12,7 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
 
-from ..i18n import AUTO, language, resolve, set_language, tr
+from ..i18n import AUTO, EN_, language, resolve, set_language, tr
 from .lifecycle import ContactActions
 from .accessibility import announce
 from .today_view import TodayView
@@ -238,6 +238,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.views.add_titled_with_icon(capture_shell, "capture", tr("速记"),
                                        "forest-preview-capture-symbolic")
         self._translate_controls()
+        self.split.connect("notify::collapsed", self._navigation_titles)
         self.views.connect("notify::visible-child-name", self._view_changed)
         self._action(app, "preferences", ["<Primary>comma"], self._preferences)
         self.connect("close-request", self._close)
@@ -285,13 +286,20 @@ class ForestWindow(Adw.ApplicationWindow):
         self.heading.set_title("Forest")
         self.stack.set_visible_child_name("status")
 
+    def _navigation_titles(self, *_args):
+        # Four equal-width tabs share 360 px at large text sizes. Keep the
+        # full page headings and use short English captions in the bottom bar.
+        compact = self.split.get_collapsed() and language() == EN_
+        self.views.get_page(self.split).set_title(tr("通讯录") if compact else tr("联系人"))
+        for name, title in (("today", tr("今日")), ("assistant", tr("助手")), ("capture", tr("速记"))):
+            self.page_headers[name].set_title(title)
+            caption = tr("提问") if compact and name == "assistant" else title
+            self.views.get_page(self.views.get_child_by_name(name)).set_title(caption)
+
     def _translate_controls(self) -> None:
         for menu in self.menus:
             self._translate_menu(menu)
-        self.views.get_page(self.split).set_title(tr("联系人"))
-        for name, title in (("today", tr("今日")), ("assistant", tr("助手")), ("capture", tr("速记"))):
-            self.page_headers[name].set_title(title)
-            self.views.get_page(self.views.get_child_by_name(name)).set_title(title)
+        self._navigation_titles()
         self.sidebar.set_title(tr("联系人"))
         self.list_header.get_title_widget().set_title(tr("联系人"))
         self.search_toggle.set_tooltip_text(tr("搜索联系人"))

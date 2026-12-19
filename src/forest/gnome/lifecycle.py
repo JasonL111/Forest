@@ -43,6 +43,9 @@ class ContactActions:
         self.window = window
         self.session = window.session
         self.dialog = self.undo = self.entry = None
+        # The vault exposes only file names for previously trashed notes.
+        # Keep display names for this session without adding any metadata.
+        self.names = {}
         self.actions = [
             window._action(app, name, [key], callback)
             for (name, _, key), callback in zip(commands(), (self.new, self.move, self.trash))
@@ -109,6 +112,7 @@ class ContactActions:
         except Exception:
             self.notify(tr("无法移到回收站。请重新打开联系人后重试。"))
             return
+        self.names[entry] = w.identity_name.get_text()
         w._clear_contact()
         w.split.set_show_content(False)
         self.refresh()
@@ -137,6 +141,7 @@ class ContactActions:
             return
         try:
             self.session.remove_entry(self.entry, restore=True)
+            self.names.pop(self.entry, None)
         except Exception:
             self.notify(tr("请打开「回收站…」恢复，或检查目录权限。"))
         else:
@@ -149,6 +154,7 @@ class ContactActions:
             self.present(Trash(self))
 
     def lock(self):
+        self.names.clear()
         for action in self.actions:
             action.set_enabled(False)
         self.dismiss_undo()
@@ -281,7 +287,9 @@ class Trash(Adw.Dialog):
             button.set_sensitive(bool(self.entries))
         for entry in self.entries:
             stamp = datetime.fromtimestamp(entry.deleted).strftime("%Y-%m-%d %H:%M:%S")
-            self.rows.append(Adw.ActionRow(title=entry.name, subtitle=stamp, use_markup=False))
+            name = self.owner.names.get(entry)
+            subtitle = f"{entry.name} · {stamp}" if name else stamp
+            self.rows.append(Adw.ActionRow(title=name or entry.name, subtitle=subtitle, use_markup=False))
         if self.entries:
             self.rows.select_row(self.rows.get_first_child())
         elif self.get_mapped():
@@ -334,6 +342,7 @@ class Trash(Adw.Dialog):
         try:
             for entry in entries:
                 owner.session.remove_entry(entry, restore=restore)
+                owner.names.pop(entry, None)
                 if owner.entry == entry:
                     owner.dismiss_undo()
         except FileExistsError:

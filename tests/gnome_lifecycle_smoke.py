@@ -1,4 +1,5 @@
 """Exercise G06 on disposable plain and private libraries under GTK."""
+import os
 from tempfile import TemporaryDirectory
 import sys
 
@@ -25,6 +26,16 @@ def verify(app, password, width, language):
         w.present()
         settle()
         ui = w.contacts_ui
+        if width == 360 and language == "en":
+            from gnome_smoke import widget_descendants
+            for label in widget_descendants(w.switcher_bar):
+                if isinstance(label, Gtk.Label) and label.get_mapped():
+                    assert not label.get_layout().is_ellipsized(), label.get_text()
+
+        def screenshot(state):
+            if os.environ.get("FOREST_GNOME_SCREENSHOT_DIR"):
+                from gnome_smoke import capture
+                capture(w, f"g06-{language}-{width}-{state}.png")
 
         def command(name):
             action = w.lookup_action(name)
@@ -35,6 +46,8 @@ def verify(app, password, width, language):
 
         def create(name, stem=""):
             dialog = command("new-contact")
+            if not stem:
+                screenshot("new")
             dialog.name.set_text("   ")
             assert not dialog.create.get_sensitive()
             dialog.name.set_text(name)
@@ -70,6 +83,8 @@ def verify(app, password, width, language):
         w._open_today_contact(key)
         command("trash-contact")
         trash = command("trash")
+        assert trash.rows.get_first_child().get_title() == "小林"
+        screenshot("trash")
         assert trash.entries[0].name == key + ".md"
         trash.buttons[0].emit("clicked")
         assert not trash.entries and trash.status.get_visible() and not ui.entry
@@ -94,6 +109,7 @@ def verify(app, password, width, language):
         command("trash-contact")
         trash = command("trash")
         trash.buttons[2].emit("clicked")
+        screenshot("empty-confirmation")
         assert "2" in trash.confirmation.get_body()
         assert ("无法恢复" if language == "zh" else "cannot be undone") in trash.confirmation.get_body()
         confirm(trash, "delete")
@@ -109,7 +125,7 @@ def verify(app, password, width, language):
         alert = trash.confirmation
         w._lock()
         assert not row.get_title() and not trash.entries and not alert.get_body()
-        assert not ui.entry and not ui.dialog and not w.rows
+        assert not ui.entry and not ui.dialog and not ui.names and not w.rows
         session.unlock(password)
         alert.emit("response", "delete")
         undo.emit("button-clicked")
@@ -133,8 +149,12 @@ if __name__ == "__main__":
     assert app.register()
     settings = Gtk.Settings.get_default()
     settings.set_property("gtk-enable-animations", False)
+    settings.set_property("gtk-decoration-layout", ":close")
     verify(app, None, 960, "en")
     settings.set_property("gtk-xft-dpi", 144 * 1024)
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
     verify(app, "synthetic-password", 360, "zh")
+    # Also exercise the wider fallback font found in minimal X11 sessions.
+    settings.set_property("gtk-font-name", "DejaVu Sans 10")
+    verify(app, None, 360, "en")
     print("GTK contact lifecycle passed")

@@ -7,6 +7,8 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 
 EN: dict[str, str | tuple[str, str]] = {
     # GNOME contacts
+    "通讯录": "People",
+    "提问": "Ask",
     "已移到回收站。": "Moved to Trash.",
     "清空回收站…": "Empty Trash…",
     "联系人快捷键": "Contact Shortcuts",
