@@ -11,6 +11,7 @@ from gi.repository import Adw, GLib, Gtk
 from forest import i18n
 from forest.gnome.preferences import PreviewPreferences
 from gnome_smoke import capture
+from gnome_assistant_preview import assert_430, tab_to
 
 
 def wait_for_layout(*widgets):
@@ -39,6 +40,9 @@ def main():
         )
         assert chinese_dialog.language.get_subtitle() == "仅更新下方示例，不切换应用语言。"
         assert chinese_dialog.language_sample.get_title() == "语言示例"
+        settings = window.get_settings()
+        font_dpi = settings.get_property("gtk-xft-dpi")
+        settings.set_property("gtk-xft-dpi", round((font_dpi if font_dpi > 0 else 96 * 1024) * 1.5))
         window.present()
         dialog.present(window)
         try:
@@ -46,8 +50,10 @@ def main():
             assert "not saved" in dialog.get_visible_page().get_description()
             assert dialog.language.get_subtitle() == "Updates the sample below, not the app language."
             assert dialog.language_sample.get_title() == "Language Sample"
-            for widget in (dialog.language, dialog.due, dialog.language_sample):
-                assert widget.get_width() <= window.get_width()
+            assert_430(window, language=dialog.language, reminder_days=dialog.due,
+                       language_sample=dialog.language_sample)
+            tab_to(dialog, window, dialog.due, "Settings reminder days")
+            tab_to(dialog, window, dialog.language, "Settings language selector")
             assert dialog.language_sample.get_subtitle() == "Contacts · Today · Settings"
             assert not dialog.language_sample.get_activatable()
             assert language_changes == horizon_changes == []
@@ -64,6 +70,7 @@ def main():
             assert dialog.due.get_update_policy() == Gtk.SpinButtonUpdatePolicy.IF_VALID
         finally:
             dialog.close()
+            settings.set_property("gtk-xft-dpi", font_dpi)
             window.destroy()
     assert i18n.language() == before
     print("GTK preview preferences scope and language sample passed")

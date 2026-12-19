@@ -5,7 +5,10 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib
+from gi.repository import Adw, Gio, GLib, Gtk
+from unittest.mock import patch
+
+from forest.gnome import assistant_preview
 
 from forest.gnome.window import ForestWindow
 from forest.llm import prompts
@@ -22,6 +25,32 @@ def wait_for(condition, message):
             return
         sleep(0.01)
     raise AssertionError(message)
+
+
+def assert_430(window, **widgets):
+    assert 0 < window.get_width() <= 430, f"{type(window).__name__} width {window.get_width()}px exceeds 430px"
+    for name, widget in widgets.items():
+        mapped, bounds = widget.compute_bounds(window)
+        x = bounds.get_x() if mapped else None
+        width = bounds.get_width() if mapped else None
+        assert mapped and widget.get_mapped() and x >= -1 and width > 0 and x + width <= 431, (
+            f"{name}: mapped={mapped}, x={x}, width={width}, window={window.get_width()}px at 150%"
+        )
+
+
+def tab_to(container, window, target, name):
+    visited = []
+    for _ in range(20):
+        focus = window.get_focus()
+        if focus is target or (focus is not None and focus.is_ancestor(target)):
+            return
+        if focus in visited:
+            break
+        visited.append(focus)
+        if not container.child_focus(Gtk.DirectionType.TAB_FORWARD):
+            break
+    raise AssertionError(f"{name} unreachable at {window.get_width()}px/150%; "
+                         f"visited {[type(widget).__name__ for widget in visited]}")
 
 
 def verify():
@@ -80,6 +109,22 @@ def verify():
             assert buffer.get_text(*buffer.get_bounds(), True) == draft
             assert assistant.footer.get_visible()
 
+        font_dpi = settings.get_property("gtk-xft-dpi")
+        long_result = ("A fictional project plan with detailed notes and follow-up actions. " * 25
+                       + "UnbrokenFictionalProjectIdentifier" * 10)
+        try:
+            settings.set_property("gtk-xft-dpi", round((font_dpi if font_dpi > 0 else 96 * 1024) * 1.5))
+            with patch.dict(assistant_preview._SAMPLE_REPLIES, {prompts.TOPICS: long_result}):
+                assistant.try_button.emit("clicked")
+                wait_for(lambda: assistant.answer.get_text() == long_result and assistant.answer.get_width() > 0,
+                         "Long fictional result did not receive a GTK layout at 430px/150%")
+                capture(window, "forest-gnome-assistant-long-150-narrow.png")
+                assert_430(window, answer=assistant.answer, back_button=assistant.back_button)
+                assert assistant.answer.is_focus(), "Long result must receive initial keyboard focus"
+                tab_to(window, window, assistant.back_button, "Assistant Back to Prompt")
+        finally:
+            settings.set_property("gtk-xft-dpi", font_dpi)
+        assistant.back_button.emit("clicked")
         assistant.try_button.emit("clicked")
         assert assistant.source_id
         assistant.lock()
