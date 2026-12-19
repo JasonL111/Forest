@@ -10,15 +10,15 @@ from .profile_view import _field_row
 def labels():
     return {
         "aliases": tr("别名"), "tags": tr("标签"), "hometown": tr("家乡"),
-        "birthday": tr("生日"), "location": tr("居住地"), "language": tr("语言"),
-        "email": tr("电子邮箱"), "phone": tr("电话"), "contact_every": tr("联系间隔"),
-        "field": tr("领域"), "met": tr("相识日期"), "met_via": tr("相识方式"),
+        "birthday": tr("生日"), "location": tr("现居地"), "language": tr("语言"),
+        "email": tr("邮箱"), "phone": tr("电话"), "contact_every": tr("联系频率"),
+        "field": tr("领域"), "met": tr("认识日期"), "met_via": tr("认识方式"),
         "introduced_by": tr("介绍人"),
     }
 
 
 def repeats():
-    return [tr("仅一次"), tr("每周"), tr("每月"), tr("每年")]
+    return [tr("一次"), tr("每周"), tr("每月"), tr("每年")]
 
 
 def button(icon, label, callback):
@@ -51,6 +51,8 @@ class ProfileEditor:
         self.view = window.profile_view
         self.draft = self.dialog = self.request = self.toast = self.restore = None
         self.avatar = None
+        self.rows = []
+        self.saved_heading = None
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.key_pressed)
@@ -117,6 +119,15 @@ class ProfileEditor:
         if callback and self.draft and not self.win.locked:
             callback()
 
+    def clear_rows(self):
+        for row, handler, preview in self.rows:
+            row.disconnect(handler)
+            row.set_enable_undo(False)
+            row.set_text("")
+            preview.set_text("")
+        self.rows.clear()
+        self.view.clear()
+
     def clear(self):
         self.expire()
         if self.request:
@@ -126,8 +137,15 @@ class ProfileEditor:
             dialog, self.dialog = self.dialog, None
             dialog.set_child(None)
             dialog.force_close()
-        self.draft = None
-        self.view.clear()
+        if self.draft:
+            self.draft.fields.clear()
+            self.draft.records.clear()
+            self.draft.saved.clear()
+            self.draft.saved_dates.clear()
+            self.draft.original.clear()
+            self.draft = None
+        self.clear_rows()
+        self.update_heading(False)
 
     def load_avatar(self):
         self.avatar = None
@@ -154,7 +172,17 @@ class ProfileEditor:
         self.render()
         return True
 
+    def update_heading(self, dirty):
+        # As in note editing, reserve header space for Save on narrow screens.
+        if dirty and self.saved_heading is None:
+            self.saved_heading = self.win.heading.get_title()
+            self.win.heading.set_title("")
+        elif not dirty and self.saved_heading is not None:
+            self.win.heading.set_title(self.saved_heading)
+            self.saved_heading = None
+
     def changed(self):
+        self.update_heading(self.draft.dirty)
         if self.draft.dirty:
             # Use the window's existing discard, lock and library-switch guards.
             self.win.pending[self.win.key] = self.win.saved
@@ -183,7 +211,7 @@ class ProfileEditor:
         self.message(tr("资料已保存"))
 
     def render(self):
-        self.view.clear()
+        self.clear_rows()
         tools = Gtk.Box(spacing=4, halign=Gtk.Align.CENTER)
         self.view.append(tools)
         tools.append(button("camera-photo-symbolic", tr("更换头像"), self.pick))
@@ -215,7 +243,7 @@ class ProfileEditor:
             if not item:
                 section.add(wrap(tr("无法显示此日期，原始记录会保留。")))
                 continue
-            lead = trn("提前 {n} 天提醒", item.lead) if item.lead else tr("当天")
+            lead = trn("提前 {n} 天", item.lead) if item.lead else tr("当天")
             rule = repeats()[dates.REPEATS.index(item.repeat)]
             row = Adw.ActionRow(title=item.title, subtitle=f"{item.date} · {rule} · {lead}",
                                 use_markup=False)
@@ -238,11 +266,12 @@ class ProfileEditor:
         preview.set_margin_start(12)
         preview.set_margin_end(12)
         preview.set_selectable(True)
-        section.add(preview)
+        continuation = Adw.PreferencesRow(activatable=False, selectable=False, child=preview)
+        section.add(continuation)
 
         def resize(*_):
             width = preview.create_pango_layout(row.get_text()).get_pixel_size()[0]
-            preview.set_visible(width > row.get_width() - 100)
+            continuation.set_visible(width > 140)
 
         def update(*_):
             self.draft.fields[key] = row.get_text()
@@ -250,10 +279,9 @@ class ProfileEditor:
             resize()
             self.changed()
 
-        row.connect("changed", update)
+        self.rows.append((row, row.connect("changed", update), preview))
         row.connect("entry-activated", lambda *_: self.win._save())
         row.connect("map", resize)
-        row.connect("notify::width", resize)
         resize()
 
     def delete_field(self, key):

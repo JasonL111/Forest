@@ -29,8 +29,12 @@ def widgets(root, kind):
 
 
 def confirm(editor):
-    editor.dialog.get_default_widget().emit("clicked")
     settle()
+    assert editor.dialog.get_mapped()
+    editor.dialog.get_default_widget().emit("clicked")
+    deadline = monotonic() + 3
+    while editor.dialog is not None and monotonic() < deadline:
+        settle()
     assert editor.dialog is None
 
 
@@ -55,7 +59,7 @@ def exercise(app, path, language, width):
     editor = win.profile_editor
     view = win.profile_view
     assert editor.draft and view.get_mapped()
-    row = next(r for r in widgets(view, Adw.EntryRow) if r.get_title() == tr("居住地"))
+    row = next(r for r in widgets(view, Adw.EntryRow) if r.get_title() == tr("现居地"))
     assert Gtk.test_accessible_has_property(row, Gtk.AccessibleProperty.LABEL)
     row.set_text("LongValue" * 40)
     settle()
@@ -63,6 +67,7 @@ def exercise(app, path, language, width):
                for label in widgets(view, Gtk.Label))
     assert view.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 324
     assert win.pending and win.save_action.get_enabled()
+    assert win.overlay.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= win.get_width()
     assert editor.key_pressed(None, Gdk.KEY_Escape, 0, 0)
     assert not win.pending and editor.draft.fields["location"] == "Paris"
     editor.add_field()
