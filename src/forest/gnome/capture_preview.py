@@ -1,5 +1,5 @@
 """Design-only Capture workspace. Review is fixed sample data, never a write."""
-from gi.repository import Adw, Gdk, Gtk
+from gi.repository import Adw, Gdk, Gtk, Pango
 
 
 _SAMPLE = "Ask Alex about the seed exchange. Send Mina the workshop date."
@@ -77,7 +77,7 @@ class CapturePreview(Gtk.Stack):
         clamp.set_child(box)
         # Larger system text must wrap the heading instead of widening the view.
         heading = Gtk.Label(label=title, xalign=0, wrap=True,
-                            wrap_mode=Gtk.WrapMode.WORD_CHAR)
+                            wrap_mode=Pango.WrapMode.WORD_CHAR)
         heading.add_css_class("title-1")
         box.append(heading)
         description = Gtk.Label(label=message, xalign=0, wrap=True)
