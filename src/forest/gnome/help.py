@@ -36,6 +36,12 @@ def translate_menu(button, session=None):
         library.append(password_label(session), "win.password")
         library.append(tr("关闭资料库"), "win.leave")
     menu.append_section(None, library)
+    if session is not None:
+        from .transfers import commands
+        data = Gio.Menu()
+        for name, label, _ in commands(session.is_private):
+            data.append(label, "win." + name)
+        menu.append_section(None, data)
     general = Gio.Menu()
     general.append(tr("设置"), "win.preferences")
     general.append(tr("键盘快捷键"), "win.shortcuts")
@@ -48,7 +54,11 @@ def translate_menu(button, session=None):
 
 def shortcut_groups(session=None):
     close = tr("关闭窗口") if session is None else tr("关闭资料库")
-    extra = () if session is None else ((password_label(session), "<Primary><Shift>p"),)
+    extra = ()
+    if session is not None:
+        from .transfers import commands
+        extra = ((password_label(session), "<Primary><Shift>p"),
+                 *((label, "<Primary>" + key) for _, label, key in commands(session.is_private)))
     return (
         (tr("常规"), (
             (tr("主菜单"), ACCELS["menu"]),

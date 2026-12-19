@@ -12,8 +12,9 @@ from .. import i18n, vaultcrypt
 from ..i18n import tr
 from .folder_picker import select_folder
 from .library_adapter import LibraryAdapter, PasswordRequired
-from .accessibility import announce
 from .window import ForestWindow
+from .accessibility import announce
+from .transfers import Transfer, commands
 from gi.repository import Adw, Gio, GLib, GObject, Gtk, Pango
 
 
@@ -128,7 +129,10 @@ def native_folder(path):
 class LibraryFlow:
     def __init__(self, app):
         self.app = app
+        app.connect("window-removed", self.removed)
         self.session = LibraryAdapter()
+        self.transfer = None
+        self.writing = False
         self.window = None
         self.recent: dict[Path, bool] = {}
         self.request = None
@@ -136,7 +140,13 @@ class LibraryFlow:
         app.connect("notify::screensaver-active", self.screen_changed)
         app.connect("shutdown", lambda *_: self.session.close())
 
+    def removed(self, app, window):
+        if self.transfer and self.transfer.window is window:
+            self.transfer.cancel()
+
     def replace(self, window):
+        if self.transfer:
+            self.transfer.cancel()
         old, self.window = self.window, window
         if self.request:
             self.request.cancel()
@@ -158,12 +168,30 @@ class LibraryFlow:
             controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
             controller.connect(signal, self.arm)
             window.add_controller(controller)
+        if not self.session.is_locked:
+            for name, _, key in commands(self.session.is_private):
+                if not self.session.is_open and name != "copy-import":
+                    continue
+                action = Gio.SimpleAction.new(name, None)
+                action.connect("activate", lambda action, _: self.start_transfer(action.get_name()))
+                window.add_action(action)
+                self.app.set_accels_for_action("win." + name, ["<Primary>" + key])
         action = Gio.SimpleAction.new("shortcuts", None)
         action.connect("activate", lambda *_: self.shortcuts())
         window.add_action(action)
         self.app.set_accels_for_action("win.shortcuts", ["<Primary>question"])
         window.present()
         self.arm()
+
+    def start_transfer(self, mode):
+        if (self.transfer or self.writing or self.request or self.window.get_visible_dialog()
+                or self.session.is_locked or self.app.get_property("screensaver-active")):
+            return
+        if self.session.is_open and self.window.pending:
+            self.report(tr("请先保存或放弃未保存的更改。"))
+            return
+        self.transfer = Transfer(self, mode)
+        self.transfer.choose({"copy-export": "save", "plain-export": "select_folder"}.get(mode, "open"))
 
     def arm(self, *_):
         if self.timer:
@@ -228,6 +256,7 @@ class LibraryFlow:
             page.set_description(tr("仅用于测试。请选择虚构资料库。"))
             command(tr("打开资料库…"), "open", "<Primary>o", lambda: self.choose("open"), True)
             command(tr("新建资料库…"), "new", "<Primary>n", self.new)
+            box.append(button(tr("导入加密副本…"), lambda: self.start_transfer("copy-import")))
             if self.recent:
                 box.append(Gtk.Label(label=tr("最近打开")))
                 for path in self.recent:
@@ -246,6 +275,7 @@ class LibraryFlow:
         for label, key in [(tr("打开资料库…"), "o"), (tr("新建资料库…"), "n"),
                            (tr("锁定资料库"), "l"), (tr("解锁"), "u"),
                            (tr("修改加密库密码…"), "<Shift>p"), (tr("复制到新的加密库…"), "<Shift>p"),
+                           *((label, key) for _, label, key in commands(self.session.is_private)),
                            (tr("关闭资料库"), "w"), (tr("键盘快捷键"), "question")]:
             row = Adw.ActionRow(title=label)
             row.add_suffix(Gtk.ShortcutLabel(accelerator="<Primary>" + key))
@@ -329,6 +359,10 @@ class LibraryFlow:
         PasswordDialog(title, submit, apply, **options).present(window)
 
     def unlock(self):
+        if self.writing:
+            self.report(tr("正在导入联系人"))
+            return
+
         def resume(password=None):
             self.session.unlock(password)
             self.opened()
@@ -358,6 +392,10 @@ class LibraryFlow:
             announce(window, tr("资料库已打开"))
 
     def leave(self):
+        if self.writing:
+            self.report(tr("正在导入联系人"))
+            return
+
         def close():
             if self.session.is_open:
                 self.window._lock(show_landing=False)

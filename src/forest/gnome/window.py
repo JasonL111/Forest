@@ -21,6 +21,7 @@ from .capture_preview import CapturePreview
 from .preferences import LANGUAGE_VALUES, PreviewPreferences
 from .profile_view import ProfileView
 from .note_typography import note_attributes
+from .profile_editor import ProfileEditor
 
 
 class Contact(Protocol):
@@ -188,6 +189,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_view = ProfileView()
         self.contact_views.add_titled(self.profile_view, "profile", tr("资料"))
         self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
+        self.profile_editor = ProfileEditor(self)
         self.note_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
                                     valign=Gtk.Align.START, vexpand=False)
         notes.append(self.note_stack)
@@ -212,19 +214,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.lock_action = self._action(app, "lock", [ACCELS["lock"]], self._ask_lock)
         self.search_action = self._action(app, "search", [ACCELS["search"]], self._focus_search)
         self._show_reading()
-        try:
-            for c in session.contacts():
-                row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
-                                    use_markup=False, title_lines=1, subtitle_lines=1)
-                row.add_prefix(Adw.Avatar(size=28, text=c.name, show_initials=True,
-                                          valign=Gtk.Align.CENTER))
-                row.contact = c
-                self.rows.append(row)
-                self.list.append(row)
-        except Exception:
-            self.read_failed = True
-            self._toast(tr("无法读取联系人。"))
-        self._filter()
+        self._load_contacts()
         today_shell = Adw.ToolbarView()
         today_shell.add_top_bar(self._narrow_only_header("today", breakpoint))
         self.today_view = TodayView(self._open_today_contact, self._focus_search, ui_language=language())
@@ -259,6 +249,43 @@ class ForestWindow(Adw.ApplicationWindow):
         for page in PAGES:
             self._action(app, page, [ACCELS[page]], lambda name=page: self.views.set_visible_child_name(name))
         self.connect("close-request", self._close)
+
+    def _load_contacts(self):
+        try:
+            for c in self.session.contacts():
+                row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
+                                    use_markup=False, title_lines=1, subtitle_lines=1)
+                row.add_prefix(Adw.Avatar(size=28, text=c.name, show_initials=True,
+                                          valign=Gtk.Align.CENTER))
+                row.contact = c
+                self.rows.append(row)
+                self.list.append(row)
+        except Exception:
+            self.read_failed = True
+            self._toast(tr("无法读取联系人。"))
+        self._filter()
+
+    def reload_contacts(self):
+        key = self.key
+        for row in self.rows:
+            self.list.remove(row)
+        self.rows.clear()
+        self.read_failed = False
+        self._load_contacts()
+        if key:
+            row = next((item for item in self.rows if item.contact.key == key), None)
+            if row:
+                try:
+                    self.saved = self.session.load(key)
+                except Exception:
+                    self._toast(tr("无法打开此联系人。"))
+                else:
+                    self._show_reading()
+                self.list.select_row(row)
+                self.identity_subtitle.set_text(row.contact.subtitle)
+                self.identity_subtitle.set_visible(bool(row.contact.subtitle))
+                self._contact_view_changed()
+        self._refresh_today()
 
     def _translate_controls(self) -> None:
         for menu in self.menus:
@@ -499,7 +526,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self.list.select_row(previous)
             return
         self.list.select_row(row)
-        self.profile_view.clear()
+        self.profile_editor.clear()
         self.contact_views.set_visible_child_name("notes")
         self.key = c.key
         self.saved = text
@@ -507,6 +534,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.detail.set_title(tr("联系人详情"))
         self.identity_name.set_text(c.name)
         self.identity_avatar.set_text(c.name)
+        self.profile_editor.load_avatar()
         self.identity_subtitle.set_text(c.subtitle)
         self.identity_subtitle.set_visible(bool(c.subtitle))
         self.stack.set_visible_child_name("note")
@@ -535,13 +563,18 @@ class ForestWindow(Adw.ApplicationWindow):
         if show_profile and self.editing:
             self.contact_views.set_visible_child_name("notes")
             return
+        if not show_profile and self.profile_editor.draft and self.profile_editor.draft.dirty:
+            self.contact_views.set_visible_child_name("profile")
+            return
         self.edit_action.set_enabled(self.key is not None and not self.locked and not show_profile)
         self.edit_button.set_visible(self.edit_action.get_enabled())
         if not show_profile or self.key is None or self.locked:
-            self.profile_view.clear()
+            self.profile_editor.clear()
             return
         loader = getattr(self.session, "profile", None)
         try:
+            if self.profile_editor.open():
+                return
             result = loader(self.key, self.clock()) if loader is not None else None
         except Exception:
             result = None
@@ -641,6 +674,9 @@ class ForestWindow(Adw.ApplicationWindow):
     def _save(self) -> None:
         if self.locked or self.key is None or self.key not in self.pending:
             return
+        if self.profile_editor.draft:
+            self.profile_editor.save()
+            return
         text = self.pending[self.key]
         try:
             self.session.save(self.key, text)
@@ -667,6 +703,8 @@ class ForestWindow(Adw.ApplicationWindow):
             self._toast(tr("无法锁定资料库。"))
             return
         self.locked = True
+        if self.library_flow and self.library_flow.transfer:
+            self.library_flow.transfer.cancel()
         self.set_focus(None)
         self.assistant_preview.lock()
         self.capture_preview.lock()
@@ -674,7 +712,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self.key = None
         self.saved = ""
         self.pending.clear()
-        self.profile_view.clear()
+        self.profile_editor.clear()
+        self.profile_editor.load_avatar()
         self.contact_views.set_visible_child_name("notes")
         self._show_reading()
         for row in self.rows:

@@ -6,6 +6,19 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
+    # GNOME transfers
+    "已加密并读回核对。联系人 {people}，文件 {files}。": "Encrypted and verified. Contacts: {people}. Files: {files}.",
+    "已恢复到明文库。联系人 {people}，文件 {files}。": "Restored without encryption. Contacts: {people}. Files: {files}.",
+    "请选择本地文件或独立的空目录。": "Choose a local file or a separate empty folder.",
+    "请选择尚不存在的 .forest 文件。": "Choose a new file ending in .forest.",
+    "第 {first}–{last} 项，共 {count} 项。未识别 {missing} 项。不导入照片。":
+        "Showing {first}–{last} of {count}. Unrecognized: {missing}. Photos are excluded.",
+    "已达到人数上限。仅导入预览中的联系人。": "Limit reached. Only previewed contacts can be imported.",
+    "可能重复：{name}（{stem}）。合并时保留已有值。": "Possible match: {name} ({stem}). Merging keeps existing values.",
+    "可能与第 {index} 项重复。": "Possible duplicate of item {index}.",
+    "上一页": "Previous Page",
+    "下一页": "Next Page",
+    "无法读取通讯录。请选择有效的 vCard 或 CSV 文件。": "Could not read contacts. Choose a valid vCard or CSV file.",
     # GNOME library
     "放弃更改": "Discard Changes",
     "普通资料库": "Plain Library",
@@ -322,6 +335,42 @@ EN: dict[str, str | tuple[str, str]] = {
     "下载": "Download",
     "删除": "Delete",
     "移除": "Remove",
+
+    # GNOME profile editing
+    "Ctrl+S 保存，Esc 还原": "Ctrl+S to save, Esc to revert",
+    "JPEG 或 PNG 图片": "JPEG or PNG images",
+    "头像预览": "Avatar preview",
+    "水平位置": "Horizontal position",
+    "垂直位置": "Vertical position",
+    "现居地": "Residence",
+    "认识方式": "How you met",
+    "资料快捷键": "Profile shortcuts",
+    "关闭": "Close",
+    "已还原资料": "Profile reverted",
+    "资料已保存": "Profile saved",
+    "已删除资料": "Field removed",
+    "已删除日期": "Date removed",
+    "字段名称": "Field name",
+    "日期名称": "Event name",
+    "提前天数": "Days before",
+    "应用": "Apply",
+    "裁剪头像": "Crop avatar",
+    "保存头像": "Save avatar",
+    "更换头像": "Change avatar",
+    "移除头像": "Remove avatar",
+    "撤销删除": "Undo removal",
+    "删除「{name}」": "Remove “{name}”",
+    "自定义": "Custom",
+    "字段类型": "Field type",
+    "别名和标签可用英文逗号分隔。": "Separate aliases and tags with commas.",
+    "头像已保存": "Avatar saved",
+    "已移除头像": "Avatar removed",
+    "无法读取头像。": "Could not read the avatar.",
+    "无法保存资料。请检查字段或文件冲突，修改仍保留在此处。": "Could not save. Check the fields and file for changes. Your edits are still here.",
+    "此日期格式只能读取。": "This date format is read-only.",
+    "无法保存头像。": "Could not save the avatar.",
+    "无法显示此日期，原始记录会保留。": "This date cannot be displayed. Its record will be preserved.",
+    "请检查输入，名称不能为空或重复。": "Check the input. Use a unique, nonempty name.",
 
     # ---- person page (field labels: keys in the file stay as they are)
     "联系方式": "Contact",
