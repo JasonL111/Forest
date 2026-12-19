@@ -197,6 +197,11 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_editor = ProfileEditor(self)
         self.note_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
                                     valign=Gtk.Align.START, vexpand=False)
+        self.activity = None
+        if hasattr(session, "_profile_person"):
+            from .activity import Activity
+            self.activity = Activity(self, app)
+            notes.append(self.activity)
         notes.append(self.note_stack)
         self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True, yalign=0, valign=Gtk.Align.START)
@@ -356,6 +361,8 @@ class ForestWindow(Adw.ApplicationWindow):
         notes = self.contact_views.get_child_by_name("notes")
         self.contact_views.get_page(notes).set_title(tr("笔记"))
         self.contact_views.get_page(self.profile_view).set_title(tr("资料"))
+        if self.activity:
+            self.activity.render()
 
     def _app_menu(self) -> Gtk.MenuButton:
         button = Gtk.MenuButton(icon_name="open-menu-symbolic")
@@ -638,6 +645,8 @@ class ForestWindow(Adw.ApplicationWindow):
 
     def _show_reading(self) -> None:
         self.editing = False
+        if self.activity:
+            self.activity.render()
         if self.contacts_ui:
             self.contacts_ui.update()
         self._update_heading()
@@ -660,6 +669,8 @@ class ForestWindow(Adw.ApplicationWindow):
         if self.key is None or self.locked or self.editing:
             return
         self.editing = True
+        if self.activity:
+            self.activity.render()
         if self.contacts_ui:
             self.contacts_ui.update()
         self._update_heading()
