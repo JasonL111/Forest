@@ -1,4 +1,4 @@
-"""Toolkit-independent request boundary for synthetic Assistant preview checks.
+"""Toolkit-independent request boundary for real and sample Assistant turns.
 
 A frontend owns this session and polls drain() on its UI thread. The supplied
 transport is trusted to cooperate with cancellation; this module deliberately

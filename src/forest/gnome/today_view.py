@@ -1,4 +1,4 @@
-"""Read-only native Today dashboard for the disposable preview."""
+"""Native Today dashboard with optional actions for unlocked libraries."""
 from datetime import date
 
 from gi.repository import Adw, Gtk
@@ -41,6 +41,7 @@ class TodayView(Gtk.Stack):
     def __init__(self, open_contact, find_contacts, *, ui_language=EN_):
         super().__init__(vexpand=True)
         self.open_contact = open_contact
+        self.decorate = None
         self.ui_language = resolve(ui_language)
         self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24, valign=Gtk.Align.START,
                               margin_start=18, margin_end=18, margin_top=24, margin_bottom=24)
@@ -92,25 +93,25 @@ class TodayView(Gtk.Stack):
             # Only a planned contact carries a user-written next_reason;
             # recurring reminders have an empty reason and stay person-first.
             (tr("今天要联系"), True, tr("联系提醒"),
-             [(i.person, i.reason.strip(), i.date) for i in summary.contacts]),
+             [(i.person, i.reason.strip(), i.date, i) for i in summary.contacts]),
             (tr("待跟进事项"), True, "",
-             [(person, task.title, task.due) for person, task in summary.tasks]),
+             [(person, task.title, task.due, task) for person, task in summary.tasks]),
             (tr("即将到来"), True, "",
              [(i.person, i.title or (tr("生日") if i.kind == "birthday"
-                                      else tr("计划联系")), i.date) for i in summary.upcoming]),
+                                      else tr("计划联系")), i.date, i) for i in summary.upcoming]),
             (tr("好久不见"), False, "",
-             [(i.person, tr("该问候了"), i.last) for i in summary.quiet]),
+             [(i.person, tr("该问候了"), i.last, i) for i in summary.quiet]),
             (tr("最近互动"), False, "",
-             [(i.person, tr("上次联系"), i.last) for i in summary.recent]),
+             [(i.person, tr("上次联系"), i.last, None) for i in summary.recent]),
             (tr("待检查"), False, "",
-             [(person, tr("日期或提醒无效"), None) for person, _ in summary.bad_fields]),
+             [(person, tr("日期或提醒无效"), None, None) for person, _ in summary.bad_fields]),
         )
         for title, action_first, empty_detail, items in sections:
             if not items:
                 continue
             group = Adw.PreferencesGroup(title=title)
             self.groups.append(group)
-            for person, detail, when in items:
+            for person, detail, when, item in items:
                 # The next action or occasion is what distinguishes agenda entries.
                 title_text, context = ((detail, person.name) if action_first and detail
                                        else (person.name, detail or empty_detail))
@@ -120,7 +121,10 @@ class TodayView(Gtk.Stack):
                                     activatable=True)
                 chevron = Gtk.Image(icon_name="go-next-symbolic", valign=Gtk.Align.CENTER)
                 chevron.add_css_class("dim-label")
-                row.add_suffix(chevron)
+                if self.decorate and item is not None:
+                    self.decorate(row, person, item)
+                else:
+                    row.add_suffix(chevron)
                 row.connect("activated", lambda _, key=person.stem: self.open_contact(key))
                 group.add(row)
         self.set_visible_child_name("summary")
