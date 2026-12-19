@@ -13,7 +13,7 @@ FIXTURE_NAME = "forest-gnome-portal-fixture"
 DBUS = ("gdbus", "call", "--session")
 # Exactly the manifest's finish-args: window (Wayland, X11 fallback), GPU and opt-in model downloads.
 EXPECTED_CONTEXT = {
-    "sockets": {"wayland", "fallback-x11"},
+    "sockets": {"wayland", "fallback-x11", "pulseaudio"},
     "shared": {"ipc", "network"},
     "devices": {"dri"},
 }

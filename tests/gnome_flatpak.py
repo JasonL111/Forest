@@ -20,7 +20,7 @@ def verify():
     allowed = set(re.findall(r"^  - (--\S+)$", qt, re.MULTILINE))
     grants = set(manifest["finish-args"])
     assert grants == {"--share=ipc", "--socket=wayland", "--socket=fallback-x11",
-                      "--device=dri", "--share=network"}
+                      "--device=dri", "--share=network", "--socket=pulseaudio"}
     assert grants <= allowed
     assert set(manifest["// permissions"]) == grants
     assert all(reason.strip() for reason in manifest["// permissions"].values())
@@ -28,10 +28,10 @@ def verify():
     expected = {"sockets": "socket", "devices": "device", "shared": "share"}
     assert grants == {f"--{expected[k]}={v}" for k, values in policy["EXPECTED_CONTEXT"].items()
                       for v in values}
-    sample = "[Context]\nshared=network;ipc;\nsockets=x11;wayland;fallback-x11;\ndevices=dri;"
+    sample = "[Context]\nshared=network;ipc;\nsockets=x11;wayland;fallback-x11;pulseaudio;\ndevices=dri;"
     policy["check_permissions"](sample)
     for unsafe in (sample.replace("fallback-x11;", ""), sample + "\nfilesystems=home;",
-                   sample.replace("wayland;", "wayland;pulseaudio;")):
+                   sample.replace("pulseaudio;", ""), sample.replace("wayland;", "wayland;ssh-auth;")):
         try:
             policy["check_permissions"](unsafe)
         except policy["CheckFailed"]:
