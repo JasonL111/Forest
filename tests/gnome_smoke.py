@@ -78,6 +78,30 @@ def capture(window, filename):
     run(["import", "-window", hex(xid), str(path / filename)], check=True)
 
 
+def report_widths(window, phase):
+    """Trace the minimum-width chain instead of attributing clipping to the nav bar."""
+    available = window.get_width()
+    print(f"Profile width diagnostic ({phase}): client={available}, "
+          f"surface={window.get_surface().get_width()}", flush=True)
+
+    def trace(widget, lineage):
+        minimum, natural, _, _ = widget.measure(Gtk.Orientation.HORIZONTAL, -1)
+        name = widget.__gtype__.name
+        lineage = f"{lineage}/{name}"
+        if minimum > available or widget.get_width() > available or widget in (
+                window.overlay, window.views, window.split, window.contact_views,
+                window.profile_view, window.switcher_bar):
+            print(f"  {lineage}: min={minimum}, natural={natural}, "
+                  f"allocated={widget.get_width()}", flush=True)
+        child = widget.get_first_child()
+        while child is not None:
+            if child.get_mapped():
+                trace(child, lineage)
+            child = child.get_next_sibling()
+
+    trace(window.overlay, "")
+
+
 def widget_descendants(widget):
     child = widget.get_first_child()
     while child is not None:
@@ -344,12 +368,14 @@ def verify():
                 assert not narrow.edit_button.get_visible()
                 # Match the preview's 430px target while applying 150% font DPI
                 # in this isolated Xvfb process, not on the user's desktop.
+                report_widths(narrow, "baseline")
                 settings = narrow.get_settings()
                 font_dpi = settings.get_property("gtk-xft-dpi")
                 scale = font_dpi if font_dpi > 0 else 96 * 1024
                 try:
                     settings.set_property("gtk-xft-dpi", round(scale * 1.5))
                     capture(narrow, "forest-gnome-profile-cjk-150-narrow.png")
+                    report_widths(narrow, "150 percent DPI")
                     assert narrow.profile_view.get_mapped() and narrow.split.get_collapsed()
                 finally:
                     settings.set_property("gtk-xft-dpi", font_dpi)
