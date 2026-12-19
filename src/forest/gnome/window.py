@@ -145,7 +145,7 @@ class ForestWindow(Adw.ApplicationWindow):
                                 valign=Gtk.Align.CENTER, hexpand=True)
         self.identity_name = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
         self.identity_name.add_css_class("title-1")
-        self.identity_subtitle = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self.identity_subtitle = Gtk.Label(xalign=0, wrap=True)
         self.identity_subtitle.add_css_class("dim-label")
         identity_text.append(self.identity_name)
         identity_text.append(self.identity_subtitle)
@@ -155,14 +155,14 @@ class ForestWindow(Adw.ApplicationWindow):
         label = Gtk.Label(label="Notes", xalign=0)
         label.add_css_class("title-2")
         note.append(label)
-        self.note_stack = Gtk.Stack(vhomogeneous=False)
+        self.note_stack = Gtk.Stack(vhomogeneous=False, valign=Gtk.Align.START, vexpand=False)
         note.append(self.note_stack)
         self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
-                                selectable=True)
+                                selectable=True, yalign=0, valign=Gtk.Align.START)
         self.note_stack.add_named(self.reader, "read")
         self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=12,
                                    bottom_margin=12, left_margin=12, right_margin=12,
-                                   vexpand=True, height_request=250)
+                                   valign=Gtk.Align.START, height_request=250)
         self.editor.update_property([Gtk.AccessibleProperty.LABEL], ["Notes"])
         self.editor.add_css_class("card")
         self._reset_editor("")
