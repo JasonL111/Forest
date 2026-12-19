@@ -76,6 +76,7 @@ class ForestWindow(Adw.ApplicationWindow):
         detail_header.set_title_widget(self.heading)
         self.save_button = Gtk.Button(label="Save", action_name="win.save")
         self.save_button.add_css_class("suggested-action")
+        self.save_button.set_visible(False)
         detail_header.pack_end(self.save_button)
         detail.add_top_bar(detail_header)
         self.detail = Adw.NavigationPage.new(detail, "Contact")
@@ -93,6 +94,21 @@ class ForestWindow(Adw.ApplicationWindow):
         note = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
                          margin_start=24, margin_end=24, margin_top=24, margin_bottom=24)
         clamp.set_child(note)
+        identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16,
+                           margin_bottom=16)
+        self.identity_avatar = Adw.Avatar(size=64, show_initials=True, valign=Gtk.Align.CENTER)
+        identity.append(self.identity_avatar)
+        identity_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4,
+                                valign=Gtk.Align.CENTER, hexpand=True)
+        self.identity_name = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self.identity_name.add_css_class("title-1")
+        self.identity_subtitle = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self.identity_subtitle.add_css_class("dim-label")
+        identity_text.append(self.identity_name)
+        identity_text.append(self.identity_subtitle)
+        identity.append(identity_text)
+        note.append(identity)
+        note.append(Gtk.Separator(margin_bottom=8))
         label = Gtk.Label(label="Notes", xalign=0)
         label.add_css_class("title-2")
         note.append(label)
@@ -107,11 +123,13 @@ class ForestWindow(Adw.ApplicationWindow):
         self.save_action = self._action(app, "save", ["<Primary>s"], self._save)
         self._action(app, "lock", ["<Primary>l"], self._ask_lock)
         self._action(app, "search", ["<Primary>f"], self._focus_search)
-        self.save_action.set_enabled(False)
+        self._set_save_available(False)
         try:
             for c in session.contacts():
                 row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
                                     use_markup=False)
+                row.add_prefix(Adw.Avatar(size=32, text=c.name, show_initials=True,
+                                          valign=Gtk.Align.CENTER))
                 row.contact = c
                 self.rows.append(row)
                 self.list.append(row)
@@ -181,7 +199,7 @@ class ForestWindow(Adw.ApplicationWindow):
             self.pending.pop(self.key, None)
         else:
             self.pending[self.key] = text
-        self.save_action.set_enabled(self.key in self.pending)
+        self._set_save_available(self.key in self.pending)
 
     def _activate(self, _list, row) -> None:
         if self.locked:
@@ -208,16 +226,24 @@ class ForestWindow(Adw.ApplicationWindow):
         self.saved = text
         self._reset_editor(self.pending.get(c.key, text))
         self._changed()
-        self.heading.set_title(c.name)
-        self.detail.set_title(c.name)
+        self.heading.set_title("Contact")
+        self.detail.set_title("Contact")
+        self.identity_name.set_text(c.name)
+        self.identity_avatar.set_text(c.name)
+        self.identity_subtitle.set_text(c.subtitle)
+        self.identity_subtitle.set_visible(bool(c.subtitle))
         self.stack.set_visible_child_name("note")
         self.split.set_show_content(True)
 
     def _discard_and_activate(self, row) -> None:
         self.pending.pop(self.key, None)
         self._reset_editor(self.saved)
-        self.save_action.set_enabled(False)
+        self._set_save_available(False)
         self._activate(self.list, row)
+
+    def _set_save_available(self, available: bool) -> None:
+        self.save_action.set_enabled(available)
+        self.save_button.set_visible(available)
 
     def _save(self) -> None:
         if self.locked or self.key is None or self.key not in self.pending:
@@ -258,7 +284,11 @@ class ForestWindow(Adw.ApplicationWindow):
         self.rows.clear()
         self.search.set_text("")
         self.search.set_sensitive(False)
-        self.save_action.set_enabled(False)
+        self._set_save_available(False)
+        self.identity_name.set_text("")
+        self.identity_avatar.set_text("")
+        self.identity_subtitle.set_text("")
+        self.identity_subtitle.set_visible(False)
         self.heading.set_title("Forest")
         self.detail.set_title("Forest")
         self.status.set_icon_name("system-lock-screen-symbolic")
