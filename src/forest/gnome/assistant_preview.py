@@ -1,4 +1,4 @@
-"""Design-only Assistant workspace. No model or library is available here."""
+"""Shared Assistant widgets and the isolated, fictional demo transport."""
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from ..i18n import tr, tr_noop, trn
@@ -42,10 +42,13 @@ def _sample_transport(task):
 
 
 class AssistantPreview(Gtk.Box):
-    def __init__(self):
+    ready_message = tr_noop("可以开始模拟")
+
+    def __init__(self, *, sample=True):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, vexpand=True)
         toolbar = Adw.ToolbarView(vexpand=True)
         self.append(toolbar)
+        self.contacts = {name: name for name in _SAMPLE_CONTACTS} if sample else {}
         self.references = set()
         self.source_id = 0
         self._session = None
@@ -75,7 +78,10 @@ class AssistantPreview(Gtk.Box):
         popover = Gtk.Popover()
         self.options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
                                margin_top=8, margin_bottom=8, margin_start=8, margin_end=8)
-        popover.set_child(self.options)
+        scroll_options = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                             propagate_natural_height=True, max_content_height=180,
+                                             min_content_width=206, child=self.options)
+        popover.set_child(scroll_options)
         self.picker.set_popover(popover)
         self.references_group.set_header_suffix(self.picker)
         self.reference_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
@@ -122,11 +128,11 @@ class AssistantPreview(Gtk.Box):
         self.footer.set_child(actions)
         toolbar.add_bottom_bar(self.footer)
 
-        self.status = Gtk.Label(xalign=0, wrap=True)
+        self.status = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
         self.status.add_css_class("dim-label")
         self.answer = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True)
-        self.spinner = Gtk.Spinner(halign=Gtk.Align.START)
+        self.spinner = getattr(Adw, "Spinner", Gtk.Spinner)(halign=Gtk.Align.START, width_request=20, height_request=20)
         activity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         activity.append(self.spinner)
         activity.append(self.status)
@@ -185,6 +191,9 @@ class AssistantPreview(Gtk.Box):
         self._translate_prompt(task)
         self._render_references()
         self.status.set_text(tr(self.status_message))
+        self._translate_result(task)
+
+    def _translate_result(self, task):
         if self.error.get_visible():
             self.error.set_text(tr("请添加示例引用以继续人物问答。"))
         if self.pages.get_visible_child_name() == "result":
@@ -222,27 +231,36 @@ class AssistantPreview(Gtk.Box):
             self.reference_list.remove(child)
         while child := self.options.get_first_child():
             self.options.remove(child)
-        for name in _SAMPLE_CONTACTS:
-            if name in self.references:
-                row = Adw.ActionRow(title=name, subtitle=tr("虚构联系人"), use_markup=False)
+        for key, name in self.contacts.items():
+            if key in self.references:
+                row = Adw.ActionRow(title=name, subtitle=self._reference_subtitle(), use_markup=False)
                 remove = Gtk.Button(icon_name="list-remove-symbolic", valign=Gtk.Align.CENTER,
                                     tooltip_text=tr("移除 {name}", name=name))
                 remove.update_property([Gtk.AccessibleProperty.LABEL], [tr("移除 {name}", name=name)])
-                remove.connect("clicked", lambda _, n=name: self.change_reference(n, False))
+                remove.connect("clicked", lambda _, n=key: self.change_reference(n, False))
                 row.add_suffix(remove)
                 self.reference_list.append(row)
             else:
-                option = Gtk.Button(label=name)
-                option.connect("clicked", lambda _, n=name: self.change_reference(n, True))
+                label = Gtk.Label(label=name, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                                  max_width_chars=20)
+                option = Gtk.Button(child=label)
+                option.update_property([Gtk.AccessibleProperty.LABEL], [name])
+                option.connect("clicked", lambda _, n=key: self.change_reference(n, True))
                 self.options.append(option)
         count = len(self.references)
-        title = trn("{n} 条示例引用", count)
+        title = self._reference_count(count)
         self.references_group.set_description(title if count else tr("尚未添加"))
         self.reference_list.set_visible(bool(self.references))
-        self.picker.set_sensitive(not self.locked and len(self.references) < len(_SAMPLE_CONTACTS))
+        self.picker.set_sensitive(not self.locked and len(self.references) < len(self.contacts))
+
+    def _reference_subtitle(self):
+        return tr("虚构联系人")
+
+    def _reference_count(self, count):
+        return trn("{n} 条示例引用", count)
 
     def change_reference(self, name, enabled):
-        if self.locked or name not in _SAMPLE_CONTACTS:
+        if self.locked or name not in self.contacts:
             return
         self.picker.popdown()
         if enabled:
@@ -279,12 +297,13 @@ class AssistantPreview(Gtk.Box):
             self._session.lock()
             self._session = None
         self._reply_pieces.clear()
-        self.spinner.stop()
+        if isinstance(self.spinner, Gtk.Spinner):
+            self.spinner.stop()
         self.spinner.set_visible(False)
         self.stop_button.set_visible(False)
         self.try_button.set_visible(True)
         self.try_button.set_sensitive(not self.locked)
-        self.status_message = message or tr_noop("可以开始模拟")
+        self.status_message = message or self.ready_message
         self.status.set_text(tr(self.status_message))
         if message and not self.locked:
             self._announce(tr(message))
@@ -301,13 +320,7 @@ class AssistantPreview(Gtk.Box):
         if self.locked or self.source_id:
             return
         task = prompts.TASKS[self.mode.get_selected()]
-        self._idle_status(tr_noop("正在模拟对话…"))
-        self.spinner.set_visible(True)
-        self.spinner.start()
-        self.stop_button.set_visible(True)
-        self.try_button.set_visible(False)
-        if self.stop_button.get_mapped():
-            self.stop_button.grab_focus()
+        self._begin(tr_noop("正在模拟对话…"))
         if task == prompts.ASK and not self.references:
             self.source_id = GLib.timeout_add(650, self._finish, task, None)
             return
@@ -318,6 +331,16 @@ class AssistantPreview(Gtk.Box):
         self._session = AssistantSession(_sample_transport(task))
         self._session.start(task, "Run the fixed example.", selected_notes=notes)
         self.source_id = GLib.timeout_add(650, self._poll_session, task)
+
+    def _begin(self, message):
+        self._idle_status(message)
+        self.spinner.set_visible(True)
+        if isinstance(self.spinner, Gtk.Spinner):
+            self.spinner.start()
+        self.stop_button.set_visible(True)
+        self.try_button.set_visible(False)
+        if self.stop_button.get_mapped():
+            self.stop_button.grab_focus()
 
     def _poll_session(self, task):
         for event in self._session.drain():
@@ -358,6 +381,8 @@ class AssistantPreview(Gtk.Box):
 
     def lock(self):
         self.locked = True
+        self.picker.popdown()
+        self.contacts.clear()
         self.references.clear()
         old_buffer = self.question.get_buffer()
         old_buffer.set_enable_undo(False)

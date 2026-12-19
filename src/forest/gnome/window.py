@@ -10,7 +10,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .. import settings
 from .help import ACCELS, PAGES, about, shortcuts, translate_menu
@@ -197,11 +197,15 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_editor = ProfileEditor(self)
         self.note_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
                                     valign=Gtk.Align.START, vexpand=False)
+        self.followups = None
         self.activity = None
         if hasattr(session, "_profile_person"):
             from .activity import Activity
             self.activity = Activity(self, app)
             notes.append(self.activity)
+            from .followups import FollowUps
+            self.followups = FollowUps(self, app)
+            notes.append(self.followups)
         notes.append(self.note_stack)
         self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True, yalign=0, valign=Gtk.Align.START)
@@ -233,10 +237,17 @@ class ForestWindow(Adw.ApplicationWindow):
         today_shell = Adw.ToolbarView()
         today_shell.add_top_bar(self._narrow_only_header("today", breakpoint))
         self.today_view = TodayView(self._open_today_contact, self._focus_search, ui_language=language())
+        if self.followups:
+            self.today_view.decorate = self.followups.decorate
         today_shell.set_content(self.today_view)
         self.views.add_titled_with_icon(today_shell, "today", tr("今日"),
                                        "forest-preview-today-symbolic")
-        self.assistant_preview = AssistantPreview()
+        if library_flow:
+            from .local_assistant import LocalAssistant
+            self.assistant_preview = LocalAssistant(session)
+            self.connect("unrealize", lambda *_: self.assistant_preview.lock())
+        else:
+            self.assistant_preview = AssistantPreview()
         assistant_shell = Adw.ToolbarView()
         assistant_shell.add_top_bar(self._narrow_only_header("assistant", breakpoint))
         assistant_shell.set_content(self.assistant_preview)
@@ -363,6 +374,7 @@ class ForestWindow(Adw.ApplicationWindow):
         self.contact_views.get_page(self.profile_view).set_title(tr("资料"))
         if self.activity:
             self.activity.render()
+            self.followups.render()
 
     def _app_menu(self) -> Gtk.MenuButton:
         button = Gtk.MenuButton(icon_name="open-menu-symbolic")
@@ -396,7 +408,10 @@ class ForestWindow(Adw.ApplicationWindow):
     def _preferences(self) -> None:
         if self.locked or self.preferences:
             return
+        if self.library_flow:
+            self.assistant_preview.stop()
         dialog = PreviewPreferences(ui_language=language(), language=self.language, due_days=self.due_days,
+                                    with_models=bool(self.library_flow),
                                     set_language=self._set_language, set_due_days=self._set_due_days)
         self.preferences = dialog
         dialog.connect("closed", lambda *_: setattr(self, "preferences", None))
@@ -441,6 +456,8 @@ class ForestWindow(Adw.ApplicationWindow):
     def _view_changed(self, *_args) -> None:
         if self.views.get_visible_child_name() != "assistant":
             self.assistant_preview.stop()
+        elif self.library_flow and not self.locked:
+            self.assistant_preview.refresh_contacts([row.contact for row in self.rows])
         if self.views.get_visible_child_name() == "today":
             self._refresh_today()
 
@@ -639,6 +656,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_view.render(result)
 
     def _render_reader(self, text: str) -> None:
+        if self.followups:
+            self.followups.render()
         self.reader.select_region(0, 0)
         self.reader.set_text(text)
         self.reader.set_attributes(note_attributes(text))
@@ -798,10 +817,20 @@ class ForestWindow(Adw.ApplicationWindow):
         self.status.set_description(tr("关闭此窗口以退出资料库。"))
         self.stack.set_visible_child_name("status")
         self.split.set_show_content(True)
-        announce(self, tr("资料库已锁定"))
-
         if self.library_flow and show_landing:
+            # The old accessible disappears on lock. Wait until the new
+            # window has reached AT-SPI and skip if already unlocked.
             self.library_flow.landing()
+            landing = self.library_flow.window
+
+            def report_lock():
+                if landing.get_mapped() and self.library_flow.window is landing and self.session.is_locked:
+                    announce(landing, tr("资料库已锁定"))
+                return GLib.SOURCE_REMOVE
+
+            GLib.timeout_add(250, report_lock)
+        else:
+            announce(self, tr("资料库已锁定"))
 
     def _close(self, *_args) -> bool:
         if not self.pending:
