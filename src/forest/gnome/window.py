@@ -8,7 +8,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, Gtk
+from gi.repository import Adw, Gio, GObject, Gtk, Pango
 
 
 class Contact(Protocol):
@@ -47,10 +47,14 @@ class ForestWindow(Adw.ApplicationWindow):
 
         list_view = Adw.ToolbarView()
         list_header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="Contacts"))
-        menu = Gio.Menu()
-        menu.append("Lock Library", "win.lock")
-        list_header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
-                                            tooltip_text="Main Menu"))
+        self.lock_button = Gtk.Button(icon_name="system-lock-screen-symbolic",
+                                      tooltip_text="Lock Library", action_name="win.lock")
+        self.lock_button.update_property([Gtk.AccessibleProperty.LABEL], ["Lock Library"])
+        list_header.pack_start(self.lock_button)
+        self.search_toggle = Gtk.ToggleButton(icon_name="system-search-symbolic",
+                                             tooltip_text="Search Contacts")
+        self.search_toggle.update_property([Gtk.AccessibleProperty.LABEL], ["Search Contacts"])
+        list_header.pack_end(self.search_toggle)
         list_view.add_top_bar(list_header)
         self.sidebar = Adw.NavigationPage.new(list_view, "Contacts")
         self.split.set_sidebar(self.sidebar)
@@ -61,10 +65,27 @@ class ForestWindow(Adw.ApplicationWindow):
                                       margin_end=12, margin_top=8, margin_bottom=4)
         self.search.update_property([Gtk.AccessibleProperty.LABEL], ["Search contacts"])
         self.search.connect("search-changed", lambda *_: self._filter())
-        self.search.connect("stop-search", lambda *_: self.search.set_text(""))
-        side.append(self.search)
-        scrolling = Gtk.ScrolledWindow(vexpand=True)
-        side.append(scrolling)
+        self.search.connect("stop-search", lambda *_: self._close_search())
+        self.search.connect("activate", self._activate_search_match)
+        self.search_bar = Gtk.SearchBar()
+        self.search_bar.set_child(self.search)
+        self.search_bar.connect_entry(self.search)
+        self.search_toggle.bind_property("active", self.search_bar, "search-mode-enabled",
+                                         GObject.BindingFlags.BIDIRECTIONAL)
+        self.search_bar.connect("notify::search-mode-enabled", self._search_mode_changed)
+        self.search_toggle.connect("toggled", lambda button: self.search.grab_focus()
+                                   if button.get_active() else None)
+        side.append(self.search_bar)
+        self.sidebar_stack = Gtk.Stack(vexpand=True)
+        side.append(self.sidebar_stack)
+        scrolling = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.sidebar_stack.add_named(scrolling, "contacts")
+        self.list_status = Adw.StatusPage()
+        self.list_status.add_css_class("compact")
+        self.clear_search = Gtk.Button(label="Clear Search", halign=Gtk.Align.CENTER)
+        self.clear_search.connect("clicked", lambda *_: self.search.set_text(""))
+        self.list_status.set_child(self.clear_search)
+        self.sidebar_stack.add_named(self.list_status, "status")
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.add_css_class("navigation-sidebar")
         self.list.connect("row-activated", self._activate)
@@ -100,7 +121,8 @@ class ForestWindow(Adw.ApplicationWindow):
         identity.append(self.identity_avatar)
         identity_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4,
                                 valign=Gtk.Align.CENTER, hexpand=True)
-        self.identity_name = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self.identity_name = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                                       selectable=True)
         self.identity_name.add_css_class("title-1")
         self.identity_subtitle = Gtk.Label(xalign=0, wrap=True, selectable=True)
         self.identity_subtitle.add_css_class("dim-label")
@@ -121,13 +143,13 @@ class ForestWindow(Adw.ApplicationWindow):
         note.append(self.editor)
 
         self.save_action = self._action(app, "save", ["<Primary>s"], self._save)
-        self._action(app, "lock", ["<Primary>l"], self._ask_lock)
-        self._action(app, "search", ["<Primary>f"], self._focus_search)
+        self.lock_action = self._action(app, "lock", ["<Primary>l"], self._ask_lock)
+        self.search_action = self._action(app, "search", ["<Primary>f"], self._focus_search)
         self._set_save_available(False)
         try:
             for c in session.contacts():
                 row = Adw.ActionRow(title=c.name, subtitle=c.subtitle, activatable=True,
-                                    use_markup=False)
+                                    use_markup=False, title_lines=1, subtitle_lines=1)
                 row.add_prefix(Adw.Avatar(size=32, text=c.name, show_initials=True,
                                           valign=Gtk.Align.CENTER))
                 row.contact = c
@@ -152,7 +174,22 @@ class ForestWindow(Adw.ApplicationWindow):
     def _focus_search(self) -> None:
         if not self.locked:
             self.split.set_show_content(False)
+            self.search_toggle.set_active(True)
             self.search.grab_focus()
+
+    def _close_search(self) -> None:
+        self.search_toggle.set_active(False)
+        self.search_toggle.grab_focus()
+
+    def _search_mode_changed(self, bar, _property) -> None:
+        if not bar.get_search_mode():
+            self.search.set_text("")
+            self._filter()
+
+    def _activate_search_match(self, _entry) -> None:
+        row = next((row for row in self.rows if row.get_visible()), None)
+        if row is not None:
+            self.list.emit("row-activated", row)
 
     def _filter(self) -> None:
         query = self.search.get_text().strip().casefold()
@@ -162,10 +199,23 @@ class ForestWindow(Adw.ApplicationWindow):
             visible = not self.locked and query in f"{c.name} {c.subtitle}".casefold()
             row.set_visible(visible)
             count += visible
-        if self.read_failed and not self.rows:
-            self.status.set_title("Could Not Read Contacts")
-            self.status.set_description("Close and reopen the library to try again.")
-        elif self.key is None and not self.locked:
+        if self.locked:
+            self.list_status.set_icon_name("system-lock-screen-symbolic")
+            self.list_status.set_title("Library Locked")
+            self.list_status.set_description("")
+        elif self.read_failed and not self.rows:
+            self.list_status.set_icon_name("dialog-warning-symbolic")
+            self.list_status.set_title("Could Not Read Contacts")
+            self.list_status.set_description("Close and reopen the library to try again.")
+        else:
+            self.list_status.set_icon_name("system-search-symbolic" if query else
+                                           "system-users-symbolic")
+            self.list_status.set_title("No Matching Contacts" if query else "No Contacts")
+            self.list_status.set_description("Try a different search." if query else
+                                              "There are no contacts in this library.")
+        self.clear_search.set_visible(not self.locked and bool(self.rows) and bool(query))
+        self.sidebar_stack.set_visible_child_name("contacts" if count else "status")
+        if self.key is None and not self.locked:
             self.status.set_title("Select a Contact" if count else
                                   ("No Matching Contacts" if query else "No Contacts"))
             self.status.set_description("Choose a contact to read or edit their notes." if count else
@@ -283,7 +333,12 @@ class ForestWindow(Adw.ApplicationWindow):
             self.list.remove(row)
         self.rows.clear()
         self.search.set_text("")
+        self.search_toggle.set_active(False)
         self.search.set_sensitive(False)
+        self.search_toggle.set_sensitive(False)
+        self.search_action.set_enabled(False)
+        self.lock_action.set_enabled(False)
+        self._filter()
         self._set_save_available(False)
         self.identity_name.set_text("")
         self.identity_avatar.set_text("")
