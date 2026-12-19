@@ -1,0 +1,31 @@
+{
+  "app-id": "io.github.jasonl111.Forest.Preview",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "50",
+  "sdk": "org.gnome.Sdk",
+  "command": "forest-gnome-preview",
+  "finish-args": [
+    "--socket=wayland"
+  ],
+  "modules": [
+    "python3-deps.json",
+    {
+      "name": "forest-gnome-preview",
+      "buildsystem": "simple",
+      "build-commands": [
+        "mkdir -p /app/lib/forest /app/bin",
+        "cp -R forest/. /app/lib/forest/",
+        "printf '%s\\n' '#!/bin/sh' 'export PYTHONPATH=/app/lib' 'exec /usr/bin/python3 -P -m forest.gnome \"$@\"' > /app/bin/forest-gnome-preview",
+        "printf '%s\\n' '#!/bin/sh' 'export PYTHONPATH=/app/lib' 'exec /usr/bin/python3 -P -m forest.gnome.portal_demo \"$@\"' > /app/bin/forest-gnome-portal-demo",
+        "chmod 755 /app/bin/forest-gnome-preview /app/bin/forest-gnome-portal-demo"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "../src/forest",
+          "dest": "forest"
+        }
+      ]
+    }
+  ]
+}
