@@ -168,14 +168,31 @@ def verify_session(lang, width):
     window.set_content(view)
     window.present()
 
-    def dictate():
+    def dictate(*, release=True):
         assert view._key_pressed(None, Gdk.KEY_d, 0, Gdk.ModifierType.CONTROL_MASK)
+        if release:
+            view._key_released(None, Gdk.KEY_d, 0, 0)
 
     try:
         wait_for_allocation(view.draft, view.listen_button)
         assert not view.review_button.get_sensitive()
-        dictate()
+        assert view.listen_button.grab_focus()
+        view.listen_button.emit("clicked")
         until(lambda: view.voice_state == "ready")
+        assert window.get_focus() is view.cancel_button and not records
+        wait_for_allocation(view.listen_button, view.cancel_button)
+        assert window.child_focus(Gtk.DirectionType.TAB_BACKWARD)
+        assert window.get_focus() is view.listen_button
+        view.listen_button.emit("clicked")
+        assert window.get_focus() is view.finish_button
+        assert view._key_pressed(None, Gdk.KEY_Escape, 0, 0)
+        until(lambda: not view.voice.running)
+        assert window.get_focus() is view.listen_button and not records[-1].open
+        records.clear()
+        assert view.draft.grab_focus()
+        dictate(release=False)
+        until(lambda: view.voice_state == "ready")
+        dictate()  # key repeat followed by release
         assert not records
         dictate()
         assert records[-1].open and view.voice_status.get_revealed()

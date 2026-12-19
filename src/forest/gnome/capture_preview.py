@@ -101,7 +101,9 @@ class CapturePreview(Gtk.Stack):
         self.review_content.append(self.commit_button)
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.dictation_key_down = False
         keys.connect("key-pressed", self._key_pressed)
+        keys.connect("key-released", self._key_released)
         self.add_controller(keys)
         self.status = status = Adw.StatusPage(icon_name="changes-prevent-symbolic")
         self.add_named(status, "locked")
@@ -277,6 +279,8 @@ class CapturePreview(Gtk.Stack):
         revisions = {stem: revision for stem, revision, _ in matches}
         token = self.suggest_stop = Event()
         self.stop_button.set_visible(True)
+        if self.review_button.is_focus():
+            self.stop_button.grab_focus()
         self.review_button.set_sensitive(False)
         self.listen_button.set_sensitive(False)
         self.draft.set_editable(False)
@@ -309,8 +313,11 @@ class CapturePreview(Gtk.Stack):
             return
         self.suggest_stop.set()
         self.suggest_stop = None
+        restore_review = self.stop_button.is_focus()
         self.stop_button.set_visible(False)
         self._voice_changed(self.voice_state, speak=False)
+        if restore_review and not self.locked:
+            self.review_button.grab_focus()
         if speak and not self.locked:
             self._report(tr("已停止生成。"))
 
@@ -489,6 +496,10 @@ class CapturePreview(Gtk.Stack):
             buf.end_user_action()
 
     def _voice_changed(self, state, *, speak=True):
+        # Only replace focus if its own button is going away. In particular,
+        # never move focus from Cancel to Dictate when loading finishes.
+        focused = next((b for b in (self.listen_button, self.finish_button, self.cancel_button)
+                        if b.is_focus()), None)
         self.voice_state = state
         if state not in ("loading", "ready") and not self.voice.busy:
             self._release_session()
@@ -513,6 +524,13 @@ class CapturePreview(Gtk.Stack):
             state = "no_model"
         self.finish_button.set_visible(state == "listening")
         self.cancel_button.set_visible(busy)
+        if focused and not focused.get_visible() and not self.locked and self.get_mapped():
+            if state == "listening":
+                self.finish_button.grab_focus()
+            elif busy:
+                self.cancel_button.grab_focus()
+            else:
+                self.listen_button.grab_focus()
         message = {
             "loading": tr("正在加载模型和语音组件…"),
             "ready": tr("模型已就绪。按“听写”开启麦克风。"),
@@ -533,6 +551,10 @@ class CapturePreview(Gtk.Stack):
         if speak and message and not self.locked:
             announce(self.get_root() or self, message)
 
+    def _key_released(self, _controller, key, _code, _modifiers):
+        if key in (Gdk.KEY_d, Gdk.KEY_D):
+            self.dictation_key_down = False
+
     def _key_pressed(self, _controller, key, _code, _modifiers):
         page = self.get_visible_child_name()
         if key == Gdk.KEY_Escape and self.suggest_stop is not None:
@@ -548,6 +570,10 @@ class CapturePreview(Gtk.Stack):
         if self.locked or mods != Gdk.ModifierType.CONTROL_MASK:
             return False
         if page == "compose" and key in (Gdk.KEY_d, Gdk.KEY_D) and self.filing:
+            # An auto-repeating key must never turn preparation into consent.
+            if self.dictation_key_down:
+                return True
+            self.dictation_key_down = True
             if self.voice.busy:
                 self.voice.finish()
             else:
