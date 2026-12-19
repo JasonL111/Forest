@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from time import monotonic, sleep
 from types import SimpleNamespace
+from xml.etree import ElementTree
 
 from forest.gnome.window import ForestWindow
 from forest.llm import prompts
@@ -207,6 +208,12 @@ def verify_help(win, app):
     from forest.gnome.help import ACCELS, PAGES, shortcut_groups
     from forest.i18n import EN_, ZH, language_as
 
+    package = Path(__file__).resolve().parents[1] / "flatpak"
+    component = package / "io.github.jasonl111.Forest.Preview.metainfo.xml"
+    release = ElementTree.parse(component).find("releases/release")
+    version = release.attrib["version"]
+    manifest = package / "io.github.jasonl111.Forest.Preview.json"
+    assert version and f"version = '{version}'" in manifest.read_text()
     for index, lang, label in ((1, ZH, "键盘快捷键"), (2, EN_, "Keyboard Shortcuts")):
         win._set_language(index)
         with language_as(lang):
@@ -224,8 +231,12 @@ def verify_help(win, app):
         assert isinstance(dialog, Adw.AboutDialog)
         assert dialog.get_license_type() == Gtk.License.AGPL_3_0
         assert dialog.get_issue_url().endswith("/issues")
-        assert dialog.get_release_notes_version() and dialog.get_release_notes()
-        assert ("首次发布" if index == 1 else "First Flatpak") in dialog.get_release_notes()
+        assert dialog.get_release_notes_version() == version
+        expected = [" ".join("".join(p.itertext()).split()) for p in release.findall("description/p")
+                    if p.get("{http://www.w3.org/XML/1998/namespace}lang", "en").startswith(lang)]
+        notes = ElementTree.fromstring(f"<notes>{dialog.get_release_notes()}</notes>")
+        assert expected and all(expected) and notes.findall("p")
+        assert [p.text for p in notes.findall("p")] == expected
         dialog.close()
         settle_frames()
 
