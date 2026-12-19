@@ -85,7 +85,9 @@ class PreviewPreferences(Adw.PreferencesDialog):
             if self.model_page:
                 self.model_page.refresh()
             self.general.set_title(tr("常规"))
-            self.reminders.set_title(tr("提醒"))
+            # Four tabs at 360 px and 150% need a short name. This page
+            # controls only how far ahead the Today view looks.
+            self.reminders.set_title(tr("今日") if self.model_page else tr("提醒"))
             self.privacy.set_title(tr("隐私"))
             self.interface.set_title(tr("界面"))
             self.language.set_title(tr("界面语言"))

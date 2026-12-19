@@ -1,5 +1,7 @@
 """Real library mode with synthetic notes, simulated downloads and a stalled transport."""
+from dataclasses import replace
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -14,7 +16,7 @@ from forest.gnome.local_assistant import LocalAssistant
 from forest.llm.download import DownloadError
 from forest.llm import prompts
 from forest.llm.models import ModelStore
-from forest.llm.presets import PRESETS
+from forest.llm.presets import PRESETS, by_filename
 from forest.vault import Library
 
 
@@ -68,6 +70,27 @@ def models(window, wait):
             wait(lambda: stopped.is_set() and page.job is None, "Download did not cancel")
         finally:
             done.set()
+    # Exercise the real downloader and pinned digest with a tiny offline response.
+    data = b"small fixture"
+    tiny = replace(preset, size=len(data), sha256=sha256(data).hexdigest())
+    response = BytesIO(data)
+    response.headers = {}
+    response.geturl = lambda: tiny.url
+
+    def lookup(name):
+        return tiny if name == tiny.filename else by_filename(name)
+
+    with patch("forest.llm.models.by_filename", lookup), \
+            patch("forest.llm.download._opener") as opener:
+        opener.return_value.open.return_value = response
+        remote.action_button.emit("clicked")
+        respond(dialog, "confirm")
+        wait(lambda: page.job is None, "Download did not finish")
+        assert dialog.store.get(tiny.filename).path.read_bytes() == data
+        remote.action_button.emit("clicked")
+        respond(dialog, "confirm")
+        assert not dialog.store.get(tiny.filename).present
+
     extra, _ = page.rows["extra.gguf"]
     extra.action_button.emit("clicked")
     respond(dialog, "confirm")
