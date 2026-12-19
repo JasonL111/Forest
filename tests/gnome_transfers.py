@@ -146,11 +146,21 @@ def verify(app, root):
     private.mkdir()
     flow.session.create(private, password=password)
     flow.opened()
+    source = root / "contacts.vcf"
+    source.write_text("".join(f"BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nEND:VCARD\n"
+                              for name in ("Dave", "Eva")))
     job = pick("contacts-import", source)
     wait(lambda: job.data is not None)
     submit(job)
     complete()
     assert len(flow.window.rows) == 2
+    private_copy = root / "private.forest"
+    job = pick("copy-export", private_copy)
+    for row in job.rows:
+        row.set_text(password)
+    submit(job)
+    complete()
+    assert len([name for name in transfers.vc.inspect(private_copy, password) if name.endswith(".md")]) == 2
     output = root / "plain"
     output.mkdir()
     job = pick("plain-export", output)
