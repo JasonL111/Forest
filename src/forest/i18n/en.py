@@ -1608,7 +1608,7 @@ EN: dict[str, str | tuple[str, str]] = {
     '语音组件尚未校验': "The voice part hasn't been checked",
     '打不开麦克风。请检查系统的声音设置里有没有可用的输入设备。': "Couldn't open the microphone. Check that your sound settings have an input device.",
     '麦克风中途断开了。': 'The microphone stopped partway through.',
-    '找不到 PulseAudio（libpulse-simple），用不了麦克风。': "PulseAudio (libpulse-simple) isn't installed, so the microphone can't be used.",
+    '找不到 PulseAudio（libpulse），用不了麦克风。': "PulseAudio (libpulse) isn't installed, so the microphone can't be used.",
     '内部错误：要开放的文件不对': 'Internal error: the files to open are wrong',
     '内部错误：SHA-256 和文件对不上': "Internal error: the SHA-256 values don't match the files",
     # ---- end hig:assistant-capture
