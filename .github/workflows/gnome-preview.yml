@@ -80,6 +80,7 @@ jobs:
           PY
           xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_private_smoke.py
           FOREST_GNOME_SCREENSHOT_DIR=gnome-screenshots xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_lifecycle_smoke.py
+          xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_activity_smoke.py
           xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_transfers.py
       - name: Store wide and narrow GNOME preview screenshots
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
