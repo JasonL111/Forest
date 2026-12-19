@@ -33,14 +33,19 @@ def main():
     assert searches == [True]
     person = SimpleNamespace(name="River <Test>", stem="test")
     reminder = SimpleNamespace(person=person, reason="Check in", date=now)
-    summary = SimpleNamespace(empty=lambda: False, contacts=[reminder], upcoming=[], tasks=[],
-                              quiet=[], recent=[], bad_fields=[])
+    teammate = SimpleNamespace(name="Mina Park", stem="mina")
+    task = SimpleNamespace(title="Send the workshop date <draft>", due=date(2027, 1, 1))
+    event = SimpleNamespace(person=teammate, title="Design workshop", kind="date", date=later)
+    summary = SimpleNamespace(empty=lambda: False, contacts=[reminder], upcoming=[event],
+                              tasks=[(teammate, task)], quiet=[], recent=[], bad_fields=[])
     today.render(now, summary)
     assert today.get_visible_child_name() == "summary"
     heading = today.groups.get_first_child().get_first_child()
     assert heading.get_text() == "Thursday, December 31"
     assert heading.get_accessible_role() == Gtk.AccessibleRole.HEADING
-    assert today.groups.get_last_child().get_title() == "Get in Touch Today"
+    contact_group = today.groups.get_first_child().get_next_sibling()
+    assert contact_group.get_title() == "Get in Touch Today"
+    task_group = contact_group.get_next_sibling()
 
     def action_row(widget):
         if isinstance(widget, Adw.ActionRow):
@@ -53,12 +58,21 @@ def main():
             child = child.get_next_sibling()
         return None
 
-    row = action_row(today.groups)
+    row = action_row(contact_group)
     assert row.get_title() == person.name and not row.get_use_markup()
     assert row.get_subtitle() == "Check in · Today"
     assert row.get_activatable()
     row.emit("activated")
     assert opened == ["test"]
+    task_row = action_row(task_group)
+    assert task_row.get_title() == task.title and not task_row.get_use_markup()
+    assert task_row.get_subtitle() == "Mina Park · Tomorrow"
+    task_row.activate()
+    event_row = action_row(task_group.get_next_sibling())
+    assert event_row.get_title() == event.title
+    assert event_row.get_subtitle() == "Mina Park · Jan 2, 2027"
+    event_row.activate()
+    assert opened == ["test", "mina", "mina"]
     today.render(now, locked=True)
     assert not today.find_button.get_visible() and today.groups.get_first_child() is None
     assert today.status.get_title() == "Library Locked"
@@ -75,6 +89,12 @@ def main():
     assert languages == [2] and horizons == [14]
     before = i18n.language()
     chinese = TodayView(opened.append, lambda: None, ui_language="zh")
+    chinese.render(now, summary)
+    chinese_task = action_row(chinese.groups.get_first_child().get_next_sibling().get_next_sibling())
+    assert chinese_task.get_title() == task.title
+    assert chinese_task.get_subtitle() == "Mina Park · 明天"
+    # The actual native row must remain measurable at a narrow content width.
+    assert chinese_task.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 300
     chinese.render(now, locked=True)
     assert chinese.status.get_title() == "\u8d44\u6599\u5e93\u5df2\u9501\u5b9a"
     in_chinese = PreviewPreferences(language=2, due_days=7, set_language=languages.append,

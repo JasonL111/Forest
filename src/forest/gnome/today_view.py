@@ -89,25 +89,29 @@ class TodayView(Gtk.Stack):
         intro.append(subtitle)
         self.groups.append(intro)
         sections = (
-            (tr("今天要联系"), [(i.person, i.reason or tr("联系提醒"), i.date)
-                                  for i in summary.contacts]),
-            (tr("待跟进事项"), [(person, task.title, task.due) for person, task in summary.tasks]),
-            (tr("即将到来"), [(i.person, i.title or (tr("生日") if i.kind == "birthday"
-                                                  else tr("计划联系")), i.date)
-                            for i in summary.upcoming]),
-            (tr("好久不见"), [(i.person, tr("该问候了"), i.last) for i in summary.quiet]),
-            (tr("最近互动"), [(i.person, tr("上次联系"), i.last) for i in summary.recent]),
-            (tr("待检查"), [(person, tr("日期或提醒无效"), None)
-                              for person, _ in summary.bad_fields]),
+            (tr("今天要联系"), False, [(i.person, i.reason or tr("联系提醒"), i.date)
+                                         for i in summary.contacts]),
+            (tr("待跟进事项"), True, [(person, task.title, task.due) for person, task in summary.tasks]),
+            (tr("即将到来"), True, [(i.person, i.title or (tr("生日") if i.kind == "birthday"
+                                                         else tr("计划联系")), i.date)
+                                   for i in summary.upcoming]),
+            (tr("好久不见"), False, [(i.person, tr("该问候了"), i.last) for i in summary.quiet]),
+            (tr("最近互动"), False, [(i.person, tr("上次联系"), i.last) for i in summary.recent]),
+            (tr("待检查"), False, [(person, tr("日期或提醒无效"), None)
+                                     for person, _ in summary.bad_fields]),
         )
-        for title, items in sections:
+        for title, action_first, items in sections:
             if not items:
                 continue
             group = Adw.PreferencesGroup(title=title)
             self.groups.append(group)
             for person, detail, when in items:
-                label = " · ".join(filter(None, (detail, _date_label_for_language(day, when, self.ui_language))))
-                row = Adw.ActionRow(title=person.name, subtitle=label, use_markup=False,
+                # The next action or occasion is what distinguishes agenda entries.
+                title_text, context = ((detail, person.name) if action_first and detail
+                                       else (person.name, detail))
+                date_text = _date_label_for_language(day, when, self.ui_language)
+                label = " · ".join(filter(None, (context, date_text)))
+                row = Adw.ActionRow(title=title_text, subtitle=label, use_markup=False,
                                     activatable=True)
                 chevron = Gtk.Image(icon_name="go-next-symbolic", valign=Gtk.Align.CENTER)
                 chevron.add_css_class("dim-label")
