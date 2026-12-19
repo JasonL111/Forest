@@ -19,10 +19,19 @@ jobs:
       - name: Install GTK and virtual display
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick
       - name: Exercise preview window with synthetic contacts
         env:
           PYTHONPATH: src
           GSK_RENDERER: cairo
+          GDK_BACKEND: x11
+          FOREST_GNOME_SCREENSHOT_DIR: gnome-screenshots
           GSETTINGS_BACKEND: memory
         run: xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_smoke.py
+      - name: Store wide and narrow GNOME preview screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: forest-gnome-screenshots
+          path: gnome-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 3
