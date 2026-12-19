@@ -1,14 +1,18 @@
 name: GNOME preview smoke
 on:
   push:
-    branches: [work/gnome-native]
+    branches: [main]
     paths:
       - 'src/forest/gnome/**'
-      - 'tests/gnome_smoke.py'
-      - 'tests/gnome_capture_keyboard.py'
-      - 'tests/gnome_assistant_preview.py'
-      - 'tests/gnome_preferences_smoke.py'
-      - 'tests/gnome_private_smoke.py'
+      - 'src/forest/i18n/**'
+      - 'tests/gnome_*.py'
+      - '.github/requirements-gnome-private.txt'
+      - '.github/workflows/gnome-preview.yml'
+  pull_request:
+    paths:
+      - 'src/forest/gnome/**'
+      - 'src/forest/i18n/**'
+      - 'tests/gnome_*.py'
       - '.github/requirements-gnome-private.txt'
       - '.github/workflows/gnome-preview.yml'
 permissions:
@@ -24,7 +28,12 @@ jobs:
       - name: Install GTK and virtual display
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei fonts-cantarell
+          # Use the GNOME 46 desktop font for the 150% layout checks. The
+          # minimal runner otherwise falls back to a different sans face.
+          mkdir -p "$RUNNER_TEMP/gnome-config/gtk-4.0"
+          printf '[Settings]\ngtk-font-name=Cantarell 11\n' > "$RUNNER_TEMP/gnome-config/gtk-4.0/settings.ini"
+          echo "XDG_CONFIG_HOME=$RUNNER_TEMP/gnome-config" >> "$GITHUB_ENV"
       - name: Exercise preview window with synthetic contacts
         env:
           PYTHONPATH: src
@@ -34,6 +43,7 @@ jobs:
           GSETTINGS_BACKEND: memory
         run: |
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_smoke.py
+          xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_profile_smoke.py
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_capture_keyboard.py
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_assistant_preview.py
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -B tests/gnome_preferences_smoke.py
@@ -68,6 +78,8 @@ jobs:
               assert wheel.version == version and Path(wheel.locate_file("")).resolve() == top, name
           PY
           xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_private_smoke.py
+          FOREST_GNOME_SCREENSHOT_DIR=gnome-screenshots xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_lifecycle_smoke.py
+          xvfb-run -a dbus-run-session -- "$venv/bin/python" -B tests/gnome_transfers.py
       - name: Store wide and narrow GNOME preview screenshots
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

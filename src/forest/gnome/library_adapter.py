@@ -117,6 +117,44 @@ class LibraryAdapter:
             raise LibraryUnavailable("Open this contact before reading their profile")
         return build_profile(self._selected, day)
 
+    def _profile_person(self, key):
+        self._active()
+        person = self._selected
+        if person is None or person.stem != key or self._paths.get(key) != person.path:
+            raise LibraryUnavailable("Reload the contact")
+        return person
+
+    def profile_draft(self, key):
+        from .profile_draft import ProfileDraft
+
+        person = self._profile_person(key)
+        if not person.read_only_reason and person.doc.has_frontmatter:
+            return ProfileDraft(person)
+
+    def save_profile(self, key, draft):
+        from copy import deepcopy
+
+        current = self._profile_person(key)
+        if current.disk_hash != draft.revision or current.path != draft.path:
+            raise LibraryUnavailable("Stale profile")
+        # A rejected write must never leak into the next note save.
+        candidate = deepcopy(current)
+        draft.apply(candidate)
+        self._active().save(candidate)
+        self._selected = candidate
+
+    def avatar(self, key):
+        self._profile_person(key)
+        return self._active().read_avatar(key)
+
+    def replace_avatar(self, key, previous, data):
+        if self.avatar(key) != previous:
+            raise LibraryUnavailable("Avatar changed")
+        if data is None:
+            self._active().remove_avatar(key)
+        else:
+            self._active().set_avatar(key, data)
+
     def today(self, day, due_days):
         from ..today import build
 
@@ -136,3 +174,56 @@ class LibraryAdapter:
         # Retain the loaded revision: reloading here would hide external edits.
         person.set_body(text)
         library.save(person)
+
+    def open_private(self, path: Path, password: str) -> None:
+        """A password prompt commits us to private storage, even if META disappears."""
+        self._activate(PrivateLibrary.unlock(path, password))
+
+    def create(self, path: Path, *, password: str | None = None, copy=False) -> None:
+        from ..vaultcrypt import check_destination
+
+        destination = check_destination(path)
+        if password is not None:
+            source = self._active() if copy else None
+            candidate = PrivateLibrary.create(destination, password, source)
+        elif not copy:
+            (destination / "people").mkdir(mode=0o700)
+            candidate = Library(destination)
+        else:
+            raise LibraryUnavailable("An encrypted copy requires a password")
+        self._activate(candidate)
+
+    def change_password(self, current: str, new: str) -> None:
+        library = self._active()
+        if not isinstance(library, PrivateLibrary):
+            raise LibraryUnavailable("No private library")
+        library.change_password(current, new)
+
+    def create_contact(self, name: str, stem: str = "") -> str:
+        from uuid import uuid4
+        from ..vault.naming import suggest_stem
+
+        library = self._active()
+        name = name.strip()
+        if not name:
+            raise ValueError("missing name")
+        if not stem:
+            stem = suggest_stem(name)
+            if not stem or library.exists(library.people_dir / f"{stem}.md"):
+                stem = f"contact-{uuid4().hex}"
+        return library.create_person(stem, name).stem
+
+    def trash_contact(self, key: str):
+        library = self._active()
+        if self._selected is None or self._selected.stem != key:
+            raise LibraryUnavailable("Reload this contact before moving it")
+        entry = library.trash(self._selected)
+        self._selected = None
+        self._paths.pop(key, None)
+        return entry
+
+    def trash_entries(self):
+        return sorted(self._active().trashed(), key=lambda entry: entry.deleted, reverse=True)
+
+    def remove_entry(self, entry, *, restore: bool) -> None:
+        self._active().remove_entry(entry, restore=restore)
