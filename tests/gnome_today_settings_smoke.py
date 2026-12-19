@@ -37,6 +37,9 @@ def main():
                               quiet=[], recent=[], bad_fields=[])
     today.render(now, summary)
     assert today.get_visible_child_name() == "summary"
+    heading = today.groups.get_first_child().get_first_child()
+    assert heading.get_text() == "Thursday, December 31"
+    assert heading.get_accessible_role() == Gtk.AccessibleRole.HEADING
     assert today.groups.get_last_child().get_title() == "Get in Touch Today"
 
     def action_row(widget):

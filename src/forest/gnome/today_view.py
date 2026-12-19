@@ -79,7 +79,9 @@ class TodayView(Gtk.Stack):
             self.set_visible_child_name("status")
             return
         intro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        heading = Gtk.Label(label=_heading(day, self.ui_language), xalign=0, wrap=True)
+        heading = Gtk.Label(label=_heading(day, self.ui_language), xalign=0, wrap=True,
+                            accessible_role=Gtk.AccessibleRole.HEADING)
+        heading.update_property([Gtk.AccessibleProperty.LEVEL], [1])
         heading.add_css_class("title-1")
         intro.append(heading)
         subtitle = Gtk.Label(label=tr("联系提醒与待跟进事项"), xalign=0, wrap=True)
