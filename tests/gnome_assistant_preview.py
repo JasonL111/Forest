@@ -40,6 +40,9 @@ def verify():
         (prompts.TOPICS, "Meeting Details", "Example Talking Points"),
     )
     draft = "A fictional question."
+    settings = assistant.answer.get_settings()
+    select_on_focus = settings.get_property("gtk-label-select-on-focus")
+    settings.set_property("gtk-label-select-on-focus", True)
     try:
         wait_for(lambda: assistant.try_button.get_width() > 0, "Run did not receive a layout")
         for mode, prompt_title, result_title in controls:
@@ -65,9 +68,13 @@ def verify():
                      f"No result page after {mode}")
             assert assistant.result.get_title() == result_title
             assert assistant.answer.get_text() and assistant.answer.get_mapped()
+            assert assistant.answer.is_focus()
+            assert not assistant.answer.get_selection_bounds()[0], "A new result must not select all"
             assert not assistant.footer.get_visible()
             if mode == prompts.TOPICS:
                 capture(window, "forest-gnome-assistant-result-narrow.png")
+            assistant.answer.select_region(0, 1)
+            assert assistant.answer.get_selection_bounds()[0], "Users can still select reply text"
             assistant.back_button.emit("clicked")
             assert assistant.pages.get_visible_child_name() == "compose"
             assert buffer.get_text(*buffer.get_bounds(), True) == draft
@@ -82,6 +89,7 @@ def verify():
         assert assistant.question.get_buffer().get_char_count() == 0
         assert not assistant.try_button.get_sensitive()
     finally:
+        settings.set_property("gtk-label-select-on-focus", select_on_focus)
         window.destroy()
 
 

@@ -269,6 +269,9 @@ class AssistantPreview(Gtk.Box):
             self.pages.set_visible_child_name("result")
             self.footer.set_visible(False)
             self.answer.grab_focus()
+            # Gtk.Label can select all on entry. Keep the keyboard focus
+            # and let the user choose what to select or copy.
+            self.answer.select_region(0, 0)
         return GLib.SOURCE_REMOVE
 
     def stop(self):
