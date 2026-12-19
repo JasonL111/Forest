@@ -12,6 +12,7 @@ from gi.repository import Adw, Gtk
 from forest import i18n
 from forest.gnome.preferences import PreviewPreferences
 from forest.gnome.today_view import TodayView, _date_label
+from forest.today import CYCLE, PLANNED, ContactItem
 
 
 def main():
@@ -32,11 +33,13 @@ def main():
     today.find_button.emit("clicked")
     assert searches == [True]
     person = SimpleNamespace(name="River <Test>", stem="test")
-    reminder = SimpleNamespace(person=person, reason="Check in", date=now)
     teammate = SimpleNamespace(name="Mina Park", stem="mina")
+    reminder = ContactItem(person, PLANNED, now, 0, "  Confirm volunteers <draft>  ")
+    recurring = ContactItem(teammate, CYCLE, now, 0)
+    reasonless = ContactItem(person, PLANNED, now, 0, "  ")
     task = SimpleNamespace(title="Send the workshop date <draft>", due=date(2027, 1, 1))
     event = SimpleNamespace(person=teammate, title="Design workshop", kind="date", date=later)
-    summary = SimpleNamespace(empty=lambda: False, contacts=[reminder], upcoming=[event],
+    summary = SimpleNamespace(empty=lambda: False, contacts=[reminder, recurring, reasonless], upcoming=[event],
                               tasks=[(teammate, task)], quiet=[], recent=[], bad_fields=[])
     today.render(now, summary)
     assert today.get_visible_child_name() == "summary"
@@ -47,23 +50,28 @@ def main():
     assert contact_group.get_title() == "Get in Touch Today"
     task_group = contact_group.get_next_sibling()
 
-    def action_row(widget):
+    def action_rows(widget):
         if isinstance(widget, Adw.ActionRow):
-            return widget
+            yield widget
+            return
         child = widget.get_first_child()
         while child is not None:
-            found = action_row(child)
-            if found is not None:
-                return found
+            yield from action_rows(child)
             child = child.get_next_sibling()
-        return None
 
-    row = action_row(contact_group)
-    assert row.get_title() == person.name and not row.get_use_markup()
-    assert row.get_subtitle() == "Check in · Today"
+    def action_row(widget):
+        return next(action_rows(widget))
+
+    row, generic, blank_reason = action_rows(contact_group)
+    assert row.get_title() == "Confirm volunteers <draft>" and not row.get_use_markup()
+    assert row.get_subtitle() == "River <Test> · Today"
+    assert generic.get_title() == teammate.name
+    assert blank_reason.get_title() == person.name
+    assert generic.get_subtitle() == blank_reason.get_subtitle() == "Contact reminder · Today"
     assert row.get_activatable()
     row.emit("activated")
-    assert opened == ["test"]
+    generic.activate()
+    assert opened == ["test", "mina"]
     task_row = action_row(task_group)
     assert task_row.get_title() == task.title and not task_row.get_use_markup()
     assert task_row.get_subtitle() == "Mina Park · Tomorrow"
@@ -72,7 +80,7 @@ def main():
     assert event_row.get_title() == event.title
     assert event_row.get_subtitle() == "Mina Park · Jan 2, 2027"
     event_row.activate()
-    assert opened == ["test", "mina", "mina"]
+    assert opened == ["test", "mina", "mina", "mina"]
     today.render(now, locked=True)
     assert not today.find_button.get_visible() and today.groups.get_first_child() is None
     assert today.status.get_title() == "Library Locked"
@@ -90,7 +98,13 @@ def main():
     before = i18n.language()
     chinese = TodayView(opened.append, lambda: None, ui_language="zh")
     chinese.render(now, summary)
-    chinese_task = action_row(chinese.groups.get_first_child().get_next_sibling().get_next_sibling())
+    chinese_contacts = chinese.groups.get_first_child().get_next_sibling()
+    chinese_specific, chinese_generic, _ = action_rows(chinese_contacts)
+    assert chinese_specific.get_title() == row.get_title()
+    assert chinese_specific.get_subtitle() == "River <Test> · 今天"
+    assert chinese_generic.get_title() == teammate.name
+    assert chinese_generic.get_subtitle() == "联系提醒 · 今天"
+    chinese_task = action_row(chinese_contacts.get_next_sibling())
     assert chinese_task.get_title() == task.title
     assert chinese_task.get_subtitle() == "Mina Park · 明天"
     # The actual native row must remain measurable at a narrow content width.
