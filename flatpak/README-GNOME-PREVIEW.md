@@ -23,24 +23,27 @@ application grid. Its launcher, Forest icon and AppStream metadata are exported
 under the preview ID above, separately from the stable Forest entry. There is
 no GNOME preview release or public screenshot claim in the metadata.
 
-The contact preview uses generated notes in its own disposable directory. It
-does not accept a user library. To test the independent native folder dialog on
-a GNOME Wayland desktop with the GNOME/document portals running, create an empty
-folder named `forest-gnome-portal-fixture` in a disposable location using Files.
-Do not choose a real library or type any library path into a terminal.
+The contact preview only uses generated notes in its own disposable directory.
+After installing the preview **for your user** in a clean GNOME Wayland test
+session, run the guided host-side check from the repository root:
 
 ```sh
-flatpak run --command=forest-gnome-portal-demo io.github.jasonl111.Forest.Preview
+python3 flatpak/gnome-preview-wayland-qa.py
 ```
 
-Independently verify cancel, selection of the empty fixture, and selection of a
-second empty dummy folder with a different name. Expect a cancellation state,
-a completed test selection, and a wrong-fixture state, respectively. The
-basename is a QA cue, not authentication. Even on a successful selection, the
-dialog demo only validates folder metadata and discards the result; it never
-lists files, shows the path, or passes it to the storage layer. A portal backend
-may retain the OS grant under the preview ID: remove it after testing with
+The helper refuses non-GNOME/Wayland sessions and unexpected or overridden
+sandbox grants. It creates two private empty folders and lists their exact
+paths for the separate folder-picker demo. It then guides keyboard-only search
+and lock checks in the sample contact preview. No app accepts library paths;
+the QA helper also accepts no arguments. The folder demo only compares
+the selected basename (a QA cue, not authentication) and discards the result.
+Never select a real library. The helper deletes its fixtures, but it doesn't
+reset the preview's existing portal grants. If using a dedicated test account,
+you can reset those grants after all tests with
 `flatpak permission-reset io.github.jasonl111.Forest.Preview`.
+
+The manual checkpoints don't cover screen-reader output, a real library, or
+model execution. Keep those separate from this smoke result.
 
 Build and real portal smoke are QA gates, not yet verified. Target x86_64 first;
 the shared dependency manifest also pins a cryptography aarch64 wheel, but that
