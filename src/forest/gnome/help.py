@@ -195,17 +195,18 @@ def release_notes():
 
 
 def about(parent):
-    icon = "io.github.jasonl111.Forest.Preview"
+    preview = not parent.library_flow or parent.library_flow.preview
+    icon = "io.github.jasonl111.Forest.Preview" if preview else "forest"
     if not Gtk.IconTheme.get_for_display(parent.get_display()).has_icon(icon):
         icon = "forest-preview-contacts-symbolic"
     dialog = Adw.AboutDialog(
         application_name="Forest", application_icon=icon,
         developer_name="JasonL111", developers=["JasonL111"], version=__version__,
         license_type=Gtk.License.AGPL_3_0, website=SITE, issue_url=SITE + "/issues",
-        comments=tr("Forest GNOME 预览版（示例数据）"),
+        comments=tr("Forest GNOME 预览版（示例数据）") if not parent.library_flow else tr("离线联系人笔记"),
     )
     dialog.add_acknowledgement_section(tr("致谢"), ["GNOME", "GTK", "libadwaita"])
-    version, notes = release_notes()
+    version, notes = release_notes() if preview else ("", "")
     if notes:
         dialog.set_release_notes_version(version)
         dialog.set_release_notes(notes)

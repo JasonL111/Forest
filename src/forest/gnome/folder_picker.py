@@ -66,38 +66,28 @@ def select_folder(parent, *, title: str,
     Call done(path, None) on selection, done(None, None) on dismissal, or
     done(None, error) on failure. No library/settings action is implicit.
     """
-    import gi
+    from gi.repository import Gio, GLib
+    from .file_dialog import choose_file
 
-    gi.require_version("Gtk", "4.0")
-    from gi.repository import Gio, GLib, Gtk
-
-    # Parse failure must not silently switch a sandbox to unrestricted mode.
-    sandboxed = os.path.lexists("/.flatpak-info")
     try:
-        mount = _document_mount(Gio, GLib) if sandboxed else None
-        if not hasattr(Gtk, "FileDialog"):
-            raise FolderSelectionError("GTK 4.10 or later is required")
-        dialog = Gtk.FileDialog(title=title, modal=True)
+        mount = _document_mount(Gio, GLib) if os.path.lexists("/.flatpak-info") else None
     except FolderSelectionError as error:
         done(None, error)
         return
 
-    def finished(source, result):
-        try:
-            selected = source.select_folder_finish(result)
-            if not selected.is_native():
-                raise FolderSelectionError("The selection is not a local folder")
-            path = _validated_path(selected.get_path(), mount)
-        except GLib.Error as error:
-            if (error.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED)
-                    or error.matches(Gtk.DialogError.quark(), Gtk.DialogError.CANCELLED)
-                    or error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED)):
-                done(None, None)
-            else:
-                done(None, FolderSelectionError("The folder chooser could not complete"))
-        except FolderSelectionError as error:
-            done(None, error)
+    def finished(selected, error):
+        if error:
+            done(None, FolderSelectionError("The folder chooser could not complete"))
+        elif selected is None:
+            done(None, None)
+        elif not selected.is_native():
+            done(None, FolderSelectionError("The selection is not a local folder"))
         else:
-            done(path, None)
+            try:
+                path = _validated_path(selected.get_path(), mount)
+            except FolderSelectionError as invalid:
+                done(None, invalid)
+            else:
+                done(path, None)
 
-    dialog.select_folder(parent, cancellable, finished)
+    choose_file(parent, "select_folder", title=title, cancellable=cancellable, done=finished)

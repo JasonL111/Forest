@@ -2,11 +2,27 @@
 
 ## 从源码运行
 
-依赖全部来自 openSUSE 官方源，不需要 pip：
+Linux 默认从 GTK 4 资料库选择页启动。请为 `/usr/bin/python3` 安装 Python 3.13 或更新版本、PyGObject、GTK 4、libadwaita 1.7+、PyYAML 和支持 Argon2id 的 cryptography。可先检查系统 Python 能否加载这些依赖。
+
+```sh
+/usr/bin/python3 -I - <<'PYTHON'
+import gi, yaml
+from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gtk
+assert (Adw.get_major_version(), Adw.get_minor_version()) >= (1, 7)
+PYTHON
+bin/forest
+```
+
+只在本次启动使用 Qt 可运行 `bin/forest --qt`。在当前终端执行 `export FOREST_UI=qt` 可让后续启动都走 Qt，执行 `unset FOREST_UI` 恢复默认。旧的库目录参数仍走 Qt。GTK 通过文件选择器打开资料库，不接受路径参数，也不会在依赖缺失时悄悄用 Qt 重开上一次的库。
+
+openSUSE 的 Qt 退路和测试依赖可从系统软件源安装。
 
 ```sh
 sudo zypper install python313-pyside6 python313-PyYAML python313-cryptography python313-pytest
-bin/forest [库目录]
+bin/forest --qt
 ```
 
 本地模型还需要 `bubblewrap`、`libseccomp2` 和提供 `/usr/bin/llama-server` 的 `llamacpp` 包。`bin/forest` 设置了 `PYTHONDONTWRITEBYTECODE=1`，运行时不会在仓库里生成 `__pycache__`。
@@ -14,14 +30,16 @@ bin/forest [库目录]
 开发和试用时请用测试库的副本，不要直接用真实的库：
 
 ```sh
-cp -r tests/fixtures/library /tmp/forest-demo
-bin/forest /tmp/forest-demo
+demo=$(mktemp -d)
+cp -r tests/fixtures/library/people tests/fixtures/library/_template.md "$demo/"
+echo "$demo"
+bin/forest
 ```
 
-测试库里的四个人物都是虚构的。测试库的日期在 2027 年，想看「今天」页的效果可以用环境变量固定「今天」（只对这次启动有效，不写入设置）：
+请在打开资料库对话框选择上面打印的文件夹。测试库里的四个人物都是虚构的。测试库的日期在 2027 年，想看「今天」页的效果可以用环境变量固定「今天」（只对这次启动有效，不写入设置）：
 
 ```sh
-FOREST_TODAY=2027-03-05 bin/forest /tmp/forest-demo
+FOREST_TODAY=2027-03-05 bin/forest --qt "$demo"
 ```
 
 想在不碰真实文件的情况下试卸载，可以指定一个临时主目录：
@@ -93,6 +111,12 @@ python3 -B -m pytest
 CI（`.github/workflows/ci.yml`）在每次推送和 Pull Request 时运行完整测试，使用真正的 bubblewrap，任何测试被跳过都算失败。
 
 ## 打包
+
+### 原生 GTK 测试包
+
+`.github/workflows/gnome-preview.yml` 用本次检出的代码和经哈希校验的 Python 依赖生成 x86_64 测试压缩包。它用系统的 `/usr/bin/python3.13` 和 PyGObject。CI 解压后在隔离的 Xvfb 和 D-Bus 会话中核对窗口与进程的应用 ID，并按 Ctrl+Q 退出。测试包保留七天，包含源码、依赖的许可证、虚构测试联系人和构建提交号 `REVISION`。它不触发发布。
+
+AppImage 仍仅带 Qt。正式 Flatpak 也继续用 Qt，直到 [GNOME 文档门户验收](../flatpak/GNOME-PORTAL-LIBRARY-ACCEPTANCE.md) 通过。不要为测试添加文件系统授权。单独执行 `PYTHONPATH=src python3 -B -m forest.gnome` 仍可体验一次性的示例数据。
 
 ### AppImage
 

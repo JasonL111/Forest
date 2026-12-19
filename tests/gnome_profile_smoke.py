@@ -2,7 +2,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
-from types import SimpleNamespace
 
 from forest.gnome.window import ForestWindow
 from forest.gnome.library_adapter import LibraryAdapter
@@ -108,9 +107,22 @@ def exercise(app, path, language, width):
     pix.fill(0x336699ff)
     source = path / "sample.png"
     pix.savev(str(source), "png", [], [])
-    chooser = SimpleNamespace(open_finish=lambda result: Gio.File.new_for_path(str(source)))
-    request = editor.request = Gio.Cancellable()
-    editor.picked(chooser, None, request)
+    editor.pick()
+    settle()
+    chooser, = [w for w in Gtk.Window.list_toplevels()
+                if isinstance(w, Gtk.FileChooserDialog) and w.get_mapped()]
+    assert chooser.get_filter().get_name() == tr("JPEG 或 PNG 图片")
+    target = Gio.File.new_for_path(str(source))
+    chooser.set_file(target)
+    deadline = monotonic() + 3
+    while monotonic() < deadline:
+        settle()
+        selected = chooser.get_file()
+        if selected and selected.equal(target):
+            break
+    assert chooser.get_file().equal(target)
+    chooser.response(Gtk.ResponseType.ACCEPT)
+    settle()
     zoom, horizontal, vertical = widgets(editor.dialog, Gtk.Scale)
     zoom.set_value(2)
     vertical.set_value(1)

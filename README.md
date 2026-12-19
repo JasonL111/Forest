@@ -11,6 +11,21 @@
 - **[Capture](docs/USER-GUIDE.md#速记)** lets you write one note about several people. A local model sorts it by person. You review and confirm what gets saved.
 - **[Assistant](docs/USER-GUIDE.md#助手)** helps you prepare for a meeting. Select the relevant notes and ask “What did I promise last time?” You can also chat without sharing any notes.
 
+## Try the native Linux interface
+
+From a checkout, run `bin/forest` for GTK 4 and libadwaita. Choose a **copy of a test library** in the window. The launcher keeps your Qt settings and does not automatically open your last library. Use `bin/forest --qt` or `FOREST_UI=qt bin/forest` to switch back. Passing a library path still starts Qt. Qt needs PySide6.
+
+The **GNOME preview smoke** workflow produces `forest-linux-gtk4-x86_64` for testing. Download and unzip the artifact, then run the following commands in the extracted folder. It needs Linux x86_64 with /usr/bin/python3.13, PyGObject for that interpreter, GTK 4 and libadwaita 1.7+. It includes the four pinned Python dependencies for library access. PySide6 and model binaries are separate.
+
+```sh
+sha256sum -c forest-linux.tar.gz.sha256 &&
+tar -xzf forest-linux.tar.gz &&
+cd forest-linux &&
+bin/forest
+```
+
+The AppImage and stable Flatpak still use Qt. The GTK library backend cannot yet open Flatpak document portal folders safely. The separate GNOME Preview Flatpak remains a sample app.
+
 ## Installation
 
 Download the Linux x86_64 package and its matching `.sha256` file from [Releases](https://github.com/JasonL111/Forest/releases). Replace `<version>` with the release number. Run the first command and check that it reports `OK` before continuing.

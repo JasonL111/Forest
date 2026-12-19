@@ -11,6 +11,21 @@
 - **[速记](docs/USER-GUIDE.md#速记)**　一次写下几个人的近况，由本地模型分人整理。你逐条核对，确认后再归档。
 - **[助手](docs/USER-GUIDE.md#助手)**　会面前，选好要引用的笔记，问一句「上次见面我答应了什么？」也可以不带笔记自由交谈。
 
+## 试用 Linux 原生界面
+
+在源码目录运行 `bin/forest` 默认打开 GTK 4 版。请在窗口中选择**测试资料库的副本**。启动时保留原有 Qt 设置，不会自动打开上次的资料库。运行 `bin/forest --qt` 或 `FOREST_UI=qt bin/forest` 即可切回 Qt。沿用旧命令传入库路径也会启动 Qt。Qt 需要 PySide6。
+
+从 **GNOME preview smoke** 工作流下载 `forest-linux-gtk4-x86_64`，解开外层 ZIP 后在解压目录执行以下命令。系统需提供 Linux x86_64、/usr/bin/python3.13、对应的 PyGObject、GTK 4 和 libadwaita 1.7 或更新版本。包内附带资料库使用的四项 Python 依赖，PySide6 和本地模型程序需另装。
+
+```sh
+sha256sum -c forest-linux.tar.gz.sha256 &&
+tar -xzf forest-linux.tar.gz &&
+cd forest-linux &&
+bin/forest
+```
+
+正式 AppImage 和 Flatpak 仍使用 Qt。GTK 资料库后端暂时无法安全打开 Flatpak 文档门户授权的文件夹。独立的 GNOME Preview Flatpak 仍供体验示例数据。
+
 ## 安装
 
 从 [Releases](https://github.com/JasonL111/Forest/releases) 下载 Linux x86_64 安装包和对应的 `.sha256` 文件。将命令中的 `<版本>` 替换为实际版本号，校验通过后再继续。

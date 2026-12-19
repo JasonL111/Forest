@@ -12,6 +12,7 @@ from .. import contacts_import as ci, vaultcrypt as vc
 from ..i18n import tr, trn
 from ..vault import batch
 from .accessibility import announce
+from .file_dialog import choose_file
 
 
 def commands(private):
@@ -130,29 +131,27 @@ class Transfer:
 
     def choose(self, method):
         title = next(label for name, label, _ in commands(True) if name == self.mode)
-        picker = Gtk.FileDialog(title=tr("选择独立的空目录") if method == "select_folder" else title)
-        if method == "save":
-            picker.set_initial_name("Forest.forest")
+        if method == "select_folder":
+            title = tr("选择独立的空目录")
 
-        def selected(dialog, response):
+        def selected(file, error):
             if not self.active():
                 return
+            if error:
+                self.finish(tr("无法访问所选文件夹。"))
+                return
+            if file is None:
+                self.cancel()
+                return
             try:
-                file = getattr(dialog, method + "_finish")(response)
                 if not file.is_native() or not file.get_path():
                     raise ValueError
                 self.selected(method, Path(file.get_path()))
-            except GLib.Error as error:
-                if (error.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED)
-                        or error.matches(Gtk.DialogError.quark(), Gtk.DialogError.CANCELLED)
-                        or error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED)):
-                    self.cancel()
-                else:
-                    self.finish(tr("无法访问所选文件夹。"))
-            except (ValueError, OSError, RuntimeError, vc.VaultError):
+            except (ValueError, OSError, RuntimeError, GLib.Error, vc.VaultError):
                 self.finish(tr("请选择本地文件或独立的空目录。"))
 
-        getattr(picker, method)(self.window, self.token, selected)
+        choose_file(self.window, method, title=title, cancellable=self.token, done=selected,
+                    initial_name="Forest.forest" if method == "save" else None)
 
     def selected(self, method, path):
         from .library import native_folder

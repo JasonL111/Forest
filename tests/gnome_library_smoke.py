@@ -1,13 +1,67 @@
-"""Library flow with synthetic chooser replies. No live portal or real data."""
+"""Library flow with native file dialogs and synthetic chooser replies. No live portal or real data."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from forest.gnome import library
-from forest.gnome.library import Adw, Gio, GLib, LibraryFlow, PasswordDialog
+from forest.gnome.library import Adw, Gio, GLib, Gtk, LibraryFlow, PasswordDialog
 from forest.i18n import tr
 from forest.vault import Library
 from forest.vault.encrypted import PrivateLibrary
+
+
+def verify_native_pickers(flow, directory):
+    from gnome_smoke import settle_frames, widget_descendants
+
+    def click(label):
+        button = next(w for w in widget_descendants(flow.window)
+                      if isinstance(w, Gtk.Button) and w.get_label() == label)
+        button.emit("clicked")
+        settle_frames()
+
+    def chooser(action):
+        dialog, = [w for w in Gtk.Window.list_toplevels()
+                   if isinstance(w, Gtk.FileChooserDialog) and w.get_mapped()]
+        assert dialog.get_transient_for() == flow.window and dialog.get_modal()
+        assert dialog.get_action() == action
+        return dialog
+
+    # A denied desktop portal can leave Gtk.FileDialog pending indefinitely.
+    # Exercise the real buttons in order so a stuck request blocks the next.
+    folder = Gtk.FileChooserAction.SELECT_FOLDER
+    with patch.object(Gtk, "FileDialog", side_effect=AssertionError("Unexpected portal request")):
+        for label, action in ((tr("打开资料库…"), folder),
+                              (tr("导入加密副本…"), Gtk.FileChooserAction.OPEN),
+                              (tr("普通资料库"), folder), (tr("加密资料库"), folder)):
+            if label in (tr("普通资料库"), tr("加密资料库")):
+                click(tr("新建资料库…"))
+            click(label)
+            chooser(action).close()
+            settle_frames()
+            assert flow.request is None and flow.transfer is None
+
+        click(tr("打开资料库…"))
+        pending = chooser(folder)
+        flow.secure()
+        assert not pending.get_mapped() and flow.request is None
+
+        click(tr("新建资料库…"))
+        click(tr("普通资料库"))
+        dialog = chooser(folder)
+        target = Gio.File.new_for_path(str(directory))
+        dialog.set_current_folder(target)
+        settle_frames()
+        assert dialog.get_file().equal(target)
+        dialog.response(Gtk.ResponseType.ACCEPT)
+        settle_frames()
+        assert flow.session.is_open and Library(directory).is_library()
+        flow.window.lookup_action("copy-export").activate(None)
+        settle_frames()
+        save = chooser(Gtk.FileChooserAction.SAVE)
+        assert save.get_current_name() == "Forest.forest"
+        flow.secure()
+        assert flow.session.is_locked and not save.get_mapped() and flow.transfer is None
+        flow.leave()
 
 
 def verify_flow(app):
@@ -28,6 +82,9 @@ def verify_flow(app):
         plain, private, empty = (Path(directory) / p for p in ("plain", "private", "empty"))
         for path in plain, private, empty:
             path.mkdir()
+        native = Path(directory) / "native"
+        native.mkdir()
+        verify_native_pickers(flow, native)
         with patch.object(library, "select_folder") as picker:
             flow.choose("open")
             picker.call_args.kwargs["done"](None, None)

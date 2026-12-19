@@ -43,7 +43,8 @@ def verify(app, root):
     dest.mkdir()
 
     def pick(name, *paths):
-        with patch.object(Gtk, "FileDialog") as picker:
+        with patch("forest.gnome.file_dialog.requires_portal", return_value=True), \
+                patch.object(Gtk, "FileDialog") as picker:
             flow.window.lookup_action(name).activate(None)
             job = flow.transfer
             assert job
