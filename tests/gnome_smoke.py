@@ -56,6 +56,15 @@ def read(buffer):
     return buffer.get_text(*buffer.get_bounds(), True)
 
 
+def settle_frames():
+    deadline = monotonic() + 0.35
+    context = GLib.MainContext.default()
+    while monotonic() < deadline:
+        while context.pending() and monotonic() < deadline:
+            context.iteration(False)
+        sleep(0.01)
+
+
 def capture(window, filename):
     output = os.environ.get("FOREST_GNOME_SCREENSHOT_DIR")
     if not output:
@@ -67,39 +76,22 @@ def capture(window, filename):
 
     path = Path(output)
     path.mkdir(parents=True, exist_ok=True)
-    deadline = monotonic() + 0.35
-    context = GLib.MainContext.default()
-    while monotonic() < deadline:
-        while context.pending() and monotonic() < deadline:
-            context.iteration(False)
-        sleep(0.01)
+    settle_frames()
     assert window.get_mapped()
     xid = GdkX11.X11Surface.get_xid(window.get_surface())
     run(["import", "-window", hex(xid), str(path / filename)], check=True)
 
 
-def report_widths(window, phase):
-    """Trace the minimum-width chain instead of attributing clipping to the nav bar."""
+def assert_scaled_contact_fits(window, state):
+    assert window.get_surface().get_width() == 430, "Scaled smoke must remain at 430px"
     available = window.get_width()
-    print(f"Profile width diagnostic ({phase}): client={available}, "
-          f"surface={window.get_surface().get_width()}", flush=True)
-
-    def trace(widget, lineage):
-        minimum, natural, _, _ = widget.measure(Gtk.Orientation.HORIZONTAL, -1)
-        name = widget.__gtype__.name
-        lineage = f"{lineage}/{name}"
-        if minimum > available or widget.get_width() > available or widget in (
-                window.overlay, window.views, window.split, window.contact_views,
-                window.profile_view, window.switcher_bar):
-            print(f"  {lineage}: min={minimum}, natural={natural}, "
-                  f"allocated={widget.get_width()}", flush=True)
-        child = widget.get_first_child()
-        while child is not None:
-            if child.get_mapped():
-                trace(child, lineage)
-            child = child.get_next_sibling()
-
-    trace(window.overlay, "")
+    for widget in (window.overlay, window.contact_views, window.switcher_bar):
+        minimum, _, _, _ = widget.measure(Gtk.Orientation.HORIZONTAL, -1)
+        assert 0 < widget.get_width() <= available and minimum <= available, (
+            f"{state}: {widget.__gtype__.name} min={minimum}, "
+            f"allocated={widget.get_width()}, client={available}"
+        )
+    assert window.switcher_bar.get_mapped() and window.switcher_bar.get_reveal()
 
 
 def widget_descendants(widget):
@@ -368,15 +360,24 @@ def verify():
                 assert not narrow.edit_button.get_visible()
                 # Match the preview's 430px target while applying 150% font DPI
                 # in this isolated Xvfb process, not on the user's desktop.
-                report_widths(narrow, "baseline")
                 settings = narrow.get_settings()
                 font_dpi = settings.get_property("gtk-xft-dpi")
                 scale = font_dpi if font_dpi > 0 else 96 * 1024
                 try:
                     settings.set_property("gtk-xft-dpi", round(scale * 1.5))
                     capture(narrow, "forest-gnome-profile-cjk-150-narrow.png")
-                    report_widths(narrow, "150 percent DPI")
                     assert narrow.profile_view.get_mapped() and narrow.split.get_collapsed()
+                    assert_scaled_contact_fits(narrow, "Profile")
+                    narrow.contact_views.set_visible_child_name("notes")
+                    settle_frames()
+                    assert narrow.reader.get_mapped()
+                    assert_scaled_contact_fits(narrow, "Read Notes")
+                    narrow.lookup_action("edit").activate(None)
+                    settle_frames()
+                    assert narrow.editor.get_mapped()
+                    assert_scaled_contact_fits(narrow, "Edit Notes")
+                    narrow.lookup_action("cancel-edit").activate(None)
+                    assert not narrow.editing
                 finally:
                     settings.set_property("gtk-xft-dpi", font_dpi)
                 narrow.contact_views.set_visible_child_name("notes")

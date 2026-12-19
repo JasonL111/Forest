@@ -172,7 +172,10 @@ class ForestWindow(Adw.ApplicationWindow):
         identity_text.append(self.identity_subtitle)
         identity.append(identity_text)
         note.append(identity)
-        self.contact_views = Gtk.Stack(vhomogeneous=False, valign=Gtk.Align.START)
+        # Size to the active section: an unmapped Notes page must not
+        # impose its width on Profile at larger system text sizes.
+        self.contact_views = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
+                                       valign=Gtk.Align.START)
         self.contact_switcher = Gtk.StackSwitcher(stack=self.contact_views, halign=Gtk.Align.START)
         self.contact_switcher.update_property([Gtk.AccessibleProperty.LABEL], ["Contact Section"])
         note.append(self.contact_switcher)
@@ -182,7 +185,8 @@ class ForestWindow(Adw.ApplicationWindow):
         self.profile_view = ProfileView()
         self.contact_views.add_titled(self.profile_view, "profile", "Profile")
         self.contact_views.connect("notify::visible-child-name", self._contact_view_changed)
-        self.note_stack = Gtk.Stack(vhomogeneous=False, valign=Gtk.Align.START, vexpand=False)
+        self.note_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False,
+                                    valign=Gtk.Align.START, vexpand=False)
         notes.append(self.note_stack)
         self.reader = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True, yalign=0, valign=Gtk.Align.START)
