@@ -1,4 +1,5 @@
 """Real GTK smoke for the Assistant preview, using fictional data only."""
+from threading import Event
 from time import monotonic, sleep
 
 import gi
@@ -125,14 +126,47 @@ def verify():
         finally:
             settings.set_property("gtk-xft-dpi", font_dpi)
         assistant.back_button.emit("clicked")
-        assistant.try_button.emit("clicked")
-        assert assistant.source_id
-        assistant.lock()
-        assert not assistant.source_id
-        assert assistant.pages.get_visible_child_name() == "compose"
-        assert not assistant.references and not assistant.answer.get_text()
-        assert assistant.question.get_buffer().get_char_count() == 0
-        assert not assistant.try_button.get_sensitive()
+        assistant.change_reference("Mina Park", True)
+        for action in ("stop", "lock"):
+            entered, release, finished = Event(), Event(), Event()
+            observed = []
+
+            def stalled_sample(_task):
+                def stream(messages, *, should_stop, **_options):
+                    try:
+                        observed.append(messages)
+                        yield "Queued sample text."
+                        entered.set()
+                        release.wait(3)
+                        observed.append(should_stop())
+                        yield "Late sample text."
+                    finally:
+                        finished.set()
+                return stream
+
+            with patch.object(assistant_preview, "_sample_transport", stalled_sample):
+                try:
+                    assistant.try_button.emit("clicked")
+                    assert assistant.source_id
+                    wait_for(entered.is_set, "Synthetic worker did not start")
+                    request = repr(observed[0])
+                    assert draft not in request, "Typed draft must stay in the preview"
+                    assert "Mina Park" in request and "Alex Rivera" not in request
+                    if action == "stop":
+                        assistant.stop_button.emit("clicked")
+                        assert assistant.status.get_text() == "Simulation stopped"
+                    else:
+                        window.lookup_action("lock").activate(None)
+                        assert window.locked and assistant.locked
+                        assert assistant.question.get_buffer().get_char_count() == 0
+                        assert not assistant.try_button.get_sensitive()
+                finally:
+                    release.set()
+                wait_for(finished.is_set, "Synthetic worker did not observe cancellation")
+                assert observed[-1] is True
+                assert not assistant.source_id and not assistant.answer.get_text()
+                assert assistant.pages.get_visible_child_name() == "compose"
+                assert assistant.references == ({"Mina Park"} if action == "stop" else set())
     finally:
         settings.set_property("gtk-label-select-on-focus", select_on_focus)
         window.destroy()
