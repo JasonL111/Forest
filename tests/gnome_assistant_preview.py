@@ -174,4 +174,6 @@ def verify():
 
 if __name__ == "__main__":
     verify()
+    from gnome_local_assistant import verify_local
+    verify_local(wait_for)
     print("GTK Assistant four-mode preview, result, back, and lock passed")
