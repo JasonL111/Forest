@@ -163,9 +163,13 @@ def verify_language_switch(app):
         ):
             window.lookup_action("preferences").activate(None)
             dialog = window.get_visible_dialog()
+            # Let libadwaita 1.5 map the sheet before closing it. Otherwise it
+            # stays over Contacts and the screenshots measure the wrong page.
+            settle_frames()
             dialog.language.set_selected(index)
             dialog.close()
             settle_frames()
+            assert window.get_visible_dialog() is None
             assert window.save_button.get_label() == save
             assert assistant.compose.get_title() == prompt
             assert capture_view.review_button.get_label() == review
