@@ -23,16 +23,18 @@ _SAMPLE_REPLIES = {
 _SAMPLE_CONTACTS = ("Alex Rivera", "Mina Park", "Renée Dubois")
 
 
-class AssistantPreview(Adw.ToolbarView):
+class AssistantPreview(Gtk.Box):
     def __init__(self):
-        super().__init__(vexpand=True)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, vexpand=True)
+        toolbar = Adw.ToolbarView(vexpand=True)
+        self.append(toolbar)
         self.references = set()
         self.source_id = 0
         self.locked = False
         clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.set_child(clamp)
-        self.set_content(scroll)
+        toolbar.set_content(scroll)
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
                                margin_top=16, margin_bottom=16, margin_start=16, margin_end=16)
         clamp.set_child(self.content)
@@ -109,7 +111,7 @@ class AssistantPreview(Adw.ToolbarView):
         actions.set_margin_end(16)
         footer = Adw.Clamp(maximum_size=680, tightening_threshold=540)
         footer.set_child(actions)
-        self.add_bottom_bar(footer)
+        toolbar.add_bottom_bar(footer)
 
         self.status = Gtk.Label(xalign=0, wrap=True)
         self.status.add_css_class("dim-label")
