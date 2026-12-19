@@ -103,7 +103,7 @@ class LibraryAdapter:
     def contacts(self) -> list[Contact]:
         people = self._active().scan().people
         self._paths = {person.stem: person.path for person in people}
-        return [Contact(p.stem, p.name, p.field("身份"))
+        return [Contact(p.stem, p.name, " · ".join(filter(None, (p.field("role"), p.field("org")))))
                 for p in sorted(people, key=lambda person: person.name.casefold())]
 
     def load(self, key: str) -> str:
