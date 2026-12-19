@@ -13,7 +13,7 @@ from ..i18n import tr
 from .folder_picker import select_folder
 from .library_adapter import LibraryAdapter, PasswordRequired
 from .window import ForestWindow
-from gi.repository import Adw, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, Gio, GLib, GObject, Gtk, Pango
 
 
 def announce(widget, text):
@@ -33,7 +33,10 @@ def button(label, callback, *, primary=False):
 
 def dialog_body(dialog):
     layout = Adw.ToolbarView()
-    layout.add_top_bar(Adw.HeaderBar())
+    header = Adw.HeaderBar()
+    header.set_title_widget(Gtk.Label(label=dialog.get_title(), wrap=True,
+                                      justify=Gtk.Justification.CENTER, css_classes=["heading"]))
+    layout.add_top_bar(header)
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
                    margin_start=16, margin_end=16, margin_top=12, margin_bottom=16)
     layout.set_content(Gtk.ScrolledWindow(child=body, hscrollbar_policy=Gtk.PolicyType.NEVER,
@@ -201,6 +204,14 @@ class LibraryFlow:
                               icon_name="changes-prevent-symbolic" if locked else "folder-symbolic")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         page.set_child(box)
+        # Keep the actions near the top in short windows. The header already
+        # identifies the application, but the locked state must stay visible.
+        compact = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-height: 480sp"))
+        compact.add_setter(page, "icon-name", GObject.Value(str, None))
+        if not locked:
+            compact.add_setter(page, "title", "")
+        window.set_size_request(300, 240)
+        window.add_breakpoint(compact)
         layout.set_content(page)
         self.overlay = Adw.ToastOverlay(child=layout)
         window.set_content(self.overlay)
@@ -369,7 +380,7 @@ class LibraryFlow:
                 self.session.change_password(current, new)
                 self.report(tr("已更改密码。以前的备份仍然用原来的密码。"))
 
-            self.prompt(tr("更改加密库的密码"), tr("更改密码"), change, new=True, current=True)
+            self.prompt(tr("更改密码"), tr("更改密码"), change, new=True, current=True)
         elif self.window.pending:
             self.report(tr("请先保存或放弃未保存的更改。"))
         else:
