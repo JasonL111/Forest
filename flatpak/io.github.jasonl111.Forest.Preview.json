@@ -17,13 +17,28 @@
         "cp -R forest/. /app/lib/forest/",
         "printf '%s\\n' '#!/bin/sh' 'export PYTHONPATH=/app/lib' 'exec /usr/bin/python3 -P -m forest.gnome \"$@\"' > /app/bin/forest-gnome-preview",
         "printf '%s\\n' '#!/bin/sh' 'export PYTHONPATH=/app/lib' 'exec /usr/bin/python3 -P -m forest.gnome.portal_demo \"$@\"' > /app/bin/forest-gnome-portal-demo",
-        "chmod 755 /app/bin/forest-gnome-preview /app/bin/forest-gnome-portal-demo"
+        "chmod 755 /app/bin/forest-gnome-preview /app/bin/forest-gnome-portal-demo",
+        "install -Dm644 io.github.jasonl111.Forest.Preview.desktop /app/share/applications/io.github.jasonl111.Forest.Preview.desktop",
+        "install -Dm644 io.github.jasonl111.Forest.Preview.metainfo.xml /app/share/metainfo/io.github.jasonl111.Forest.Preview.metainfo.xml",
+        "install -Dm644 forest.svg /app/share/icons/hicolor/scalable/apps/io.github.jasonl111.Forest.Preview.svg"
       ],
       "sources": [
         {
           "type": "dir",
           "path": "../src/forest",
           "dest": "forest"
+        },
+        {
+          "type": "file",
+          "path": "io.github.jasonl111.Forest.Preview.desktop"
+        },
+        {
+          "type": "file",
+          "path": "io.github.jasonl111.Forest.Preview.metainfo.xml"
+        },
+        {
+          "type": "file",
+          "path": "../data/forest.svg"
         }
       ]
     }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jasonl111.Forest.Preview</id>
+  <name>Forest GNOME Preview</name>
+  <name xml:lang="zh_CN">Forest GNOME 预览</name>
+  <summary>Try the native Forest interface with sample data</summary>
+  <summary xml:lang="zh_CN">使用示例数据体验 Forest 原生界面</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <description>
+    <p>Explore the experimental GTK and libadwaita interface for Forest. Browse sample contacts, read and edit sample notes, and try the agenda and example assistant workflows.</p>
+    <p>This preview uses disposable sample data. It cannot open your own Forest library, run a local model, or record audio.</p>
+    <p xml:lang="zh_CN">体验 Forest 的 GTK 与 libadwaita 实验界面。可以浏览示例联系人、阅读并编辑示例笔记，以及试用日程和助手示例。</p>
+    <p xml:lang="zh_CN">此预览使用临时示例数据，无法打开你自己的 Forest 资料库、运行本地模型或录音。</p>
+  </description>
+  <launchable type="desktop-id">io.github.jasonl111.Forest.Preview.desktop</launchable>
+  <url type="homepage">https://github.com/JasonL111/Forest</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Office</category>
+    <category>ContactManagement</category>
+  </categories>
+</component>

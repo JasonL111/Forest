@@ -18,6 +18,11 @@ flatpak info --show-permissions io.github.jasonl111.Forest.Preview
 flatpak run io.github.jasonl111.Forest.Preview
 ```
 
+After a local build and install, look for **Forest GNOME Preview** in the
+application grid. Its launcher, Forest icon and AppStream metadata are exported
+under the preview ID above, separately from the stable Forest entry. There is
+no GNOME preview release or public screenshot claim in the metadata.
+
 The contact preview uses generated notes in its own disposable directory. It
 does not accept a user library. To test the independent native folder dialog on
 a GNOME Wayland desktop with the GNOME/document portals running, create an empty
@@ -43,5 +48,5 @@ architecture still needs independent package and runtime confirmation. The
 manifest reuses the stable pinned dependency list; an architecture lacking a
 matching runtime/source should fail, not add network or sandbox permissions.
 Before distribution, verify runtime Python/GI and dependency ABI, pin source to
-a release commit and prepare separate AppStream/desktop assets. Do not change
+a release commit and add real GNOME preview release and screenshot metadata. Do not change
 the existing stable manifest or workflows for this experiment.
