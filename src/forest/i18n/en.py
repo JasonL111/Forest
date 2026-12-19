@@ -6,6 +6,8 @@ the same ``{placeholders}``.  A (singular, plural) pair is for ``trn()``.
 """
 
 EN: dict[str, str | tuple[str, str]] = {
+    "Forest GNOME 预览版需要 PyGObject、GTK 4 和 libadwaita 1.7 或更高版本。":
+        "Forest GNOME preview requires PyGObject, GTK 4 and libadwaita 1.7+.",
     # GNOME Capture
     "草稿已更改，请重新整理。": "The draft changed. Review it again.",
     "准备听写": "Prepare Dictation",

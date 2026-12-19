@@ -132,7 +132,7 @@ class AssistantPreview(Gtk.Box):
         self.status.add_css_class("dim-label")
         self.answer = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                                 selectable=True)
-        self.spinner = getattr(Adw, "Spinner", Gtk.Spinner)(halign=Gtk.Align.START, width_request=20, height_request=20)
+        self.spinner = Adw.Spinner(halign=Gtk.Align.START, width_request=20, height_request=20)
         activity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         activity.append(self.spinner)
         activity.append(self.status)
@@ -297,8 +297,6 @@ class AssistantPreview(Gtk.Box):
             self._session.lock()
             self._session = None
         self._reply_pieces.clear()
-        if isinstance(self.spinner, Gtk.Spinner):
-            self.spinner.stop()
         self.spinner.set_visible(False)
         self.stop_button.set_visible(False)
         self.try_button.set_visible(True)
@@ -335,8 +333,6 @@ class AssistantPreview(Gtk.Box):
     def _begin(self, message):
         self._idle_status(message)
         self.spinner.set_visible(True)
-        if isinstance(self.spinner, Gtk.Spinner):
-            self.spinner.start()
         self.stop_button.set_visible(True)
         self.try_button.set_visible(False)
         if self.stop_button.get_mapped():

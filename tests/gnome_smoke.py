@@ -1,5 +1,7 @@
 """Run with PYTHONPATH=src xvfb-run -a /usr/bin/python3 tests/gnome_smoke.py."""
 import os
+from contextlib import redirect_stderr
+from io import StringIO
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -166,14 +168,11 @@ def verify_language_switch(app):
         ):
             window.lookup_action("preferences").activate(None)
             dialog = window.get_visible_dialog()
-            # Present the sheet before interacting. On libadwaita 1.5 an
-            # immediate close can leave it covering the screenshot.
-            settle_frames()
             dialog.language.set_selected(index)
+            assert window.save_button.get_label() == save
             dialog.close()
             settle_frames()
             assert window.get_visible_dialog() is None
-            assert window.save_button.get_label() == save
             assert assistant.compose.get_title() == prompt
             assert capture_view.review_button.get_label() == review
             assert window.today_view.ui_language == lang
@@ -287,6 +286,11 @@ def verify_help(win, app):
 
 
 def verify():
+    from forest.gnome.__main__ import main
+    with patch.object(Adw, "get_minor_version", return_value=6), redirect_stderr(StringIO()) as error:
+        assert main() == 1
+        assert "libadwaita 1.7" in error.getvalue()
+
     app = Adw.Application(application_id="io.github.jasonl111.Forest.Smoke",
                           flags=Gio.ApplicationFlags.NON_UNIQUE)
     assert app.register()

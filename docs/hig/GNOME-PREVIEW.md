@@ -12,7 +12,7 @@ Qt launcher, packages, data format and security settings remain unchanged.
 
 ## Run safely from source
 
-Use Python 3.13 with PyGObject, GTK 4, libadwaita 1.5+, and Forest's existing
+Use Python 3.13 with PyGObject, GTK 4, libadwaita 1.7+, and Forest's existing
 core dependencies available to that interpreter. From the checkout root:
 
 ```sh

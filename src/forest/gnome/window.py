@@ -429,9 +429,7 @@ class ForestWindow(Adw.ApplicationWindow):
         dialog.present(self)
 
     def _set_language(self, index: int) -> None:
-        # Apply at once, as GNOME preferences do. Waiting for the dialog's
-        # "closed" signal left the old language in place when the close
-        # animation never finished (libadwaita 1.5 bottom sheet at 360 px).
+        # Apply immediately so open views update while preferences are still visible.
         self.language = index
         self._apply_language()
 

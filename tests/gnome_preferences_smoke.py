@@ -62,9 +62,7 @@ def layout(width, height, lang):
 
 def respond(dialog, response):
     prompt = dialog.prompt
-    # libadwaita 1.5 can leave a sheet open if clicked before its first frame.
-    settle_frames()
-    assert prompt.get_mapped()
+    wait_for(prompt.get_mapped)
     label = prompt.get_response_label(response)
     button = next(w for w in widget_descendants(prompt)
                   if isinstance(w, Gtk.Button) and w.get_label() == label)

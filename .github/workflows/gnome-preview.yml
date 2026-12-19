@@ -20,6 +20,9 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-24.04
+    # Ubuntu 26.04 binds python3-gi to Python 3.14. Debian 13 ships
+    # the matching system GI bindings for Python 3.13 and libadwaita 1.7.
+    container: debian:13
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,13 +30,23 @@ jobs:
           persist-credentials: false
       - name: Install GTK and virtual display
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei fonts-cantarell
-          # Use the GNOME 46 desktop font for the 150% layout checks. The
+          apt-get update -q
+          apt-get install -y --no-install-recommends ca-certificates python3-pip python3-gi at-spi2-core gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-daemon imagemagick adwaita-icon-theme librsvg2-common fonts-wqy-zenhei fonts-cantarell
+          # Use a consistent font for the 150% layout checks. The
           # minimal runner otherwise falls back to a different sans face.
           mkdir -p "$RUNNER_TEMP/gnome-config/gtk-4.0"
           printf '[Settings]\ngtk-font-name=Cantarell 11\n' > "$RUNNER_TEMP/gnome-config/gtk-4.0/settings.ini"
           echo "XDG_CONFIG_HOME=$RUNNER_TEMP/gnome-config" >> "$GITHUB_ENV"
+          /usr/bin/python3 -I - <<'PY'
+          import platform, sys
+          import gi
+          gi.require_version("Adw", "1")
+          from gi.repository import Adw
+          version = (Adw.get_major_version(), Adw.get_minor_version(), Adw.get_micro_version())
+          print("Python", platform.python_version(), "libadwaita", ".".join(map(str, version)))
+          assert platform.machine() == "x86_64" and sys.version_info[:2] == (3, 13)
+          assert version >= (1, 7)
+          PY
       - name: Exercise preview window with synthetic contacts
         env:
           PYTHONPATH: src
@@ -55,7 +68,6 @@ jobs:
           GDK_BACKEND: x11
           GSETTINGS_BACKEND: memory
         run: |
-          /usr/bin/python3 -I -c 'import platform, sys; assert platform.machine() == "x86_64" and sys.version_info[:2] == (3, 12)'
           venv="$RUNNER_TEMP/gnome-private"
           /usr/bin/python3 -m venv --system-site-packages --without-pip "$venv"
           python3 -Im pip --isolated --python "$venv/bin/python" install \

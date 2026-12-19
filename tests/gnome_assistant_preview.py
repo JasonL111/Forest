@@ -94,8 +94,10 @@ def verify():
             buffer.set_text(draft)
             assistant.try_button.emit("clicked")
             assert assistant.stop_button.get_visible()
+            assert isinstance(assistant.spinner, Adw.Spinner) and assistant.spinner.get_visible()
             wait_for(lambda: assistant.pages.get_visible_child_name() == "result",
                      f"No result page after {mode}")
+            assert not assistant.spinner.get_visible()
             assert assistant.result.get_title() == result_title
             assert assistant.answer.get_text() and assistant.answer.get_mapped()
             assert assistant.answer.is_focus()
